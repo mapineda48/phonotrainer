@@ -22,8 +22,8 @@ import androidx.compose.ui.unit.Density
  * scrolls, on a device or in a screen test: it walks each scroll container from its start to its end, so the rows a
  * lazy list composes only when they come into view are audited too, and a node a scroll container hides entirely
  * (whose touch bounds are then empty) is measured only once the walk brings it into view; with `roles` on, a clickable
- * node must also say what it is (A-04: a role, or an editable text field). The WP-19 sweep runs it on every
- * destination of the app (work-plan WP-19, SC-12).
+ * node must also say what it is (A-04: a role, an editable text field, or the label of its click). The WP-19 sweep
+ * runs it on every destination of the app (work-plan WP-19, SC-12).
  */
 object A11yAudit {
   private const val MIN_TOUCH_DP = 48f
@@ -52,8 +52,9 @@ object A11yAudit {
     density: Density,
     roles: Boolean = false,
     skip: (SemanticsNode) -> Boolean = { false },
+    noRoleNeeded: (SemanticsNode) -> Boolean = { false },
   ) {
-    val problems = scrollingProblems(rule, density, roles, skip)
+    val problems = scrollingProblems(rule, density, roles, skip, noRoleNeeded)
     check(problems.isEmpty()) { "Accessibility audit failed:\n" + problems.joinToString("\n") { "- $it" } }
   }
 
@@ -61,16 +62,18 @@ object A11yAudit {
    * Every problem of the screen on display, each scroll container (a pager excepted) walked from its start to its end
    * and put back at its start, a container that comes into view during the walk (a row inside a list) walked when it
    * shows: clickable nodes without a label, touch bounds under 48 × 48 dp (a node is measured where the walk shows at
-   * least part of it), and, with [roles], clickable nodes that say neither their role nor that they are an editable
-   * field. Each problem is listed once, however many steps meet it.
+   * least part of it), and, with [roles], clickable nodes that say neither their role, nor that they are an editable
+   * field, nor what their click does (its label), those [noRoleNeeded] accepts excepted (a library's own controls).
+   * Each problem is listed once, however many steps meet it.
    */
   fun scrollingProblems(
     rule: SemanticsNodeInteractionsProvider,
     density: Density,
     roles: Boolean = false,
     skip: (SemanticsNode) -> Boolean = { false },
+    noRoleNeeded: (SemanticsNode) -> Boolean = { false },
   ): List<String> {
-    val walk = Walk(rule, density, roles, skip)
+    val walk = Walk(rule, density, roles, skip, noRoleNeeded)
     walk.pass()
     walk.walkNewScrollers()
     return walk.problems()
@@ -108,6 +111,7 @@ object A11yAudit {
     private val density: Density,
     private val roles: Boolean,
     private val skip: (SemanticsNode) -> Boolean,
+    private val noRoleNeeded: (SemanticsNode) -> Boolean,
   ) {
     private val unlabelled = LinkedHashMap<String, String>()
     private val roleless = LinkedHashMap<String, String>()
@@ -135,7 +139,7 @@ object A11yAudit {
         unlabelled[key] = "clickable node ${describe(node)} has no label"
         return
       }
-      if (roles && !saysWhatItIs(node)) roleless[key] = "\"$label\"${tagOf(node)?.let { " ($it)" }.orEmpty()} has no role"
+      if (roles && !saysWhatItIs(node) && !noRoleNeeded(node)) roleless[key] = "\"$label\"${tagOf(node)?.let { " ($it)" }.orEmpty()} has no role"
       // A node its scroll container hides entirely has empty bounds; it is measured when it shows. A node that shows
       // in part keeps its whole touch bounds.
       val touch = node.touchBoundsInRoot
@@ -244,9 +248,14 @@ object A11yAudit {
     SemanticsActions.PageRight,
   ).any { it in node.config }
 
-  /** A clickable node says what it is with its role (button, switch, tab…) or by being an editable text field. */
+  /**
+   * A clickable node says what it is with its role (button, switch, tab…), by being an editable text field, or by the
+   * label of its click ("double-tap to pause", the short's one node of A-04).
+   */
   private fun saysWhatItIs(node: SemanticsNode): Boolean =
-    SemanticsProperties.Role in node.config || SemanticsActions.SetText in node.config
+    SemanticsProperties.Role in node.config ||
+      SemanticsActions.SetText in node.config ||
+      !node.config.getOrNull(SemanticsActions.OnClick)?.label.isNullOrBlank()
 
   private fun tagOf(node: SemanticsNode): String? = node.config.getOrNull(SemanticsProperties.TestTag)
 

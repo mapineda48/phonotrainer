@@ -174,6 +174,8 @@ class A11yAuditScrollingTest {
       density = LocalDensity.current
       Column {
         Box(Modifier.size(56.dp).clickable(role = Role.Button) {}) { Text("Start") }
+        // The label of its click says what it does ("double-tap to pause").
+        Box(Modifier.size(56.dp).clickable(onClickLabel = "Pause") {}) { Text("Short 1 of 3") }
         Box(Modifier.size(56.dp).clickable {}) { Text("Somewhere") }
       }
     }
@@ -181,6 +183,20 @@ class A11yAuditScrollingTest {
     val found = problems(roles = true)
     assertThat(found).hasSize(1)
     assertThat(found.single()).isEqualTo("\"Somewhere\" has no role")
+  }
+
+  @Test
+  fun aNodeThatNeedsNoRoleKeepsItsOtherChecks() {
+    compose.setContent {
+      density = LocalDensity.current
+      Column {
+        Box(Modifier.size(56.dp).clickable {}) { Text("Close sheet") }
+        Box(Modifier.size(56.dp).clickable {})
+      }
+    }
+    val found = A11yAudit.scrollingProblems(compose, density, roles = true, noRoleNeeded = { true })
+    assertThat(found).hasSize(1)
+    assertThat(found.single()).contains("has no label")
   }
 
   @Test
