@@ -8,6 +8,7 @@ import com.mapineda48.phonotrainer.core.domain.api.PairingRepository
 import com.mapineda48.phonotrainer.core.domain.model.ComputerStatus
 import com.mapineda48.phonotrainer.core.domain.model.ForgetResult
 import com.mapineda48.phonotrainer.core.testing.computer.FakeComputer
+import com.mapineda48.phonotrainer.e2e.di.NetworkLedger
 import com.mapineda48.phonotrainer.e2e.support.TestSeeder
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -25,7 +26,8 @@ import org.junit.Test
  * `PairingRepository` and `ComputerStatusRepository` (`:core:connectivity`), the real HTTP client (`:core:network`)
  * and the real pairing store, whose token is sealed by `KeystoreCredentialCipher` with a key in the platform
  * AndroidKeyStore. "Connected" proves the round trip: the computer's `hello` proof is checked, and `health` signed,
- * with the key derived from the token the keystore decrypted. "Forget" deletes that key.
+ * with the key derived from the token the keystore decrypted. "Forget" deletes that key. Only the computer's address
+ * was contacted (spec X-AC1, [NetworkLedger]).
  */
 @HiltAndroidTest
 class PairingOnDeviceTest {
@@ -41,6 +43,8 @@ class PairingOnDeviceTest {
   @Inject lateinit var pairing: PairingRepository
 
   @Inject lateinit var store: PairingStore
+
+  @Inject lateinit var ledger: NetworkLedger
 
   @Before
   fun inject() = hilt.inject()
@@ -59,5 +63,6 @@ class PairingOnDeviceTest {
     assertThat(status.status.value).isEqualTo(ComputerStatus.NotConnected)
     assertThat(store.withDeviceKey { it.size }).isEqualTo(DeviceKeyResult.NotPaired)
     assertThat(computer.pairedDevices.single { it.deviceId == paired.deviceId }.revoked).isTrue()
+    ledger.assertOnlyContacted(computer)
   }
 }
