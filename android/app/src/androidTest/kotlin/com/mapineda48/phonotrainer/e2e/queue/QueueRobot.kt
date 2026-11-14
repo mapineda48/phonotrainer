@@ -317,8 +317,11 @@ class QueueRobot(private val compose: ComposeTestRule, val phono: PhonoRobot, va
   /** Waits until the connection line at the top of Requests reads [words]. */
   fun awaitLine(words: String) = awaitInRequests(RequestsTags.LINE, words)
 
-  /** Waits until Requests shows the head of group [kind] ("ATTENTION", "WAITING") reading [words]. */
-  fun awaitGroup(kind: String, words: String) = awaitInRequests(RequestsTags.group(kind), words)
+  /**
+   * Waits until Requests shows the head of group [kind] ("ATTENTION", "WAITING") reading [words], in any case: the head
+   * is a kicker, drawn in capitals.
+   */
+  fun awaitGroup(kind: String, words: String) = awaitInRequests(RequestsTags.group(kind), words, ignoreCase = true)
 
   /** Waits until the queue's pause notice shows, with its action reading [action] ("Connect again", "Details"). */
   fun awaitPaused(action: String) {
@@ -326,9 +329,9 @@ class QueueRobot(private val compose: ComposeTestRule, val phono: PhonoRobot, va
     awaitInRequests(RequestsTags.PAUSED_ACTION, action)
   }
 
-  private fun awaitInRequests(tag: String, words: String) {
+  private fun awaitInRequests(tag: String, words: String, ignoreCase: Boolean = false) {
     val node = hasTestTag(tag)
-    val text = hasWords(words)
+    val text = hasWords(words, ignoreCase)
     await("\"$words\" in $tag", UI_TIMEOUT_MS, { "it read ${texts(node)}" }) {
       runCatching { compose.onNodeWithTag(RequestsTags.LIST).performScrollToNode(node) }.isSuccess &&
         compose.onAllNodes((text and node) or (text and hasAnyAncestor(node))).fetchSemanticsNodes().isNotEmpty()
@@ -441,8 +444,9 @@ class QueueRobot(private val compose: ComposeTestRule, val phono: PhonoRobot, va
    * [words] as the learner and TalkBack get them: in a text, or in the content description of a node that speaks for
    * its children (Requests' connection line and the Library's rows read as one sentence).
    */
-  private fun hasWords(words: String): SemanticsMatcher =
-    hasText(words, substring = true) or hasContentDescription(words, substring = true)
+  private fun hasWords(words: String, ignoreCase: Boolean = false): SemanticsMatcher =
+    hasText(words, substring = true, ignoreCase = ignoreCase) or
+      hasContentDescription(words, substring = true, ignoreCase = ignoreCase)
 
   private fun texts(matcher: SemanticsMatcher): String = runCatching {
     compose.onAllNodes(matcher or hasAnyAncestor(matcher)).fetchSemanticsNodes()
