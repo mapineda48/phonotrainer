@@ -88,8 +88,20 @@ class TestSeeder @Inject constructor(
    * (the fake computer's own content stops at 30 s); it has no dialogue track until [addDialogue]. Returns its id.
    */
   suspend fun seedAudioClip(title: String, clipData: ClipContentProvider, timeout: Duration = SYNC_TIMEOUT): JobId {
+    val playable = playable(title, clipData)
+    val id = computer.addJob(JobSeed(title = title, audioOnly = true, content = playable))
+    served[id] = playable
+    return bringToPhone(listOf(id), timeout).single()
+  }
+
+  /**
+   * What a job titled [title] finishes with when every short of it must play: the clip data [clipData] makes, a silent
+   * mix one second longer than the clip, and no dialogue track ([seedAudioClip]'s content; the cross-area flows finish
+   * the job a shared link created with it).
+   */
+  fun playable(title: String, clipData: ClipContentProvider): ClipContent {
     val made = clipData.contentFor(title, separateDialogue = false)
-    val playable = ClipContent(
+    return ClipContent(
       analysisJson = made.analysisJson,
       audioMix = FakeMediaBytes.wav(made.durationS + AUDIO_TAIL_S),
       audioDialogue = null,
@@ -98,9 +110,6 @@ class TestSeeder @Inject constructor(
       words = made.words,
       changeCounts = made.changeCounts,
     )
-    val id = computer.addJob(JobSeed(title = title, audioOnly = true, content = playable))
-    served[id] = playable
-    return bringToPhone(listOf(id), timeout).single()
   }
 
   /**
