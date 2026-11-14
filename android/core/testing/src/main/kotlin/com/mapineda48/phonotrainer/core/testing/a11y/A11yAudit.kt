@@ -62,7 +62,7 @@ object A11yAudit {
    * Every problem of the screen on display, each scroll container (a pager excepted) walked from its start to its end
    * and put back at its start, a container that comes into view during the walk (a row inside a list) walked when it
    * shows: clickable nodes without a label, touch bounds under 48 × 48 dp (a node is measured where the walk shows at
-   * least part of it), and, with [roles], clickable nodes that say neither their role, nor that they are an editable
+   * least part of it; one laid out with no size is drawn nowhere and always reported), and, with [roles], clickable nodes that say neither their role, nor that they are an editable
    * field, nor what their click does (its label), those [noRoleNeeded] accepts excepted (a library's own controls).
    * Each problem is listed once, however many steps meet it.
    */
@@ -140,10 +140,19 @@ object A11yAudit {
         return
       }
       if (roles && !saysWhatItIs(node) && !noRoleNeeded(node)) roleless[key] = "\"$label\"${tagOf(node)?.let { " ($it)" }.orEmpty()} has no role"
+      if (key in whole) return
+      // A control laid out with no size is drawn nowhere: nobody can see it, touch it, or reach it with TalkBack or a
+      // keyboard, wherever the walk scrolls.
+      if (node.size.width == 0 || node.size.height == 0) {
+        small[key] = "\"$label\"${tagOf(node)?.let { " ($it)" }.orEmpty()} is laid out at " +
+          "${"%.0f".format(node.size.width / density.density)} × ${"%.0f".format(node.size.height / density.density)} dp: " +
+          "nothing draws it"
+        return
+      }
       // A node its scroll container hides entirely has empty bounds; it is measured when it shows. A node that shows
       // in part keeps its whole touch bounds.
       val touch = node.touchBoundsInRoot
-      if (key in whole || node.boundsInRoot.isEmpty || touch.isEmpty) return
+      if (node.boundsInRoot.isEmpty || touch.isEmpty) return
       val problem = sizeProblem(label, touch.width, touch.height, density)
       if (problem == null) whole += key else small[key] = problem
     }

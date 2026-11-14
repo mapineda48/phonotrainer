@@ -129,6 +129,22 @@ class A11yAuditScrollingTest {
   }
 
   @Test
+  fun aControlLaidOutWithNoSizeIsReportedWhereverTheWalkGoes() {
+    compose.setContent {
+      density = LocalDensity.current
+      Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Box(Modifier.size(56.dp).clickable(role = Role.Button) {}) { Text("Start") }
+        // A chip squeezed to nothing by its parent: in the semantics tree, drawn nowhere.
+        Box(Modifier.size(0.dp).clickable(role = Role.Button) {}.semantics { contentDescription = "Elided word" })
+        Box(Modifier.fillMaxWidth().height(900.dp))
+      }
+    }
+    val found = problems()
+    assertThat(found).hasSize(1)
+    assertThat(found.single()).isEqualTo("\"Elided word\" is laid out at 0 × 0 dp: nothing draws it")
+  }
+
+  @Test
   fun aRowThatComesIntoViewInsideTheListIsWalkedToo() {
     compose.setContent {
       density = LocalDensity.current
