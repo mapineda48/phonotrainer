@@ -182,13 +182,15 @@ class QueueRobot(private val compose: ComposeTestRule, val phono: PhonoRobot, va
 
   /**
    * In the app, from Home: "Add a clip", the link typed, "Analyze" (or "Add to queue"), then "See requests". Each time
-   * starts from Home's root, so "Add a clip" is a new form (see [backHome]).
+   * starts from Home's root, so "Add a clip" is a new form (see [backHome]). [beforeSubmit] runs with the link typed,
+   * just before "Analyze": a change on the computer that the link's own send must be the first to meet.
    */
-  fun addLink(url: String): RequestId {
+  fun addLink(url: String, beforeSubmit: () -> Unit = {}): RequestId {
     val before = ids()
     backHome()
     requests.openAddClip()
     requests.type(url)
+    beforeSubmit()
     requests.submit()
     phono.waitForTag(RequestsTags.ADD_DONE)
     val added = awaitAdded(before, 1, "the link $url added in the app").single()

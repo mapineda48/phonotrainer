@@ -50,10 +50,15 @@ class Qt08RevokedCredentialTest : QueueTortureTest() {
     val sent = queue.addLink(SENT)
     queue.awaitRequest(sent, "the first link accepted") { it.state == RequestState.IN_LINE }
 
-    // Revoked while the app is open and the job channel proves the computer: the next send is what gets the code.
-    queue.computer.revokeDevice()
-    val mark = queue.calls().size
-    val waiting = queue.addLink(WAITING)
+    // The passes the first job's channel event asked for are over (a listing made after the revocation would hear it
+    // first). Then the computer revokes this phone as the learner taps "Analyze", while the job channel proves the
+    // computer: the link's send is what gets the code.
+    queue.listedPasses()
+    var mark = 0
+    val waiting = queue.addLink(WAITING) {
+      queue.computer.revokeDevice()
+      mark = queue.calls().size
+    }
     queue.await("the computer answering the link with the credential-rejected code") {
       queue.calls().drop(mark).any { it.method == "POST" && it.path == QueueRobot.LINKS_PATH && it.status == UNAUTHORIZED }
     }
