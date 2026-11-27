@@ -135,13 +135,16 @@ class HomeAreaTest {
     start()
     val id = seeded("At the station").single()
     home.scrollToShelf(id)
-    val shownAt = home.scrollPosition()
+    val shown = home.shelfPlace(id)
     // Another clip reaches the phone while Home shows the shelf: "New on this phone" grows above it, so the shelf
     // moves down and the page scrolls again to bring the card back before "Watch" is tapped.
     val other = runBlocking { seeder.seedLibrary("Ordering coffee", video = false) }.single()
     home.waitForNew(other)
+    assertThat(home.blockTop("new")).isLessThan(home.blockTop("shelf"))
     val tap = home.watchFromShelf(id)
-    assertThat(tap.scroll).isGreaterThan(shownAt)
+    // The scenario happened: the card is further down the page (the blocks above it grew) and the page scrolled.
+    assertThat(tap.inPage).isGreaterThan(shown.inPage)
+    assertThat(tap.scroll).isGreaterThan(shown.scroll)
 
     phono.assertShown(WatchKey())
     backShowsTheShelfCardWhereItWas(id, tap)

@@ -102,6 +102,18 @@ class HomeRobot(private val compose: ComposeTestRule, val phono: PhonoRobot) {
   /** The top of the shelf card of [id] on screen, in pixels (where the learner sees it; off screen it is outside). */
   fun shelfCardTop(id: JobId): Float = compose.onNode(shelfCard(id)).fetchSemanticsNode().positionInRoot.y
 
+  /** Where the page and the shelf card of [id] are now, read in one main-thread turn, as [watchFromShelf] reads them. */
+  fun shelfPlace(id: JobId): ShelfTap {
+    val page = compose.onNodeWithTag(HomeTags.PAGE).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+    val card = compose.onNode(shelfCard(id)).fetchSemanticsNode()
+    var place: ShelfTap? = null
+    compose.runOnIdle { place = ShelfTap(scroll = page.value(), cardTop = card.positionInRoot.y) }
+    return checkNotNull(place)
+  }
+
+  /** The top on screen of Home's block [name] (`HomeTags.block`), in pixels; above the screen it is negative. */
+  fun blockTop(name: String): Float = compose.onNodeWithTag(HomeTags.block(name)).fetchSemanticsNode().positionInRoot.y
+
   /**
    * "Watch" on the shelf card of [id] (F-03-AC8's play action: the card's custom action, as TalkBack offers it), after
    * scrolling the card on screen. Returns where the page and the card were at the tap, read on the main thread in the
@@ -147,7 +159,10 @@ class HomeRobot(private val compose: ComposeTestRule, val phono: PhonoRobot) {
   }
 
   /** Where the page ([scroll], its scroll value) and the tapped shelf card ([cardTop], its top on screen) were at a tap. */
-  data class ShelfTap(val scroll: Float, val cardTop: Float)
+  data class ShelfTap(val scroll: Float, val cardTop: Float) {
+    /** How far down the page the card is: it grows only when the blocks above the shelf do. */
+    val inPage: Float get() = scroll + cardTop
+  }
 
   companion object {
     /** Waits that include a sync pass and the indexer. */
