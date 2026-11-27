@@ -184,7 +184,7 @@ internal class QueueSender @Inject constructor(
         }
         Codes.UNKNOWN_JOB -> {
           core.finish(op, OpState.DONE, result.code)
-          request?.let { core.apply(it, QueueEvent.JobGone) }
+          request?.let { core.apply(it, QueueEvent.JobGone(job)) }
           false
         }
         else -> opFailed(op, Outcomes.of(result), report) { request?.let { core.apply(it, QueueEvent.CancelLost) } }
@@ -219,14 +219,16 @@ internal class QueueSender @Inject constructor(
     return when (val result = client.rerun(JobId(job), RerunBody(RequestId(op.id), op.audioOnly))) {
       is ApiResult.Ok -> {
         val created = result.value.value
-        core.finish(op, OpState.DONE)
         live.jobGone(job)
         live.job(created)
         report.sent++
+        // The request moves to the new job before the operation ends: the computer sends the old job's `deleted`
+        // event as it answers, and while the re-run is still waiting that event leaves the request alone (QT-5, QT-12).
         if (request != null) {
           core.apply(request, QueueEvent.RerunAccepted(created.id.value, op.audioOnly))
           core.apply(request, created.asEvent())
         }
+        core.finish(op, OpState.DONE)
         false
       }
       is ApiResult.Refused -> when (val outcome = Outcomes.of(result)) {
@@ -238,7 +240,7 @@ internal class QueueSender @Inject constructor(
         }
         else -> if (result.code == Codes.UNKNOWN_JOB) {
           core.finish(op, OpState.DONE, result.code)
-          request?.let { core.apply(it, QueueEvent.JobGone) }
+          request?.let { core.apply(it, QueueEvent.JobGone(job)) }
           false
         } else {
           opFailed(op, outcome, report) { }

@@ -7,7 +7,9 @@ import com.mapineda48.phonotrainer.core.analysis.links.LinksV1
 import com.mapineda48.phonotrainer.core.common.id.UuidSource
 import com.mapineda48.phonotrainer.core.common.log.PhonoLog
 import com.mapineda48.phonotrainer.core.database.library.LibraryDatabase
+import com.mapineda48.phonotrainer.core.database.library.dao.RequestOpDao
 import com.mapineda48.phonotrainer.core.database.library.entity.RequestEntity
+import com.mapineda48.phonotrainer.core.database.library.entity.RequestOpEntity
 import com.mapineda48.phonotrainer.core.datastore.pairing.DeviceKeyResult
 import com.mapineda48.phonotrainer.core.datastore.pairing.PairingRecord
 import com.mapineda48.phonotrainer.core.datastore.pairing.PairingStore
@@ -115,10 +117,18 @@ internal class QueueHarness(scope: CoroutineScope) : AutoCloseable {
     clock.advanceBy(duration)
   }
 
+  /** Runs after every update of an outbox operation: a test lets the computer's events arrive at that moment. */
+  var afterOpUpdate: suspend (RequestOpEntity) -> Unit = {}
+  private val opDao: RequestOpDao = db.requestOpDao().let { dao ->
+    object : RequestOpDao by dao {
+      override suspend fun update(op: RequestOpEntity): Int = dao.update(op).also { afterOpUpdate(op) }
+    }
+  }
+
   val core = QueueCore(
     database = db,
     requests = db.requestDao(),
-    ops = db.requestOpDao(),
+    ops = opDao,
     files = files,
     handles = handles,
     reader = reader,

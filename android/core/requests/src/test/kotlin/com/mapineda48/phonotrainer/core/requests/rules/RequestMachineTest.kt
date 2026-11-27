@@ -195,6 +195,18 @@ class RequestMachineTest {
   }
 
   @Test
+  fun anInterruptionReportedAgainBeforeItsReRunIsSentIsTheSameOne() {
+    // QT-5: the next listing, or the job channel as well as the listing, reports the one interruption again while its
+    // automatic re-run waits in the outbox: nothing changes, no "Needs your attention", no notification.
+    val analyzing = link(RequestState.ANALYZING).copy(jobId = JOB)
+    val first = on(analyzing, job(RemoteStatus.ERROR, code = Codes.INTERRUPTED))!!
+
+    val waiting = MachineContext(now, rerunPending = true)
+    assertThat(on(first.row!!, job(RemoteStatus.ERROR, code = Codes.INTERRUPTED), waiting)).isNull()
+    assertThat(on(first.row!!, job(RemoteStatus.ERROR, code = Codes.TOO_LONG), waiting)).isNull()
+  }
+
+  @Test
   fun anyOtherJobErrorNeedsAttentionAndNotifiesOnce() {
     val step = on(link(RequestState.IN_LINE).copy(jobId = JOB), job(RemoteStatus.ERROR, code = Codes.TOO_LONG, message = "too long"))!!
 
@@ -337,10 +349,20 @@ class RequestMachineTest {
 
   @Test
   fun aJobDeletedOnTheComputerTakesItsRequest() {
-    val step = on(link(RequestState.ON_PHONE).copy(jobId = JOB), QueueEvent.JobGone)!!
+    val step = on(link(RequestState.ON_PHONE).copy(jobId = JOB), QueueEvent.JobGone(JOB))!!
 
     assertThat(step.row).isNull()
-    assertThat(on(link(RequestState.WAITING), QueueEvent.JobGone)).isNull()
+    assertThat(on(link(RequestState.WAITING), QueueEvent.JobGone(JOB))).isNull()
+  }
+
+  @Test
+  fun theDeletedOldJobOfAReRunNeverTakesTheRequest() {
+    // A re-run replaces its old job, and the computer sends the old job's `deleted` event as it answers (QT-5, QT-12):
+    // the request is already on the new job, or its re-run still waits in the outbox.
+    val moved = link(RequestState.SENT).copy(jobId = NEW_JOB)
+    assertThat(on(moved, QueueEvent.JobGone(JOB))).isNull()
+    val waiting = link(RequestState.ANALYZING).copy(jobId = JOB)
+    assertThat(on(waiting, QueueEvent.JobGone(JOB), MachineContext(now, rerunPending = true))).isNull()
   }
 
   @Test
