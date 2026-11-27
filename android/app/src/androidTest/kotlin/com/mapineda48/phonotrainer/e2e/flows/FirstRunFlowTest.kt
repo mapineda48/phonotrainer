@@ -2,7 +2,6 @@ package com.mapineda48.phonotrainer.e2e.flows
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import com.google.common.truth.Truth.assertThat
@@ -27,7 +26,6 @@ import com.mapineda48.phonotrainer.e2e.home.HomeRobot
 import com.mapineda48.phonotrainer.e2e.watch.WatchRobot
 import com.mapineda48.phonotrainer.feature.connect.ConnectTags
 import com.mapineda48.phonotrainer.feature.home.HomeTags
-import com.mapineda48.phonotrainer.feature.home.R as HomeR
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -38,11 +36,14 @@ import org.junit.Test
  * F-01-AC4, F-02-AC1, F-02-AC2, F-03-AC1), on the whole real stack and this test's fake computer.
  *
  * A fresh install skips the Welcome to Connect, finds the computer on the Wi-Fi without typing, pairs with the code it
- * shows, and goes Home. Nothing has reached the phone yet, so Today's set waits for the first clip; pairing itself
- * scheduled the first sync, and once its work runs (the test only releases what the stack enqueued, it asks for no
- * pass) the finished clips are on this phone while the computer is still analyzing another: the learner does not wait
- * for every clip. "Start" opens the Mix at today's set, the short plays, and exactly one coach mark shows, whose "Got
- * it" neither pauses nor skips it. Only the computer's address was contacted (X-AC1).
+ * shows, and goes Home. Pairing itself starts the first sync, and once its work runs (the test only releases what the
+ * stack enqueued, it asks for no pass) the finished clips are on this phone while the computer is still analyzing
+ * another: the learner does not wait for every clip. "Start" opens the Mix at today's set, the short plays, and exactly
+ * one coach mark shows, whose "Got it" neither pauses nor skips it. Only the computer's address was contacted (X-AC1).
+ *
+ * Home's "Today's set starts with your first clip" before that sync is not checked here: the pass pairing starts runs
+ * at once in the foreground and its downloads need no constraint, so the first clip may already be on this phone when
+ * Home shows (`HomeAreaTest` checks that line on a phone with no clip).
  */
 @OptIn(ExperimentalTestApi::class)
 @HiltAndroidTest
@@ -76,12 +77,7 @@ class FirstRunFlowTest : FlowTest() {
     home.waitForHome()
     compose.waitUntil(PhonoRobot.TIMEOUT_MS) { status.status.value is ComputerStatus.Connected }
 
-    // No clip is on this phone yet: today's set waits for the first one.
-    assertThat(onPhone()).isEmpty()
-    compose.waitUntilAtLeastOneExists(hasText(words(HomeR.string.home_today_first_run)), PhonoRobot.TIMEOUT_MS)
-    assertThat(compose.onAllNodes(hasTestTag(HomeTags.TODAY_START)).fetchSemanticsNodes()).isEmpty()
-
-    // The first sync pairing scheduled: its work runs, the finished clips arrive, the one being analyzed does not.
+    // The first sync pairing started: its work runs, the finished clips arrive, the one being analyzed does not.
     driveUntil("The first sync's clips on this phone", syncPass = false) { onPhone().containsAll(finished) }
     assertThat(onPhone()).doesNotContain(analyzing)
 
