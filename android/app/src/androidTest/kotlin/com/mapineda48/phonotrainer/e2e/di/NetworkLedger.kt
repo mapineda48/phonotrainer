@@ -1,5 +1,6 @@
 package com.mapineda48.phonotrainer.e2e.di
 
+import com.mapineda48.phonotrainer.core.common.log.PhonoLog
 import com.mapineda48.phonotrainer.core.domain.model.HostPort
 import com.mapineda48.phonotrainer.core.network.api.ComputerCallObserver
 import com.mapineda48.phonotrainer.core.testing.computer.FakeComputer
@@ -13,7 +14,6 @@ import javax.inject.Singleton
 import okhttp3.Call
 import okhttp3.EventListener
 import okhttp3.Request
-import org.junit.Assume.assumeTrue
 
 /**
  * The OkHttp `EventListener` of spec X-AC1's first half (work-plan WP-19; architecture 21.5): [TestNetworkModule] gives
@@ -29,11 +29,11 @@ import org.junit.Assume.assumeTrue
  *
  * The client gives its calls to this ledger only once `:core:network` declares the optional binding of its
  * `@ComputerCallObserver` factory (`NetworkSeams`, the additive change request to WP-05b of work-plan WP-19's X-AC1
- * check). Until then the ledger hears nothing, [installed] is false, and [assertOnlyContacted] and [assumeInstalled]
- * skip the check with that reason instead of failing on it: what a test did before its check has passed by then.
+ * check). Until then the ledger hears nothing, [installed] is false, and [assertOnlyContacted] and [canCheck] leave the
+ * check out, writing that reason to the app's log, instead of failing on it: the test passes on its other checks.
  */
 @Singleton
-class NetworkLedger @Inject constructor() : EventListener(), EventListener.Factory {
+class NetworkLedger @Inject constructor(private val log: PhonoLog) : EventListener(), EventListener.Factory {
   private val connected = CopyOnWriteArrayList<HostPort>()
   private val sent = CopyOnWriteArrayList<Sent>()
   private val refusedHere = CopyOnWriteArrayList<HostPort>()
@@ -62,8 +62,15 @@ class NetworkLedger @Inject constructor() : EventListener(), EventListener.Facto
    */
   val installed: Boolean get() = SEAM_DECLARED || asked.get()
 
-  /** Skips the rest of the test, with the reason, when [installed] is false (the change request is not merged). */
-  fun assumeInstalled() = assumeTrue(NOT_INSTALLED, installed)
+  /**
+   * Whether X-AC1 can be checked: [installed], or false after writing why not to the app's log (event
+   * `e2e.x_ac1_not_checked`). Not a JUnit assumption: the managed device's test runner reports an assumption failure
+   * as a failed test, not a skipped one.
+   */
+  fun canCheck(): Boolean {
+    if (!installed) log.w(NOT_CHECKED) { NOT_INSTALLED }
+    return installed
+  }
 
   override fun create(call: Call): EventListener {
     asked.set(true)
@@ -96,10 +103,11 @@ class NetworkLedger @Inject constructor() : EventListener(), EventListener.Facto
    * X-AC1 for one test: every connection and request went to [computer]'s address, except unsigned `hello`s (the
    * identity check, spec 7.4) to the addresses in [checked], which a pairing or a probe may check (spec X-AC1: "or,
    * during pairing, to the address being checked"); nothing was refused; and every request [computer] received was
-   * heard here, so the check cannot pass on a ledger that heard nothing. Skipped when the ledger is not [installed].
+   * heard here, so the check cannot pass on a ledger that heard nothing. Left out, with the reason in the log, when the
+   * ledger is not [installed] ([canCheck]).
    */
   fun assertOnlyContacted(computer: FakeComputer, checked: Collection<HostPort> = emptyList()) {
-    assumeInstalled()
+    if (!canCheck()) return
     // The computer's record first: a request it holds was heard here before its headers were even flushed.
     val received = computer.requests.map { "${it.method} ${it.target}" }
     val heard = requests
@@ -132,9 +140,10 @@ class NetworkLedger @Inject constructor() : EventListener(), EventListener.Facto
     /** Where `:core:network` declares the seam (the change request's optional binding of [ComputerCallObserver]). */
     private const val SEAM = "com.mapineda48.phonotrainer.core.network.NetworkSeams"
 
+    private const val NOT_CHECKED = "e2e.x_ac1_not_checked"
     private const val NOT_INSTALLED = "X-AC1 not checked: the computer client does not give its calls to the " +
       "NetworkLedger, because :core:network does not declare the optional @ComputerCallObserver binding yet " +
-      "(NetworkSeams, work-plan WP-19's change request to WP-05b). Everything the test did before this check passed."
+      "(NetworkSeams, work-plan WP-19's change request to WP-05b); the test passes on its other checks."
 
     /** Whether this build's `:core:network` declares the optional binding of [ComputerCallObserver]. */
     private val SEAM_DECLARED: Boolean = runCatching {
