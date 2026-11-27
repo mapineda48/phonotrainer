@@ -236,8 +236,13 @@ internal class GatedClient(private val delegate: FakeComputerClient) : ComputerC
 /** A visible transfer the test allows or refuses. */
 internal class FakeForeground(var visible: Boolean = false, var allowed: Boolean = true) : UploadForeground {
   val promoted = mutableListOf<TransferProgress>()
+  val started = mutableListOf<TransferProgress>()
 
   override fun appVisible(): Boolean = visible
+
+  override suspend fun starting(progress: TransferProgress) {
+    started += progress
+  }
 
   override suspend fun promote(progress: TransferProgress): Boolean {
     if (!allowed) return false

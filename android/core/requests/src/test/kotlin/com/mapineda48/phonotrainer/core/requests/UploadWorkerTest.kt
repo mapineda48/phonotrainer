@@ -2,6 +2,7 @@ package com.mapineda48.phonotrainer.core.requests
 
 import android.Manifest
 import android.app.Application
+import android.app.Notification
 import android.content.Context
 import android.content.pm.ServiceInfo
 import androidx.core.app.NotificationCompat
@@ -20,9 +21,11 @@ import com.mapineda48.phonotrainer.core.common.log.PhonoLog
 import com.mapineda48.phonotrainer.core.database.library.entity.RequestEntity
 import com.mapineda48.phonotrainer.core.domain.model.RequestId
 import com.mapineda48.phonotrainer.core.domain.model.RequestState
+import com.mapineda48.phonotrainer.core.domain.spi.StartupGate
 import com.mapineda48.phonotrainer.core.notifications.android.TransferNotifier
 import com.mapineda48.phonotrainer.core.requests.android.QueueWorkNames
 import com.mapineda48.phonotrainer.core.requests.android.UploadWorker
+import com.mapineda48.phonotrainer.core.requests.send.Uploader
 import java.util.UUID
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -63,7 +66,10 @@ class UploadWorkerTest {
   }
 
   /** A 600 MB video waiting to be sent: above the 200 MB background window when no upload rate was measured. */
-  private suspend fun QueueHarness.largeWaitingFile(): RequestId {
+  private suspend fun QueueHarness.largeWaitingFile(): RequestId = waitingFile(declared = 600_000_000)
+
+  /** A video of [declared] bytes waiting to be sent (its copy holds 1,000 bytes). */
+  private suspend fun QueueHarness.waitingFile(declared: Long): RequestId {
     val bytes = ByteArray(1_000) { 1 }
     val id = RequestId("40000000-0000-4000-8000-%012d".format(core.requests.count() + 1))
     val copy = files.copy(id, "mp4")
@@ -80,7 +86,7 @@ class UploadWorkerTest {
         updatedAt = now,
         fileName = "VID_0001.mp4",
         fileMime = "video/mp4",
-        fileBytes = 600_000_000,
+        fileBytes = declared,
         copyFile = files.relative(copy),
         copyBytes = bytes.size.toLong(),
         copyComplete = true,
@@ -91,13 +97,25 @@ class UploadWorkerTest {
     return id
   }
 
-  /** Runs the upload work the learner started from the app, which is open, as WorkManager would. */
-  private suspend fun QueueHarness.runVisibleUpload(foreground: RecordingForegroundUpdater): ListenableWorker.Result {
+  /**
+   * Runs the upload work the learner started from the app, which is open, as WorkManager would; unless
+   * [visibleWhenFileStarts], the learner leaves the app while the run waits for the start-up check, before any file.
+   */
+  private suspend fun QueueHarness.runVisibleUpload(
+    foreground: RecordingForegroundUpdater,
+    visibleWhenFileStarts: Boolean = true,
+  ): ListenableWorker.Result {
     visibility.visible = true
+    val startup = object : StartupGate {
+      override suspend fun awaitDone() {
+        visibility.visible = visibleWhenFileStarts
+      }
+    }
+    val queueUploader = Uploader(core, live, sender, client, status, pairing, uploads, startup, pause, PhonoLog.NONE)
     val factory = object : WorkerFactory() {
       override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters): ListenableWorker? =
         if (workerClassName == UploadWorker::class.java.name) {
-          UploadWorker(appContext, workerParameters, uploader, transfers, visibility, PhonoLog.NONE)
+          UploadWorker(appContext, workerParameters, queueUploader, transfers, visibility, PhonoLog.NONE)
         } else {
           null
         }
@@ -143,6 +161,48 @@ class UploadWorkerTest {
     assertThat(foreground.asked.first().notificationId).isEqualTo(QueueWorkNames.UPLOAD_NOTIFICATION)
     assertThat(queue.computer.jobsWithKey(id)).hasSize(1)
     assertThat(queue.request(id).state).isEqualTo(RequestState.IN_LINE)
+  }
+
+  @Test
+  @Config(sdk = [35])
+  fun aVisibleRunWithNothingToSendNeverAsksForTheService() = queueTest { queue ->
+    // Spec F-23: "Transfers" shows only while a transfer runs. Sends close together append visible runs behind the one
+    // that sends; the later ones find nothing waiting and must not start the foreground service for a moment.
+    shadowOf(context as Application).grantPermissions(Manifest.permission.FOREGROUND_SERVICE_DATA_SYNC)
+    val foreground = RecordingForegroundUpdater()
+
+    assertThat(queue.runVisibleUpload(foreground)).isEqualTo(ListenableWorker.Result.success())
+
+    assertThat(foreground.asked).isEmpty()
+  }
+
+  @Test
+  @Config(sdk = [35])
+  fun aVisibleRunBecomesAVisibleTransferAsItsFirstFileStartsAndNamesThatFile() = queueTest { queue ->
+    shadowOf(context as Application).grantPermissions(Manifest.permission.FOREGROUND_SERVICE_DATA_SYNC)
+    val id = queue.waitingFile(declared = 1_000)
+    val foreground = RecordingForegroundUpdater()
+
+    queue.runVisibleUpload(foreground)
+
+    assertThat(foreground.asked).isNotEmpty()
+    assertThat(foreground.asked.first().notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+      .isEqualTo("VID_0001.mp4")
+    assertThat(queue.computer.jobsWithKey(id)).hasSize(1)
+  }
+
+  @Test
+  @Config(sdk = [35])
+  fun aVisibleRunWhoseAppLeftTheForegroundSendsAFileThatFitsAsOrdinaryWork() = queueTest { queue ->
+    // The foreground is read as the file starts: past Android's grace period the service would be refused.
+    shadowOf(context as Application).grantPermissions(Manifest.permission.FOREGROUND_SERVICE_DATA_SYNC)
+    val id = queue.waitingFile(declared = 1_000)
+    val foreground = RecordingForegroundUpdater()
+
+    queue.runVisibleUpload(foreground, visibleWhenFileStarts = false)
+
+    assertThat(foreground.asked).isEmpty()
+    assertThat(queue.computer.jobsWithKey(id)).hasSize(1)
   }
 
   @Test
