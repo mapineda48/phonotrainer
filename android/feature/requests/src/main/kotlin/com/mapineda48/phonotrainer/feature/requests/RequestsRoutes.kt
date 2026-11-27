@@ -165,7 +165,13 @@ internal fun AddClipRoute(
       onSubmit = { viewModel.submit() },
       onAnalyzeAgain = { viewModel.submit(force = true) },
       onOpenDuplicate = { navigator.navigate(targetOf(it)) },
-      onSeeRequests = { navigator.navigate(RequestsKey) },
+      // "Add a clip" is done: Requests takes its place. Left below Requests, this entry would share its content key with
+      // the next "Add a clip" (an equal AddClipKey), which would then show this form's "Added" panel; and Back from
+      // Requests would return to a finished form. From Requests' own "Add a clip", Requests is already below it.
+      onSeeRequests = {
+        navigator.back()
+        navigator.navigate(RequestsKey)
+      },
       onAnother = viewModel::another,
       onFileAction = { id, action ->
         when (RequestsRules.route(action)) {
