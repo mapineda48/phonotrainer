@@ -91,10 +91,12 @@ internal object ClipFacts {
   /**
    * The clip's length in seconds: the job's `summary.duration_s` or `media.duration_s` (server-contract 6.3), else the
    * catalogue's copy of it, else the length this phone read from its own copy of a file; null while none is known (a
-   * link before the computer reports it).
+   * link before the computer reports it). Each source counts only with a length above zero, so a summary that says 0
+   * never hides the media's length.
    */
   fun durationS(live: RemoteJob?, catalogueMs: Long?, fileMs: Long?): Double? =
-    (live?.summary?.durationS ?: live?.media?.durationS)?.takeIf { it > 0 }
+    live?.summary?.durationS?.takeIf { it > 0 }
+      ?: live?.media?.durationS?.takeIf { it > 0 }
       ?: catalogueMs?.takeIf { it > 0 }?.let { it / MILLIS_PER_SECOND }
       ?: fileMs?.takeIf { it > 0 }?.let { it / MILLIS_PER_SECOND }
 
