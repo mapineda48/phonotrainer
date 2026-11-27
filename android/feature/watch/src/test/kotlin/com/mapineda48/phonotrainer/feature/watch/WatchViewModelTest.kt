@@ -396,7 +396,7 @@ class WatchViewModelTest {
   @Test
   fun replayTheMixOnTheNothingLeftEndCardAsksForAReplayOfTheSeenShorts() {
     arrangeClip()
-    setCalls.replay = todaySet().copy(id = 9, kind = StudySetKind.EXTRA)
+    sets.replay = todaySet().copy(id = 9, kind = StudySetKind.EXTRA)
     val vm = viewModel(FeedStart.TodaySet)
     assertThat(vm.state.value.pages).containsExactly(FeedPage.End(EndKind.NOTHING_LEFT))
     val before = vm.state.value.generation
@@ -416,7 +416,7 @@ class WatchViewModelTest {
   fun anotherSetWithNothingNewDueShowsTheNothingLeftEndCard() {
     arrangeClip()
     sets.todayState.value = todaySet(completed = true)
-    setCalls.replay = todaySet().copy(id = 9, kind = StudySetKind.EXTRA)
+    sets.replay = todaySet().copy(id = 9, kind = StudySetKind.EXTRA)
     val vm = viewModel(FeedStart.TodaySet)
     assertThat(vm.state.value.currentPage).isEqualTo(FeedPage.End(EndKind.SET_SUMMARY))
 
@@ -797,16 +797,15 @@ class WatchViewModelTest {
 }
 
 /**
- * The study fake as the feed sees it, recording which set call it makes. "Another set" and "Replay the mix" are two
- * calls (CR-WP14-1); [replay] is what "Replay the mix" answers, whatever the fake does for the other call.
+ * The study fake as the feed sees it, recording which set call it makes: "Another set" and "Replay the mix" are two
+ * calls (CR-WP14-1). What each answers stays the fake's ([FakeSetRepository.another], [FakeSetRepository.replay]).
  */
 private class RecordingSets(private val fake: FakeSetRepository) : SetRepository by fake {
   val calls = mutableListOf<String>()
-  var replay: StudySet? = null
 
   override suspend fun anotherSet(): StudySet? = fake.anotherSet().also { calls += "anotherSet" }
 
-  override suspend fun replayMix(): StudySet? = replay.also { calls += "replayMix" }
+  override suspend fun replayMix(): StudySet? = fake.replayMix().also { calls += "replayMix" }
 }
 
 /** The end cards' set buttons stay in the feed: no destination is involved. */
