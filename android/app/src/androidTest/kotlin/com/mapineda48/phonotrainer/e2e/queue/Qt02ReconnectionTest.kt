@@ -17,6 +17,10 @@ class Qt02ReconnectionTest : QueueTortureTest() {
   @Test
   fun theLinksGoFirstInOrderThenTheVideoUploadsAndTheComputerHasExactlyFourNewJobs() {
     queue.pair()
+    // The pairing's own sync pass is over before the computer goes out of reach: the second listed pass starts only once
+    // the first (the pairing's pass, or one that folded into it) has ended, its reference fetch included. So the four
+    // requests are made while it is unreachable, and the first pass to reach it again is one that starts after them.
+    queue.listedPasses(2)
     queue.computerOutOfReach()
 
     // The video is shared first: its upload can only come after the links if the order of spec 7.7 holds.
