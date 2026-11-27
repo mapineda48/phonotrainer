@@ -21,7 +21,8 @@ import org.junit.Test
  * [NetworkLedger] (its OkHttp listener, after the cleartext guard's), so the ledger hears the whole pairing (the
  * unsigned `hello` and `pair`, then signed calls); the flows' [assertOnlyTheComputerWasContacted] cannot pass on a
  * request the ledger did not hear, nor for a computer the test never reached; and in every end-to-end test a connection
- * past the loopback computers (the emulator's host, at 10.0.2.2) is refused before it starts.
+ * past the loopback computers (the emulator's host, at 10.0.2.2) is refused before it starts. Each test is skipped,
+ * with the reason, while `:core:network` does not give the client's calls to the ledger ([NetworkLedger.installed]).
  */
 @HiltAndroidTest
 class OnlyTheComputerTest : FlowTest() {
@@ -32,6 +33,7 @@ class OnlyTheComputerTest : FlowTest() {
   @Test
   fun theLedgerHearsTheWholePairingAndTheCheckPasses() {
     hilt.inject()
+    ledger.assumeInstalled()
     runBlocking { seeder.pair() }
 
     assertThat(ledger.connections.distinct()).containsExactly(computer.address)
@@ -44,6 +46,7 @@ class OnlyTheComputerTest : FlowTest() {
   @Test
   fun theCheckCannotPassOnARequestTheLedgerDidNotHearNorForAComputerNeverReached() {
     hilt.inject()
+    ledger.assumeInstalled()
     runBlocking { seeder.pair() }
     assertOnlyTheComputerWasContacted()
 
@@ -63,6 +66,8 @@ class OnlyTheComputerTest : FlowTest() {
   @Test
   fun aConnectionPastTheLoopbackComputersIsRefusedBeforeItStarts() {
     hilt.inject()
+    // Without the ledger the client would really try the host's discard port, so the test does not run at all.
+    ledger.assumeInstalled()
     // The emulator's alias of the computer it runs on is a private address, which the release policy (and so the
     // guard) lets the client check as a candidate; the ledger refuses it before the socket connects.
     val host = HostPort(HOST_ALIAS, DISCARD_PORT)
