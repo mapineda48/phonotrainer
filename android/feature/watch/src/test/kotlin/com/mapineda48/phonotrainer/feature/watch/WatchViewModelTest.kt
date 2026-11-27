@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation3.runtime.NavKey
 import com.google.common.truth.Truth.assertThat
+import com.mapineda48.phonotrainer.core.domain.api.ProgressRepository
 import com.mapineda48.phonotrainer.core.domain.api.SetRepository
 import com.mapineda48.phonotrainer.core.domain.model.Advice
 import com.mapineda48.phonotrainer.core.domain.model.AnswerResult
@@ -102,6 +103,15 @@ class WatchViewModelTest {
   private val sets = FakeSetRepository()
   private val setCalls = RecordingSets(sets)
   private val progress = FakeProgressRepository()
+
+  /** Every short whose played time the feed reports, in order (the fake only keeps the seen ones). */
+  private val played = mutableListOf<ShortId>()
+  private val progressCalls = object : ProgressRepository by progress {
+    override suspend fun recordPlayed(id: ShortId, playedMs: Long, lengthMs: Long) {
+      played += id
+      progress.recordPlayed(id, playedMs, lengthMs)
+    }
+  }
   private val saved = FakeSavedRepository()
   private val settings = FakeSettingsRepository()
   private val coach = FakeCoachMarkRepository()
@@ -169,7 +179,7 @@ class WatchViewModelTest {
     clips = clips,
     messages = messages,
     sets = setCalls,
-    progress = progress,
+    progress = progressCalls,
     saved = this.saved,
     settingsRepository = settings,
     coachMarks = coach,
@@ -569,6 +579,56 @@ class WatchViewModelTest {
     vm.onPageSettled(10)
     assertThat(content.openLeases).containsExactly(other)
     assertThat(progress.opened).containsExactly(job, other).inOrder()
+  }
+
+  /**
+   * QT-10 (spec 7.9): the feed holds its clip only while the learner is on it. Away from Watch (another tab, Home, the
+   * app in the background) it holds nothing, so a clip deleted on the computer meanwhile goes with its notice rather
+   * than once another feed replaces this one; back on the feed it holds the clip on screen again.
+   */
+  @Test
+  fun leavingTheFeedReleasesItsLeaseAndComingBackTakesItAgain() {
+    arrangeClip()
+    val vm = viewModel()
+    vm.onPageSettled(0)
+    assertThat(content.openLeases).containsExactly(job)
+
+    vm.setVisible(false)
+    assertThat(content.openLeases).isEmpty()
+
+    vm.setVisible(true)
+    assertThat(content.openLeases).containsExactly(job)
+    assertThat(content.leaseCount(job)).isEqualTo(1)
+  }
+
+  /**
+   * A clip removed while the learner was away (QT-10): back on the feed its shorts are gone at once, as at a swipe
+   * (F-06 States), and the short now in their place plays with the lease on its own clip. The removed short's visit is
+   * not reported, so no progress comes back for a clip that left the phone.
+   */
+  @Test
+  fun aClipRemovedWhileTheLearnerWasAwayLeavesTheFeedOnReturn() {
+    arrangeClip()
+    arrangeClip(other, count = 2)
+    shorts.sequenceFor = { mode -> FeedSequence(mode, shorts.shortsById.value.values.flatten(), 0) }
+    val vm = viewModel(FeedStart.ChangeMode(flapping, onlyClip = null))
+    vm.onPageSettled(0)
+    repeat(3) {
+      player.position += SeenTracker.PERIOD_MS
+      advance(SeenTracker.PERIOD_MS)
+    }
+    vm.setVisible(false)
+    shorts.shortsById.value = shorts.shortsById.value - job
+    player.commands.clear()
+
+    vm.setVisible(true)
+
+    val state = vm.state.value
+    assertThat(state.shortPages.map { it.id }).containsExactly(ShortId(other, 0), ShortId(other, 2)).inOrder()
+    assertThat(state.current).isEqualTo(0)
+    assertThat(content.openLeases).containsExactly(other)
+    assertThat(player.commands).containsAtLeast("setQueue:2:0", "setVisible:true", "settle:0:true").inOrder()
+    assertThat(played).isEmpty()
   }
 
   @Test

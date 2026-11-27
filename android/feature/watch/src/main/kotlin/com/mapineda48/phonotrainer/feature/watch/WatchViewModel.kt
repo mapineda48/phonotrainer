@@ -736,15 +736,38 @@ internal class WatchViewModel @AssistedInject constructor(
     talkBackOn = on
   }
 
-  /** Watch became (or stopped being) the visible tab (architecture 11.2): the pool releases its decoders. */
+  /**
+   * Watch became (or stopped being) the visible tab (architecture 11.2): the pool releases its decoders, and the feed
+   * its lease on the clip on screen, so a clip deleted on the computer while the learner is away goes now, with its
+   * notice (spec 7.9, QT-10), not once another feed replaces this one. Back on the feed, the lease is taken again; if
+   * the clip on screen went meanwhile, its shorts leave the feed at once, as at a swipe (F-06 States), and the page that
+   * takes their place is entered.
+   */
   fun setVisible(visible: Boolean) {
     if (this.visible == visible) return
     this.visible = visible
+    val settled = feed.value.pages.getOrNull(settledPage) as? FeedPage.Short
     if (!visible) {
-      (feed.value.pages.getOrNull(settledPage) as? FeedPage.Short)?.let { savePosition(it, player.positionMs()) }
+      settled?.let { savePosition(it, player.positionMs()) }
       stopShadowing()
+      lease?.close()
+      lease = null
+      player.setVisible(false)
+      return
     }
-    player.setVisible(visible)
+    if (settled == null || settled.id.jobId !in goneClips) {
+      settled?.let { holdLease(it.id.jobId) }
+      player.setVisible(true)
+      return
+    }
+    // The visit of a removed short is not reported: its clip's progress went with it.
+    visit?.job?.cancel()
+    visit = null
+    dropGoneClips()
+    player.setVisible(true)
+    val page = settledPage
+    settledPage = -1
+    onPageSettled(page)
   }
 
   fun togglePlay() {
