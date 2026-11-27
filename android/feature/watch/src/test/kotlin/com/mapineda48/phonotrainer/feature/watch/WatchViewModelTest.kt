@@ -428,19 +428,24 @@ class WatchViewModelTest {
     assertThat(vm.state.value.empty).isNull()
   }
 
-  /** No short eligible at all (every clip gone): the replay answers null and the feed says what is missing. */
+  /**
+   * No short eligible at all (every clip gone): the replay answers null and the feed says what is missing. The empty
+   * state has no pager, so the feed asks for no scroll that nothing would ever perform.
+   */
   @Test
   fun replayTheMixWithNothingPlayableLeftShowsTheEmptyState() {
     occurrences.totalsState.value = CorpusTotals(1, 4, 20, 3)
     val vm = viewModel(FeedStart.TodaySet)
     assertThat(vm.state.value.pages).containsExactly(FeedPage.End(EndKind.NOTHING_LEFT))
-    // The end card stays while playable shorts remain.
+    // The end card stays while playable shorts remain, and its pager performs the feed's scroll.
     vm.replayMix()
     assertThat(vm.state.value.pages).containsExactly(FeedPage.End(EndKind.NOTHING_LEFT))
+    vm.state.value.scroll?.let(vm::scrolled)
     occurrences.totalsState.value = CorpusTotals(0, 0, 0, 0)
     vm.replayMix()
     assertThat(vm.state.value.empty).isEqualTo(FeedEmpty.FirstRun)
     assertThat(vm.state.value.pages).isEmpty()
+    assertThat(vm.state.value.scroll).isNull()
     assertThat(setCalls.calls).containsExactly("replayMix", "replayMix")
   }
 

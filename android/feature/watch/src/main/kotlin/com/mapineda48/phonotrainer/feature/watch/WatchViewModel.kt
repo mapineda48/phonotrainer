@@ -972,7 +972,8 @@ internal class WatchViewModel @AssistedInject constructor(
 
   /**
    * The feed becomes the set [build] answers; with no set, the "Mix with nothing left" end card, or the empty state
-   * when nothing at all is playable on this phone any more (F-06 States), as when the Mix opens.
+   * when nothing at all is playable on this phone any more (F-06 States), as when the Mix opens. Only the pager
+   * performs a scroll, so the empty state, which has none, asks for none and drops one still pending.
    */
   private fun showExtraSet(build: suspend () -> StudySet?) {
     viewModelScope.launch {
@@ -990,7 +991,7 @@ internal class WatchViewModel @AssistedInject constructor(
       } else {
         showSet(set, at = null)
       }
-      requestScroll(feed.value.current)
+      if (feed.value.empty == null) requestScroll(feed.value.current) else scroll.value = null
     }
   }
 
