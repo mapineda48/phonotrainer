@@ -27,10 +27,10 @@ import com.mapineda48.phonotrainer.core.ui.UiTags
 import com.mapineda48.phonotrainer.e2e.PhonoRobot
 import com.mapineda48.phonotrainer.e2e.support.TestSeeder
 import com.mapineda48.phonotrainer.feature.requests.R
+import com.mapineda48.phonotrainer.feature.requests.RequestDetailRules
 import com.mapineda48.phonotrainer.feature.requests.RequestsTags
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
-import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -214,8 +214,9 @@ class RequestsAreaTest {
         seeder.workDriver.runEnqueued()
       },
     ) { it.single().durationS != null }.single()
-    val seconds = done.durationS!!.toLong()
-    requests.awaitTextIn(RequestsTags.DETAIL_SOURCE, String.format(Locale.US, " · %d:%02d", seconds / 60, seconds % 60))
+    // The source line's own separator and the screen's own formatter ("4:10", "1:02:03" for a clip over an hour).
+    val length = requests.words(R.string.detail_separator) + RequestDetailRules.length(done.durationS)!!
+    requests.awaitTextIn(RequestsTags.DETAIL_SOURCE, length)
     requests.awaitTextIn(RequestsTags.stage(Stage.SEPARATE), turnedOff)
   }
 

@@ -75,6 +75,8 @@
     <string name="detail_see_requests">See requests</string>
     <string name="detail_show_all">Show it all</string>
     <string name="detail_show_less">Show less</string>
+    <!-- Between the parts of a line: "YouTube · youtube.com/watch?v=…Qx7 · 4:10". -->
+    <string name="detail_separator">" · "</string>
     <string name="detail_milestone_added">Added on this phone</string>
     <string name="detail_milestone_sent">Sent to your computer</string>
     <string name="detail_milestone_in_line">Waiting in line</string>
