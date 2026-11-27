@@ -3,8 +3,13 @@ package com.mapineda48.phonotrainer.feature.home
 import com.google.common.truth.Truth.assertThat
 import com.mapineda48.phonotrainer.core.domain.api.ClipRepository
 import com.mapineda48.phonotrainer.core.domain.api.Clock
+import com.mapineda48.phonotrainer.core.domain.api.OccurrenceRepository
+import com.mapineda48.phonotrainer.core.domain.api.PracticeRepository
+import com.mapineda48.phonotrainer.core.domain.api.ProgressRepository
 import com.mapineda48.phonotrainer.core.domain.api.RequestRepository
+import com.mapineda48.phonotrainer.core.domain.api.SavedRepository
 import com.mapineda48.phonotrainer.core.domain.api.SetRepository
+import com.mapineda48.phonotrainer.core.domain.api.ShortRepository
 import com.mapineda48.phonotrainer.core.domain.model.ChangeAccuracy
 import com.mapineda48.phonotrainer.core.domain.model.ChangeCount
 import com.mapineda48.phonotrainer.core.domain.model.ChangeLabel
@@ -30,6 +35,7 @@ import com.mapineda48.phonotrainer.core.domain.model.RequestState
 import com.mapineda48.phonotrainer.core.domain.model.SavedItem
 import com.mapineda48.phonotrainer.core.domain.model.SavedKind
 import com.mapineda48.phonotrainer.core.domain.model.ShortId
+import com.mapineda48.phonotrainer.core.domain.model.ShortInfo
 import com.mapineda48.phonotrainer.core.domain.model.StudySet
 import com.mapineda48.phonotrainer.core.domain.model.SyncReason
 import com.mapineda48.phonotrainer.core.domain.model.SyncState
@@ -58,12 +64,14 @@ import java.time.LocalDate
 import java.util.Optional
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -452,6 +460,51 @@ class HomeViewModelTest {
     assertThat(seen.map { it.catalogue }).doesNotContain(HomeCatalogue.Loading)
   }
 
+  /**
+   * Back on Home after more than five seconds in the feed (F-03-AC8): its repositories answer again a moment after
+   * Home subscribes, as Room's queries do, and meanwhile Home keeps every block it showed, with the same content. A
+   * block drawn empty for a frame would flicker, move the page, and change what TalkBack finds on it.
+   */
+  @Test
+  fun comingBackAfterALongAbsenceKeepsEveryBlockWhileTheRepositoriesAnswerAgain() = runTest {
+    shorts.shortsById.value = mapOf(radio.id to (0 until 31).map { HomeFixtures.short(it, if (it == 3) "flapping" else null, ordinal = it + 1, ofTotal = 31, id = radio.id) })
+    content.data[radio.id] = HomeFixtures.clipData(radio.id, listOf("a"), listOf("b"), listOf("c"), listOf("water", "please"))
+    progress.keepWatchingState.value = KeepWatching(radio, ShortId(radio.id, 3), positionMs = 1_200)
+    clips.fake.all.value = listOf(coffee, radio)
+    clips.fake.details.value = mapOf(
+      coffee.id to detail(coffee, lastWatched = null, counts = mapOf("linking" to 1)),
+      radio.id to detail(radio, lastWatched = now.minusSeconds(60), counts = mapOf("flapping" to 3)),
+    )
+    clips.fake.newOnPhone.value = listOf(coffee)
+    occurrences.counts.value = mapOf(ChangeLabel("flapping") to ChangeCount(34, 90))
+    practice.accuracyState.value = listOf(ChangeAccuracy(ChangeLabel("t_deletion"), seen = 9, correct = 4))
+    saved.items.value = listOf(savedItem(1, SavedKind.SHORT))
+    val vm = HomeViewModel(
+      computer, sync, requests, Answering.clips(clips), content, Answering.shorts(shorts), Answering.occurrences(occurrences),
+      reference, sets, Answering.progress(progress), Answering.practice(practice), Answering.saved(saved), storage,
+      Optional.empty(), clock,
+    )
+    val shown = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
+    advanceTimeBy(Answering.LATENCY_MS * 4)
+    val before = vm.state.value
+    assertThat(HomeRules.blocks(before)).containsAtLeast(HomeBlock.KEEP_WATCHING, HomeBlock.NEW, HomeBlock.SHELF, HomeBlock.CHANGES, HomeBlock.PRACTICE)
+    assertThat(before.shelf.first().families).isNotEmpty()
+    shown.cancel()
+    advanceTimeBy(60_000)
+
+    val seen = mutableListOf<HomeUiState>()
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { seen += it } }
+    advanceTimeBy(Answering.LATENCY_MS * 4)
+
+    assertThat(seen).isNotEmpty()
+    assertThat(seen.map { HomeRules.blocks(it) }.distinct()).isEqualTo(listOf(HomeRules.blocks(before)))
+    assertThat(seen.map { it.keepWatching }.distinct()).isEqualTo(listOf(before.keepWatching))
+    assertThat(seen.map { it.newOnPhone }.distinct()).isEqualTo(listOf(before.newOnPhone))
+    assertThat(seen.map { it.shelf }.distinct()).isEqualTo(listOf(before.shelf))
+    assertThat(seen.map { it.changes }.distinct()).isEqualTo(listOf(before.changes))
+    assertThat(seen.map { it.practice }.distinct()).isEqualTo(listOf(before.practice))
+  }
+
   private fun request(id: String, state: RequestState, progress: RequestProgress? = null, error: RequestError? = null) = Request(
     id = RequestId(id), kind = RequestKind.LINK, state = state, title = id, site = null, link = null, fileName = null, fileBytes = null,
     createdAt = now, progress = progress, lastError = error, jobId = null, actions = setOf(RequestAction.TRY_AGAIN, RequestAction.REMOVE),
@@ -467,6 +520,44 @@ class HomeViewModelTest {
     id = id, kind = kind, word = null, short = ShortId(coffee.id, id.toInt()), change = null, savedAt = now, lastWatchedAt = null,
     clipTitle = coffee.title, available = true,
   )
+}
+
+/**
+ * Repositories whose flows answer [LATENCY_MS] after each new subscription, as Room's do (the query runs first), over
+ * the fakes, whose flows answer at once.
+ */
+object Answering {
+  const val LATENCY_MS = 20L
+
+  private fun <T> Flow<T>.late(): Flow<T> = onStart { delay(LATENCY_MS) }
+
+  fun clips(fake: ClipRepository): ClipRepository = object : ClipRepository by fake {
+    override fun clips(query: ClipQuery): Flow<List<ClipSummary>> = fake.clips(query).late()
+
+    override fun clip(id: JobId): Flow<ClipDetail?> = fake.clip(id).late()
+
+    override fun newOnThisPhone(): Flow<List<ClipSummary>> = fake.newOnThisPhone().late()
+  }
+
+  fun shorts(fake: ShortRepository): ShortRepository = object : ShortRepository by fake {
+    override fun shorts(id: JobId): Flow<List<ShortInfo>> = fake.shorts(id).late()
+  }
+
+  fun occurrences(fake: OccurrenceRepository): OccurrenceRepository = object : OccurrenceRepository by fake {
+    override fun changeCounts(): Flow<Map<ChangeLabel, ChangeCount>> = fake.changeCounts().late()
+  }
+
+  fun progress(fake: ProgressRepository): ProgressRepository = object : ProgressRepository by fake {
+    override fun keepWatching(): Flow<KeepWatching?> = fake.keepWatching().late()
+  }
+
+  fun practice(fake: PracticeRepository): PracticeRepository = object : PracticeRepository by fake {
+    override fun accuracy(): Flow<List<ChangeAccuracy>> = fake.accuracy().late()
+  }
+
+  fun saved(fake: SavedRepository): SavedRepository = object : SavedRepository by fake {
+    override fun saved(): Flow<List<SavedItem>> = fake.saved().late()
+  }
 }
 
 /** [FakeClipRepository] that counts `clips()` calls and can fail them. */

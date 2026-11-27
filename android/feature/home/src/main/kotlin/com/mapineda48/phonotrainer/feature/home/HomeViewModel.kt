@@ -142,8 +142,7 @@ internal class HomeViewModel @Inject constructor(
   private val storageFull: Flow<Boolean> = storage.usage
     .map { it.budgetReached || it.belowFloor }
     .catch { emit(false) }
-    .onStart { emit(false) }
-    .distinctUntilChanged()
+    .kept(false)
 
   /** The local day, read again every [TICK_MS] while Home is shown, so a local midnight passed on screen counts. */
   private val day: Flow<LocalDate> = ticks().map { it.atZone(clock.zone()).toLocalDate() }.distinctUntilChanged()
@@ -171,32 +170,33 @@ internal class HomeViewModel @Inject constructor(
 
   private val keepWatching: Flow<KeepWatchingCard?> = progress.keepWatching()
     .catch { emit(null) }
-    .onStart { emit(null) }
     .distinctUntilChanged()
     .flatMapLatest { keep -> if (keep == null) flowOf(null) else keepCard(keep) }
+    .kept(null)
 
   private val newOnPhone: Flow<List<NewClip>> = clips.newOnThisPhone()
     .catch { emit(emptyList()) }
-    .onStart { emit(emptyList()) }
     .map { list -> list.take(HomeRules.NEW_CARDS).map { NewClip(it, it.shortsTotal) } }
+    .kept(emptyList())
 
   private val shelf: Flow<List<ClipCardState>> = catalogue
     .map { read -> (read as? Read.Clips)?.clips?.let(HomeRules::shelfCandidates).orEmpty() }
     .distinctUntilChanged()
     .flatMapLatest { candidates -> shelfCards(candidates) }
+    .kept(emptyList())
 
   private val changes: Flow<List<ChangeGroup>> = combine(
-    occurrences.changeCounts().catch { emit(emptyMap()) }.onStart { emit(emptyMap()) },
+    occurrences.changeCounts().catch { emit(emptyMap()) }.kept(emptyMap()),
     reference.reference,
   ) { counts, ref -> HomeRules.changeGroups(ref, counts) }
 
   private val practiceCard: Flow<PracticeCard> = combine(
-    practice.accuracy().catch { emit(emptyList()) }.onStart { emit(emptyList()) },
-    saved.saved().catch { emit(emptyList()) }.onStart { emit(emptyList()) },
+    practice.accuracy().catch { emit(emptyList()) }.kept(emptyList()),
+    saved.saved().catch { emit(emptyList()) }.kept(emptyList()),
     reference.reference,
   ) { accuracy, items, ref -> PracticeCard(HomeRules.weakSpot(accuracy, ref), HomeRules.savedShorts(items)) }
 
-  private val teaser: Flow<String?> = insights.map { it.teaser.catch { emit(null) }.onStart { emit(null) } }.orElse(flowOf(null))
+  private val teaser: Flow<String?> = insights.map<Flow<String?>> { it.teaser.catch { emit(null) }.kept(null) }.orElse(flowOf(null))
 
   private val study = combine(today, keepWatching, newOnPhone, shelf) { t, k, n, s -> Study(t, k, n, s) }
   private val learn = combine(changes, practiceCard, teaser) { c, p, i -> Learning(c, p, i) }
@@ -247,6 +247,15 @@ internal class HomeViewModel @Inject constructor(
       delay(TICK_MS)
     }
   }
+
+  /**
+   * One block's source as a state that outlives Home's absences: [initial] only until its first answer, then its last
+   * answer, kept while Home is away and shown on its return until the repository answers again (F-03-AC8). A
+   * placeholder emitted at each new subscription (`onStart`) would draw Home without that block, or with it empty, for
+   * a moment after every absence longer than [STOP_TIMEOUT_MS]: a flicker, and a block TalkBack loses and finds again.
+   */
+  private fun <T> Flow<T>.kept(initial: T): StateFlow<T> =
+    stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), initial)
 
   /**
    * Asks the repository for today's set for [reason], one ask after the other. A set it made is remembered with its
@@ -328,9 +337,12 @@ internal class HomeViewModel @Inject constructor(
     }
   }
 
-  /** The Keep watching card: "Short 4 of 15" and the spotlight's change and words from the clip's shorts. */
+  /**
+   * The Keep watching card: "Short 4 of 15" and the spotlight's change and words from the clip's shorts, once they are
+   * read (never a card without them first, which a return to Home would draw in place of the full one).
+   */
   private fun keepCard(keep: KeepWatching): Flow<KeepWatchingCard?> = combine(
-    shorts.shorts(keep.clip.id).catch { emit(emptyList()) }.onStart { emit(emptyList()) },
+    shorts.shorts(keep.clip.id).catch { emit(emptyList()) },
     reference.reference,
   ) { list, ref -> list to ref }.mapLatest { (list, ref) ->
     val short = list.firstOrNull { it.id == keep.short }
@@ -357,11 +369,14 @@ internal class HomeViewModel @Inject constructor(
     null
   }
 
-  /** The shelf: the candidates' details give the last time each was watched and their changes per family. */
+  /**
+   * The shelf: the candidates' details give the last time each was watched and their changes per family. It waits for
+   * every detail: cards without theirs would be ranked and drawn otherwise for a moment (no families, another order).
+   */
   private fun shelfCards(candidates: List<ClipSummary>): Flow<List<ClipCardState>> {
     if (candidates.isEmpty()) return flowOf(emptyList())
     val details = candidates.map { clip ->
-      clips.clip(clip.id).catch { emit(null) }.onStart { emit(null) }.map { detail -> clip to detail }
+      clips.clip(clip.id).catch { emit(null) }.map { detail -> clip to detail }
     }
     return combine(combine(details) { it.toList() }, reference.reference) { pairs, ref -> pairs to ref }
       .mapLatest { (pairs, ref) ->
