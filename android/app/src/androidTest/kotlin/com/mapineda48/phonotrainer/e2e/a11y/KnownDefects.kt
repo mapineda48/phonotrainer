@@ -19,7 +19,9 @@ object KnownDefects {
    * CR-A11Y-3 (WP-15, with WP-03's `PaperCard`): Home's "Watch by change" card ends before its last groups, whose
    * chips are laid out at 0 × 0 dp (on the first run "Linking", "H-dropping", "Lexical contraction" and "Elided word";
    * with clips "Elided word"): in the semantics tree, drawn nowhere, and out of reach of touch, TalkBack and the
-   * keyboard. Failing without the entry: `UnpairedSweepTest.home`, `SeededSweepTest.homeWithClips` and
+   * keyboard. `PaperCard` fixes its height at its content's minimum intrinsic height, which a `FlowRow` underestimates,
+   * and the `FlowRow` places none of the lines that no longer fit. Failing without the entry: `UnpairedSweepTest.home`,
+   * `SeededSweepTest.homeWithClips`, `SeededSweepTest.theConnectAgainBanner` and
    * `KeyboardTraversalTest.homeIsWalkedInReadingOrderWithTheFocusRingOnEachControl`.
    */
   private fun squeezedHomeChip(node: SemanticsNode): Boolean =
