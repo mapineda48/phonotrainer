@@ -108,7 +108,7 @@ internal fun WatchRoute(key: WatchKey, navigator: Navigator) {
       onShowCaptions = { viewModel.setCaptions(com.mapineda48.phonotrainer.core.domain.model.CaptionMode.MARKS) },
       onDismissCoach = viewModel::dismissCoachMark,
     ),
-    end = endCallbacks(viewModel, navigator),
+    end = rememberEndCallbacks(viewModel, navigator),
     question = QuestionCallbacks(
       onAnswer = viewModel::answer,
       onPlay = viewModel::playQuestion,
@@ -174,6 +174,14 @@ internal fun endCallbacks(viewModel: WatchViewModel, navigator: Navigator) = End
   onReplayMix = viewModel::replayMix,
   onAddClip = { navigator.navigate(AddClipKey()) },
 )
+
+/**
+ * [endCallbacks] built once per feed and navigator: a plain function's lambdas are new on every call, so without this
+ * the end callbacks, and with them `WatchActions`, would be a new unequal value at each recomposition of the route.
+ */
+@Composable
+internal fun rememberEndCallbacks(viewModel: WatchViewModel, navigator: Navigator): EndCallbacks =
+  remember(viewModel, navigator) { endCallbacks(viewModel, navigator) }
 
 private fun lessonKey(word: WordRef) =
   LessonKey(word.jobId, word.segment, word.word, LessonOrigin.FEED, LessonPresentation.SHEET)
