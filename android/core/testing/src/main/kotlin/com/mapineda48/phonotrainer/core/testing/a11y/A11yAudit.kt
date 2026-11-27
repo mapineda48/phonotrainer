@@ -21,9 +21,10 @@ import androidx.compose.ui.unit.Density
  * [assertClean] looks at what is composed, where it is. [assertCleanScrolling] is the same rule for a screen that
  * scrolls, on a device or in a screen test: it walks each scroll container from its start to its end, so the rows a
  * lazy list composes only when they come into view are audited too, and a node a scroll container hides entirely
- * (whose touch bounds are then empty) is measured only once the walk brings it into view; with `roles` on, a clickable
- * node must also say what it is (A-04: a role, an editable text field, or the label of its click). The WP-19 sweep
- * runs it on every destination of the app (work-plan WP-19, SC-12).
+ * (whose touch bounds are then empty) is measured only once the walk brings it into view, and reported when no step
+ * ever does; with `roles` on, a clickable node must also say what it is (A-04: a role, an editable text field, or the
+ * label of its click). A walk its limits cut short says so. The WP-19 sweep runs it on every destination of the app
+ * (work-plan WP-19, SC-12).
  */
 object A11yAudit {
   private const val MIN_TOUCH_DP = 48f
@@ -31,11 +32,17 @@ object A11yAudit {
   /** How far a step of the walk moves a scroll container, as a share of its viewport: steps overlap. */
   private const val STEP = 0.6f
 
-  /** At most this many steps per scroll container (a guard against a container that never reports its end). */
-  private const val MAX_STEPS = 60
+  /**
+   * At most this many steps per scroll container (a guard against a container that never reports its end); a walk cut
+   * short by it is a problem, since what lies beyond is not audited.
+   */
+  internal const val MAX_STEPS = 60
 
-  /** At most this many scroll containers per walk, nested ones included (rows of a list come back with new ids). */
-  private const val MAX_SCROLLERS = 40
+  /**
+   * At most this many scroll containers per walk, nested ones included (rows of a list come back with new ids); a walk
+   * that meets more is a problem, since the rest are not audited.
+   */
+  internal const val MAX_SCROLLERS = 40
 
   fun assertClean(rule: SemanticsNodeInteractionsProvider, density: Density) {
     val problems = rule.onAllNodes(hasClickAction(), useUnmergedTree = false).fetchSemanticsNodes()
@@ -61,10 +68,13 @@ object A11yAudit {
   /**
    * Every problem of the screen on display, each scroll container (a pager excepted) walked from its start to its end
    * and put back at its start, a container that comes into view during the walk (a row inside a list) walked when it
-   * shows: clickable nodes without a label, touch bounds under 48 × 48 dp (a node is measured where the walk shows at
-   * least part of it; one laid out with no size is drawn nowhere and always reported), and, with [roles], clickable nodes that say neither their role, nor that they are an editable
-   * field, nor what their click does (its label), those [noRoleNeeded] accepts excepted (a library's own controls).
-   * Each problem is listed once, however many steps meet it.
+   * shows: clickable nodes without a label; touch bounds under 48 × 48 dp (a node is measured where the walk shows at
+   * least part of it; one laid out with no size is drawn nowhere and always reported); clickable nodes that no step of
+   * the walk shows on screen (what holds them hides them wherever it scrolls, as a card that clips its last line does),
+   * those on a pager's other pages excepted; with [roles], clickable nodes that say neither their role, nor that they
+   * are an editable field, nor what their click does (its label), those [noRoleNeeded] accepts excepted (a library's
+   * own controls); and a walk cut short by [MAX_STEPS] or [MAX_SCROLLERS]. Each problem is listed once, however many
+   * steps meet it.
    */
   fun scrollingProblems(
     rule: SemanticsNodeInteractionsProvider,
@@ -120,10 +130,21 @@ object A11yAudit {
     /** Nodes some step measured as whole targets. */
     private val whole = HashSet<String>()
 
+    /** Nodes some step showed on screen, at least in part. */
+    private val seen = HashSet<String>()
+
+    /** Nodes a step met hidden (empty bounds), with how a problem names them: a problem unless a later step shows them. */
+    private val hidden = LinkedHashMap<String, String>()
+
+    /** Where the walk's limits cut it short. */
+    private val cut = LinkedHashMap<String, String>()
+
     /** The scroll containers walked or being walked, by semantics id. */
     private val walked = HashSet<Int>()
 
-    fun problems(): List<String> = unlabelled.values + roleless.values + small.filterKeys { it !in whole }.values
+    fun problems(): List<String> =
+      unlabelled.values + roleless.values + small.filterKeys { it !in whole }.values +
+        hidden.filterKeys { it !in seen }.values + cut.values
 
     /** Audits every clickable node composed now. */
     fun pass() {
@@ -149,20 +170,38 @@ object A11yAudit {
           "nothing draws it"
         return
       }
-      // A node its scroll container hides entirely has empty bounds; it is measured when it shows. A node that shows
-      // in part keeps its whole touch bounds.
+      // A node its scroll container hides entirely has empty bounds; it is measured when it shows, and reported if no
+      // step ever shows it (a pager's other pages excepted: the walk never turns a page). A node that shows in part
+      // keeps its whole touch bounds.
       val touch = node.touchBoundsInRoot
-      if (node.boundsInRoot.isEmpty || touch.isEmpty) return
+      if (node.boundsInRoot.isEmpty || touch.isEmpty) {
+        if (!onAnotherPage(node)) {
+          hidden.putIfAbsent(
+            key,
+            "\"$label\"${tagOf(node)?.let { " ($it)" }.orEmpty()} is never on screen: what holds it hides it " +
+              "wherever the walk scrolls",
+          )
+        }
+        return
+      }
+      seen += key
       val problem = sizeProblem(label, touch.width, touch.height, density)
       if (problem == null) whole += key else small[key] = problem
     }
 
-    /** Walks every scroll container on display that is not walked yet ([MAX_SCROLLERS] at most). */
+    /** Walks every scroll container on display that is not walked yet ([MAX_SCROLLERS] at most, or a problem). */
     fun walkNewScrollers() {
-      while (walked.size < MAX_SCROLLERS) {
+      while (true) {
         val next = scrollers().firstOrNull { it.id !in walked } ?: return
+        if (walked.size >= MAX_SCROLLERS) {
+          cut.putIfAbsent(
+            SCROLLER_LIMIT,
+            "the walk stopped after $MAX_SCROLLERS scroll containers: ${next.name} and any after it are not audited",
+          )
+          return
+        }
         walked += next.id
-        next.axes.forEach { walk(next.id, it) }
+        next.axes.forEach { walk(next, it) }
       }
     }
 
@@ -174,6 +213,7 @@ object A11yAudit {
         .map { node ->
           Scroller(
             node.id,
+            tagOf(node)?.let { "scroll container $it" } ?: "the untagged scroll container ${describe(node)}",
             listOfNotNull(
               SemanticsProperties.VerticalScrollAxisRange.takeIf { it in node.config },
               SemanticsProperties.HorizontalScrollAxisRange.takeIf { it in node.config },
@@ -183,22 +223,27 @@ object A11yAudit {
         .filter { it.axes.isNotEmpty() }
 
     /**
-     * Moves the scroll container [id] along [axis] from its start to its end, auditing at each step (and walking each
-     * container that comes into view), then puts it back at its start.
+     * Moves [scroller] along [axis] from its start to its end, auditing at each step (and walking each container that
+     * comes into view), then puts it back at its start. [MAX_STEPS] steps that end before the container's end are a
+     * problem.
      */
-    private fun walk(id: Int, axis: SemanticsPropertyKey<ScrollAxisRange>) {
+    private fun walk(scroller: Scroller, axis: SemanticsPropertyKey<ScrollAxisRange>) {
       val vertical = axis == SemanticsProperties.VerticalScrollAxisRange
-      val container = rule.onNode(SemanticsMatcher("the scroll container $id") { it.id == id })
+      val container = rule.onNode(SemanticsMatcher("the scroll container ${scroller.id}") { it.id == scroller.id })
       fun current(): SemanticsNode? = runCatching { container.fetchSemanticsNode() }.getOrNull()
       fun value(): Float? = current()?.config?.getOrNull(axis)?.value()
       toStart(container, axis, vertical, ::current)
       pass()
       walkNewScrollers()
+      var ended = false
       for (step in 0 until MAX_STEPS) {
         val node = current() ?: return
         val range = node.config.getOrNull(axis) ?: return
         val before = range.value()
-        if (before >= range.maxValue()) break
+        if (before >= range.maxValue()) {
+          ended = true
+          break
+        }
         val viewport = if (vertical) node.boundsInRoot.height else node.boundsInRoot.width
         val delta = (viewport * STEP).coerceAtLeast(1f)
         container.performSemanticsAction(SemanticsActions.ScrollBy) { scroll ->
@@ -206,7 +251,17 @@ object A11yAudit {
         }
         pass()
         walkNewScrollers()
-        if (value() == before) break
+        // A container that no longer moves is at its end, whatever its range says.
+        if (value() == before) {
+          ended = true
+          break
+        }
+      }
+      if (!ended && current()?.config?.getOrNull(axis)?.let { it.value() < it.maxValue() } == true) {
+        cut.putIfAbsent(
+          "steps of ${scroller.name}",
+          "the walk of ${scroller.name} stopped after $MAX_STEPS steps, before its end: what lies beyond is not audited",
+        )
       }
       toStart(container, axis, vertical, ::current)
     }
@@ -246,8 +301,11 @@ object A11yAudit {
     }
   }
 
-  /** A scroll container of a [Walk] and the axes it scrolls along. */
-  private class Scroller(val id: Int, val axes: List<SemanticsPropertyKey<ScrollAxisRange>>)
+  /** A scroll container of a [Walk], how a problem names it, and the axes it scrolls along. */
+  private class Scroller(val id: Int, val name: String, val axes: List<SemanticsPropertyKey<ScrollAxisRange>>)
+
+  /** The key of the [MAX_SCROLLERS] problem (one per walk). */
+  private const val SCROLLER_LIMIT = "scrollers"
 
   /** A pager moves by pages, and each page is its own content: the walk never moves one. */
   private fun isPager(node: SemanticsNode): Boolean = listOf(
@@ -256,6 +314,21 @@ object A11yAudit {
     SemanticsActions.PageLeft,
     SemanticsActions.PageRight,
   ).any { it in node.config }
+
+  /**
+   * Whether [node] lies on a page of a pager that is not on screen: the part of the page that holds it, a child of the
+   * pager, is hidden entirely (a pager keeps neighbouring pages composed, out of view).
+   */
+  private fun onAnotherPage(node: SemanticsNode): Boolean {
+    var child = node
+    var parent = node.parent
+    while (parent != null) {
+      if (isPager(parent)) return child.boundsInRoot.isEmpty
+      child = parent
+      parent = parent.parent
+    }
+    return false
+  }
 
   /**
    * A clickable node says what it is with its role (button, switch, tab…), by being an editable text field, or by the
