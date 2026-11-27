@@ -1,6 +1,7 @@
 package com.mapineda48.phonotrainer.core.study
 
 import com.google.common.truth.Truth.assertThat
+import com.mapineda48.phonotrainer.core.domain.model.Advice
 import com.mapineda48.phonotrainer.core.domain.model.ChangeLabel
 import com.mapineda48.phonotrainer.core.domain.model.JobId
 import com.mapineda48.phonotrainer.core.domain.model.ShortId
@@ -10,6 +11,7 @@ import com.mapineda48.phonotrainer.core.domain.model.StudySetItem
 import com.mapineda48.phonotrainer.core.domain.model.StudySetKind
 import com.mapineda48.phonotrainer.core.domain.model.UserSettings
 import com.mapineda48.phonotrainer.core.domain.model.WordRef
+import com.mapineda48.phonotrainer.core.study.sets.SetBuilder
 import java.time.Duration
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
@@ -244,14 +246,21 @@ class SetRepositoryTest {
   fun replayTheMixIsNullOnlyWhenNoShortIsEligible() = runTest {
     assertThat(h.sets.replayMix()).isNull()
 
-    // Nothing seen yet (a clip arrived while the end card was showing): the set that is due.
-    val shorts = h.addClip("a", ten)
-    val due = h.sets.replayMix()!!
-    assertThat(due.shorts).hasSize(8)
-    assertThat(due.shorts.map { it.short.id }).containsAnyIn(shorts.map { it.id })
+    // Nothing seen yet (clips arrived while the end card was showing): exactly the set that is due. On these clips it
+    // is not what a replay's order (newest clip first, then timeline order) would take: the newer clip's "Safe to
+    // produce" spotlights come first, it gets only its share of six, and the older clip fills the set.
+    val older = h.addClip("a", ten, addedAt = h.clock.now().minus(Duration.ofDays(1)))
+    val newer = h.addClip("b", ten, advice = { if (it < 4) Advice.UNDERSTAND else Advice.PRODUCE })
+    val due = SetBuilder.build(h.catalog.setInput(before = emptyList())).map { it.id }
+    assertThat(due).containsExactlyElementsIn((newer.drop(4) + older.take(2)).map { it.id })
+    assertThat(due.toSet()).isNotEqualTo((newer + older).take(8).map { it.id }.toSet())
+
+    val replay = h.sets.replayMix()!!
+
+    assertThat(replay.shorts.map { it.short.id }).containsExactlyElementsIn(due).inOrder()
 
     // Every clip left out of the Mix: nothing is eligible, for either call.
-    h.settings.state.value = UserSettings(excludedFromMix = setOf(JobId("a")))
+    h.settings.state.value = UserSettings(excludedFromMix = setOf(JobId("a"), JobId("b")))
     assertThat(h.sets.replayMix()).isNull()
     assertThat(h.sets.anotherSet()).isNull()
   }
