@@ -399,6 +399,16 @@ class ShortCardScreenTest {
     assertThat(dismissed).containsExactly(WatchCoachMark.TAP_WORD)
   }
 
+  @Test
+  fun aFailedShortKeepsItsNoticeInViewAndLeavesTheCoachMarkForTheNextShort() {
+    // The mark would float over the failure's notice, in the picture's footprint; it waits for a short that plays.
+    screen.setContent(
+      content = feed(WatchPreviewData.ready().copy(failed = setOf(WatchPreviewData.job), coachMark = WatchCoachMark.HOLD_SLOW)),
+    )
+    compose.onNodeWithTag(WatchTags.ERROR, useUnmergedTree = true).assertIsDisplayed()
+    assertThat(compose.onAllNodesWithTagCount(WatchTags.COACH)).isEqualTo(0)
+  }
+
   private fun boundsOf(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
 
   @Test

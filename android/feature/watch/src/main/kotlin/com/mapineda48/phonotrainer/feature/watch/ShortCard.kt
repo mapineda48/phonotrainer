@@ -140,8 +140,9 @@ internal fun ShortCard(
     },
   )
   val talk = CardTalk(summary, a11yActions)
-  // The mark explains what the card shows: it waits for the card's words, like the captions it points at.
-  val coach = state.coachMark.takeIf { current && content != null }?.let { mark ->
+  // The mark explains what the card shows: it waits for the card's words, like the captions it points at, and for a
+  // card that plays (a failed short's notice stays in view; the mark shows on the next short).
+  val coach = state.coachMark.takeIf { current && content != null && !failed }?.let { mark ->
     CardCoach(mark, onDismiss = { callbacks.onDismissCoach(mark) })
   }
   val cardModifier = modifier.fillMaxSize()
