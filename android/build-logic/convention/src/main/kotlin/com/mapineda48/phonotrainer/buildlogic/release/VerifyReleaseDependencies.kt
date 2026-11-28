@@ -7,6 +7,7 @@ import org.gradle.api.artifacts.Configuration
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.result.ResolvedComponentResult
 import org.gradle.api.artifacts.result.ResolvedDependencyResult
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
@@ -18,8 +19,10 @@ import org.gradle.work.DisableCachingByDefault
 
 /**
  * `verifyReleaseDependencies` (X-AC1, second half; part of `check`): fails when the release runtime classpath holds a
- * component of [TrackingSdkDenylist], naming each one and the chain of modules that brought it in. When it passes it
- * writes the list of external modules it checked.
+ * component of [TrackingSdkDenylist], naming each one and the chain of modules that brought it in, and when part of the
+ * classpath did not resolve (an offline build, a dynamic version that cannot be found): what did not resolve was not
+ * checked, so a pass always means the whole graph was. When it passes it writes the list of external modules it
+ * checked.
  */
 @DisableCachingByDefault(because = "Walking the resolved graph is quicker than storing its result")
 abstract class VerifyReleaseDependencies : DefaultTask() {
@@ -36,14 +39,25 @@ abstract class VerifyReleaseDependencies : DefaultTask() {
 
   @TaskAction
   fun verify() {
-    val components = externalModules(rootComponent.get())
+    val graph = walk(rootComponent.get())
+    val components = graph.modules
     val problems = TrackingSdkDenylist.violations(components)
-    if (problems.isNotEmpty()) {
-      throw GradleException(
-        "The ${classpathName.get()} holds ${problems.size} analytics, crash-reporting, advertising or cloud " +
-          "SDK(s) (X-AC1; the app talks only to the paired computer):\n" + problems.joinToString("\n") { "  - $it" },
-      )
+    val failures = buildList {
+      if (problems.isNotEmpty()) {
+        add(
+          "The ${classpathName.get()} holds ${problems.size} analytics, crash-reporting, advertising or cloud " +
+            "SDK(s) (X-AC1; the app talks only to the paired computer):\n" + problems.joinToString("\n") { "  - $it" },
+        )
+      }
+      // What did not resolve was not checked: a pass must mean that the whole graph was.
+      if (graph.unresolved.isNotEmpty()) {
+        add(
+          "Part of the ${classpathName.get()} did not resolve, so it could not be checked for analytics, " +
+            "crash-reporting, advertising or cloud SDKs (X-AC1):\n" + graph.unresolved.joinToString("\n") { "  - $it" },
+        )
+      }
     }
+    if (failures.isNotEmpty()) throw GradleException(failures.joinToString("\n"))
     result.get().asFile.apply {
       parentFile.mkdirs()
       writeText(
@@ -56,20 +70,38 @@ abstract class VerifyReleaseDependencies : DefaultTask() {
     }
   }
 
+  /**
+   * The graph under a root: its external modules, and one line per dependency that did not resolve (what was asked
+   * for, the chain that asked for it, and why it failed).
+   */
+  data class Graph(val modules: List<TrackingSdkDenylist.Component>, val unresolved: List<String>)
+
   companion object {
+    /** The external modules of the graph under [root] (see [walk]). */
+    fun externalModules(root: ResolvedComponentResult): List<TrackingSdkDenylist.Component> = walk(root).modules
+
     /**
      * Every external module of the graph under [root], once, with the shortest chain of external modules that leads to
-     * it from a declared dependency (breadth-first, so the chain names what a build file declares first).
+     * it from a declared dependency (breadth-first, so the chain names what a build file declares first), and every
+     * dependency that did not resolve.
      */
-    fun externalModules(root: ResolvedComponentResult): List<TrackingSdkDenylist.Component> {
+    fun walk(root: ResolvedComponentResult): Graph {
       val found = linkedMapOf<String, TrackingSdkDenylist.Component>()
+      val unresolved = linkedSetOf<String>()
       val seen = mutableSetOf(root.id.displayName)
       val queue = ArrayDeque(listOf(root to emptyList<String>()))
       while (queue.isNotEmpty()) {
         val (component, chain) = queue.removeFirst()
         for (dependency in component.dependencies) {
           // A constraint never brings a module in; the edge that does is a real dependency.
-          if (dependency !is ResolvedDependencyResult || dependency.isConstraint) continue
+          if (dependency.isConstraint) continue
+          if (dependency is UnresolvedDependencyResult) {
+            val via = if (chain.isEmpty()) "declared directly" else "through ${chain.joinToString(" -> ")}"
+            val reason = dependency.failure.message?.lineSequence()?.firstOrNull()?.trim().orEmpty()
+            unresolved += "`${dependency.requested.displayName}`, $via: ${reason.ifEmpty { "unresolved" }}"
+            continue
+          }
+          if (dependency !is ResolvedDependencyResult) continue
           val selected = dependency.selected
           if (!seen.add(selected.id.displayName)) continue
           val id = selected.id
@@ -82,7 +114,7 @@ abstract class VerifyReleaseDependencies : DefaultTask() {
           queue.addLast(selected to next)
         }
       }
-      return found.values.toList()
+      return Graph(found.values.toList(), unresolved.toList())
     }
   }
 }

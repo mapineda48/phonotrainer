@@ -39,6 +39,20 @@ class VerifyReleaseDependenciesTest {
   }
 
   @Test
+  fun aClasspathThatDoesNotWhollyResolveFailsSayingWhatWasNotChecked() {
+    val project = project(declared = "org.example:broken:1.0")
+
+    val failure = assertThrows(GradleException::class.java) { project.check().verify() }
+
+    assertThat(failure.message).contains(
+      "Part of the runtimeClasspath did not resolve, so it could not be checked for analytics, crash-reporting, " +
+        "advertising or cloud SDKs (X-AC1)",
+    )
+    assertThat(failure.message).contains("`org.example:gone:1.0`, through org.example:broken:1.0: ")
+    assertThat(failure.message).doesNotContain("holds")
+  }
+
+  @Test
   fun aCleanClasspathPassesAndIsListed() {
     val project = project(declared = "org.example:clean:1.0")
     val task = project.check()
@@ -71,8 +85,9 @@ class VerifyReleaseDependenciesTest {
   }
 
   /**
-   * helper -> firebase-analytics -> play-services-measurement (the planted chain), and clean -> util (nothing to
-   * refuse). Only POMs: resolving the graph reads metadata, never the jars.
+   * helper -> firebase-analytics -> play-services-measurement (the planted chain), clean -> util (nothing to refuse),
+   * and broken -> gone, which the repository does not have. Only POMs: resolving the graph reads metadata, never the
+   * jars.
    */
   private fun repository(): File {
     val root = temporary.newFolder("maven")
@@ -81,6 +96,7 @@ class VerifyReleaseDependenciesTest {
     pom(root, "com.google.android.gms", "play-services-measurement", "22.1.2")
     pom(root, "org.example", "clean", "1.0", "org.example:util:1.0")
     pom(root, "org.example", "util", "1.0")
+    pom(root, "org.example", "broken", "1.0", "org.example:gone:1.0")
     return root
   }
 
