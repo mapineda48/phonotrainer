@@ -188,8 +188,10 @@ internal object ProbeMachine {
       MachineInput.ChannelAlive -> step.channelAlive()
       is MachineInput.Tick -> step.tick(input.due)
     }
-    // A tick always re-arms the timer: a tick of a timer that was replaced just before it ran out fires nothing early.
-    return step.finish(state, rearm = input is MachineInput.Tick)
+    // The tick of the timer armed for the deadline the machine waits for re-arms it, since that timer has run out. A tick
+    // of a timer replaced before it ran out fires nothing early and re-arms nothing: the step that replaced it armed the
+    // timer for the current deadline, and arming that one again would restart its wait from the wall clock.
+    return step.finish(state, rearm = input is MachineInput.Tick && input.due == state.wakeAt)
   }
 
   /** A failure the computer's address may explain, so a re-discovery is worth it (not a VPN, not phone access). */
