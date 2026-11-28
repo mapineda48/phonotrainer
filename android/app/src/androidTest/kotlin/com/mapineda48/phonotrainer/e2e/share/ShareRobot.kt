@@ -11,6 +11,7 @@ import android.view.accessibility.AccessibilityManager
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
@@ -175,9 +176,10 @@ class ShareRobot(private val compose: ComposeTestRule, private val requests: Req
     false
   }
 
-  private fun await(matcher: SemanticsMatcher, timeoutMs: Long = TIMEOUT_MS) {
+  /** Waits until [matcher] is on screen, doing [meanwhile] at every look that does not find it. */
+  private fun await(matcher: SemanticsMatcher, timeoutMs: Long = TIMEOUT_MS, meanwhile: () -> Unit = {}) {
     try {
-      compose.waitUntil(timeoutMs) { exists(matcher) }
+      compose.waitUntil(timeoutMs) { exists(matcher).also { found -> if (!found) meanwhile() } }
     } catch (timeout: ComposeTimeoutException) {
       throw AssertionError(
         "nothing on screen matched ${matcher.description} within $timeoutMs ms; on screen:\n${screen()}\nrequests: " +
@@ -215,6 +217,22 @@ class ShareRobot(private val compose: ComposeTestRule, private val requests: Req
 
   /** "Add to queue" (or "Analyze"), then the request is stored. */
   fun addToQueue() = tap(ShareTags.PRIMARY)
+
+  /**
+   * Waits for [matcher] on the sheet, answering the notification question "Not now" if the sheet asks it first (F-23:
+   * only while notifications were never allowed nor asked about). The sheet closes by itself 2 s after the request is
+   * stored, or 2 s after the question is answered (spec 8.4 item 8), so what it says is read while it shows, whether
+   * the question comes or not; [notNowIfAsked]'s wait for a question that does not come would outlast the sheet.
+   */
+  fun awaitPastTheQuestion(matcher: SemanticsMatcher, timeoutMs: Long = TIMEOUT_MS) {
+    val notNow = hasText(app.getString(R.string.share_not_now)) and hasClickAction()
+    await(matcher, timeoutMs) {
+      if (exists(hasText(app.getString(R.string.share_notify_title))) && exists(notNow)) {
+        // The dialog may go between the look and the tap; the next look taps again if it is still there.
+        runCatching { compose.onNode(notNow).performClick() }
+      }
+    }
+  }
 
   /** Answers the notification question "Not now" when the sheet asks it (the first request of a fresh install). */
   fun notNowIfAsked() {
