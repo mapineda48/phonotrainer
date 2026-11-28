@@ -39,6 +39,9 @@ class AndroidBaselineProfileConventionPlugin : Plugin<Project> {
       extensions.configure<TestExtension> {
         // Macrobenchmark refuses an emulator unless told; the numbers it gives there say so in decisions.md.
         defaultConfig.testInstrumentationRunnerArguments["androidx.benchmark.suppressErrors"] = "EMULATOR"
+        // The profile and the timings follow a learner's phone, which animates (the feed's snap, the lesson sheet's
+        // slide): `am instrument` leaves the animation scales alone here, unlike in every other suite.
+        testOptions.animationsDisabled = false
       }
       // Registered after phonotrainer.android.test's filter (which keeps `qa` only), so this one decides.
       extensions.configure<TestAndroidComponentsExtension> {

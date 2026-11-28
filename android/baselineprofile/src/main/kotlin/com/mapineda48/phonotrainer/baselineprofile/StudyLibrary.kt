@@ -25,7 +25,7 @@ internal object StudyLibrary {
    * the app on Home; otherwise does nothing, without starting the app.
    */
   fun MacrobenchmarkScope.afterInstall() {
-    drawOnAtd()
+    likeAPhone()
     val install = device.executeShellCommand("dumpsys package ${AppTags.APP}").lineSequence()
       .map(String::trim)
       .filter { it.startsWith("firstInstallTime=") || it.startsWith("lastUpdateTime=") }
@@ -37,19 +37,44 @@ internal object StudyLibrary {
   }
 
   /**
-   * The managed device's Automated Test Device image turns HWUI's drawing off (`debug.hwui.drawing_enabled`, architecture
-   * 21.7): frames are recorded but never rendered, so start-up would skip its real drawing cost and `dumpsys gfxinfo`
-   * would count no frame. Turned on for the run (the emulator is thrown away after it); the app is stopped so that its
-   * next process draws.
+   * The managed device drawing and animating as a phone does (architecture 21.7):
+   * - its Automated Test Device image turns HWUI's drawing off (`debug.hwui.drawing_enabled`): frames are recorded but
+   *   never rendered, so start-up would skip its real drawing cost and `dumpsys gfxinfo` would count no frame;
+   * - the other suites run with animations off (`testOptions.animationsDisabled`, which has `am instrument` set the
+   *   window, transition and animator scales to 0). `phonotrainer.android.baselineprofile` leaves them alone for this
+   *   module, and a scale found at 0 is set to 1 here, so the feed's snap and the lesson sheet's slide run as a
+   *   learner sees them.
+   * Both are set for the run (the emulator is thrown away after it), and the app is stopped when one changed, so that
+   * its next process draws and animates. What was found is printed to the test's log once.
    */
-  private fun MacrobenchmarkScope.drawOnAtd() {
-    if (device.executeShellCommand("getprop $DRAWING").trim() == "1") return
-    device.executeShellCommand("setprop $DRAWING 1")
-    check(device.executeShellCommand("getprop $DRAWING").trim() == "1") { "$DRAWING could not be set" }
-    killProcess()
+  private fun MacrobenchmarkScope.likeAPhone() {
+    var changed = false
+    val drawing = device.executeShellCommand("getprop $DRAWING").trim()
+    if (drawing != "1") {
+      device.executeShellCommand("setprop $DRAWING 1")
+      check(device.executeShellCommand("getprop $DRAWING").trim() == "1") { "$DRAWING could not be set" }
+      changed = true
+    }
+    val scales = ANIMATION_SCALES.associateWith { device.executeShellCommand("settings get global $it").trim() }
+    for ((name, value) in scales) {
+      // "null": never set, which is 1.
+      if (value.toFloatOrNull() != 0f) continue
+      device.executeShellCommand("settings put global $name 1")
+      check(device.executeShellCommand("settings get global $name").trim().toFloatOrNull() == 1f) {
+        "$name could not be set"
+      }
+      changed = true
+    }
+    if (!reported) {
+      println("Device as found: $DRAWING=\"$drawing\", animation scales $scales")
+      reported = true
+    }
+    if (changed) killProcess()
   }
 
   private const val DRAWING = "debug.hwui.drawing_enabled"
+  private val ANIMATION_SCALES = listOf("window_animation_scale", "transition_animation_scale", "animator_duration_scale")
+  private var reported = false
 
   /** Makes the library ready from whatever state the app is in, and leaves it on Home. */
   fun MacrobenchmarkScope.prepare() {
