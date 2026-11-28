@@ -2,6 +2,8 @@ package com.mapineda48.phonotrainer.e2e.queue
 
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import com.mapineda48.phonotrainer.core.connectivity.ConnectivityRules
+import com.mapineda48.phonotrainer.core.domain.model.ComputerStatus
 import com.mapineda48.phonotrainer.core.domain.model.JobId
 import com.mapineda48.phonotrainer.core.domain.model.RequestState
 import com.mapineda48.phonotrainer.core.notifications.AndroidNotifier
@@ -16,7 +18,8 @@ import org.junit.Test
  * QT-12 (spec 7.12; 7.7 Retries: "one automatic re-run for each own interrupted job, in the original acceptance order";
  * architecture 8.6): three file requests are on the computer, one analyzing and two waiting in line behind it, when the
  * computer process restarts. All three are re-run once by themselves, in their original order, and no duplicate job
- * exists: each request has one job, which replaced its interrupted one.
+ * exists: each request has one job, which replaced its interrupted one. "By themselves" is what time does: the restart
+ * closes the job channel, the phone checks again 5 s later (spec 7.5) and finds the computer; no "Sync now".
  */
 @HiltAndroidTest
 class Qt12RestartWithALineTest : QueueTortureTest() {
@@ -45,7 +48,9 @@ class Qt12RestartWithALineTest : QueueTortureTest() {
     val mark = queue.calls().size
     ids.forEach(queue::recordStates)
     queue.computer.restart(interrupt = true)
-    val rerun = queue.awaitQueue("the three automatic re-runs accepted", drive = queue::syncNow) { list ->
+    queue.awaitStatus("Checking once the computer restarted") { it !is ComputerStatus.Connected }
+    world.time.advanceBy(ConnectivityRules.RE_PROBE)
+    val rerun = queue.awaitQueue("the three automatic re-runs accepted") { list ->
       list.size == FILES.size && list.all { it.jobId != null && it.jobId !in first }
     }
     val again = ids.map { id -> rerun.single { it.id == id }.jobId!! }
