@@ -337,6 +337,25 @@ class UploaderTest {
   }
 
   @Test
+  fun aFileRefusedForTheWholeQueueWaitsAndTheProbeSaysWhy() = queueTest { queue ->
+    // QT-8 on the upload path: a revoked credential pauses the queue without failing the file, and the status is probed,
+    // because while the job channel is open it would stay "Connected" and the file would wait without "Connect again".
+    val id = queue.waitingFile(FakeMediaBytes.video(size = 20_000, salt = 19))
+    queue.computer.revokeDevice()
+    val checks = queue.status.checks
+
+    assertThat(queue.uploader.run(FakeForeground())).isEqualTo(UploadRun.STOPPED)
+
+    assertThat(queue.status.checks).isEqualTo(checks + 1)
+    val request = queue.request(id)
+    assertThat(request.state).isEqualTo(RequestState.WAITING)
+    assertThat(request.waiting!!.attempts).isEqualTo(0)
+    assertThat(request.lastError).isNull()
+    assertThat(queue.notifier.attention).isEmpty()
+    assertThat(queue.computer.jobsWithKey(id)).isEmpty()
+  }
+
+  @Test
   fun aCopyGoneBeforeSendingIsMissingAndNeverSent() = queueTest { queue ->
     val id = queue.waitingFile(FakeMediaBytes.video(size = 20_000, salt = 10))
     queue.files.dir(id).deleteRecursively()
