@@ -3,7 +3,6 @@ package com.mapineda48.phonotrainer.feature.learn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -19,10 +18,10 @@ import com.mapineda48.phonotrainer.core.testing.screen.ScreenVariant
 /**
  * The accessibility audit of architecture 18 (labels and 48 × 48 dp targets, the rules of `:core:testing`'s
  * `A11yAudit`) for Learn's screens, which are lazy lists: the audit walks the list item by item, so every clickable
- * node is composed and measured once, with its full size when the list edge clips it. Two shared defects are left out,
- * as WP-18's `LessonAudit` leaves them out (both reported to the integrator by WP-18):
- * - the drag handle of `PhonoSheet` (a wordless node with "Dismiss");
- * - the options of WP-03's `SegmentedControl`, 42 dp tall inside a 48 dp row (design 9.1).
+ * node is composed and measured once, with its full size when the list edge clips it. One shared defect is left out, as
+ * WP-18's `LessonAudit` leaves it out (reported to the integrator by WP-18): the options of WP-03's `SegmentedControl`,
+ * 42 dp tall inside a 48 dp row (design 9.1). A sheet's drag handle is audited like every control: `PhonoSheet` gives
+ * it a label and a 48 × 48 dp target (CR-A11Y-1).
  */
 internal object LearnAudit {
   private const val MIN_TOUCH_DP = 48f
@@ -52,13 +51,8 @@ internal object LearnAudit {
       SemanticsProperties.Selected in node.config &&
       node.size.height >= SEGMENT_DP * density.density - 1f
 
-  private fun isSheetHandle(node: SemanticsNode): Boolean =
-    SemanticsActions.Dismiss in node.config &&
-      node.config.getOrNull(SemanticsProperties.ContentDescription).isNullOrEmpty() &&
-      node.config.getOrNull(SemanticsProperties.Text).isNullOrEmpty()
-
   private fun problemOf(node: SemanticsNode, density: Density): String? {
-    if (isSheetHandle(node) || isSegment(node, density)) return null
+    if (isSegment(node, density)) return null
     val config = node.config
     val label = listOfNotNull(
       config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" "),
