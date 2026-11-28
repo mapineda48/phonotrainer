@@ -51,6 +51,8 @@ Every Gradle command runs from `android/` (`.\gradlew.bat` in place of `./gradle
 | `./gradlew :core:content:verifyDidacticContent` | the bundled didactic content still matches the web client's sources |
 | `./gradlew pixel9Api36DebugAndroidTest` | the end-to-end suite of `:app` on a headless managed emulator (no phone needed) |
 | `./gradlew :qasmoke:pixel9Api36QaAndroidTest` | the black-box smoke of the release-like `qa` APK on the managed emulator |
+| `./gradlew :app:generateBaselineProfile` | records the Baseline Profile on the managed emulator (through `baselineprofile/with_fake_computer.py`, see `baselineprofile/README.md`) |
+| `./gradlew :baselineprofile:allDevicesBenchmarkQaAndroidTest` | cold start and feed benchmarks, without and with the profile (same way) |
 
 From the repository root, `make android-check` runs the checks a change must pass before it is merged (`check`,
 `lintDebug`, both APKs, the content drift check once `:core:content` exists, and the repository hygiene check).
@@ -66,7 +68,8 @@ run managed-device tasks one at a time under the lock: `python3 scripts/device-q
 | Build type | Minified | Debuggable | Signed with | Installed on |
 |---|---|---|---|---|
 | `debug` | no | yes | the per-machine debug key | emulators |
-| `qa` | yes (R8 and resource shrinking, as release) | no | the per-machine debug key | emulators (the `:qasmoke` and `:baselineprofile` targets) |
+| `qa` | yes (R8 and resource shrinking, as release) | no | the per-machine debug key | emulators (the `:qasmoke` target) |
+| `nonMinifiedQa`, `benchmarkQa` | no; yes | no (both profileable) | the per-machine debug key | emulators (the `:baselineprofile` targets, made by the Baseline Profile plugin) |
 | `release` | yes | no | the release key, when `keystore.properties` exists; otherwise unsigned | the test phone |
 
 ## Release signing
@@ -132,6 +135,10 @@ On the phone: Settings > Your computer > "Forget this computer…".
   behind the façade `e2e/PhonoRobot`.
 - **`:qasmoke`** drives the unmodified `qa` APK from outside with UiAutomator: no test code runs inside the minified
   app, so it proves the R8 rules the way a release would exercise them.
+- **`:baselineprofile`** drives two builds derived from `qa` the same way: `nonMinifiedQa` to record the Baseline
+  Profile that `app/src/main/generated/baselineProfiles/` commits (`profileinstaller` installs it with a sideloaded
+  APK), `benchmarkQa` to measure cold start and the feed with Macrobenchmark, against twenty clips synced from the
+  host-side fake computer. Regenerate the profile when the start-up path changes (a new screen or library on it).
 - **Device QA** (`scripts/device-qa/`) drives an emulator or the test phone with `adb` for what automated tests cannot
   do; it touches only this app and restores every setting it changes.
 
