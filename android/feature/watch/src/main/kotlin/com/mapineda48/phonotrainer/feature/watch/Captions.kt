@@ -326,7 +326,11 @@ private fun CaptionWordButton(
   }
 }
 
-/** "Question · rises", "usually falls" when the expected contour differs, the uptalk chip with "What's this?". */
+/**
+ * "Question · rises", "usually falls" when the expected contour differs, the uptalk chip with "What's this?". They wrap
+ * onto more lines rather than squeeze: in one row "What's this?" got what the badges left, often no width at all.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IntonationBadgeChip(badge: IntonationBadge, onExplain: (String) -> Unit) {
   val type = stringResource(
@@ -344,10 +348,10 @@ private fun IntonationBadgeChip(badge: IntonationBadge, onExplain: (String) -> U
     Contour.FALLING -> PhonoIcons.IntonationFalls
     else -> PhonoIcons.IntonationFlat
   }
-  Row(
+  FlowRow(
     modifier = Modifier.defaultMinSize(minHeight = PhonoSizes.minTarget).testTag(WatchTags.INTONATION),
-    verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(PhonoSpacing.s4),
+    itemVerticalAlignment = Alignment.CenterVertically,
   ) {
     PhonoBadge(stringResource(R.string.watch_intonation_badge, type, contour), icon = icon)
     badge.expected?.let {
@@ -355,8 +359,11 @@ private fun IntonationBadgeChip(badge: IntonationBadge, onExplain: (String) -> U
     }
     if (badge.uptalk) {
       val uptalk = stringResource(R.string.watch_intonation_uptalk)
-      PhonoBadge(uptalk)
-      ExplainButton(term = uptalk, onClick = { onExplain(UPTALK_KEY) })
+      // The chip and its "What's this?" stay together on one line.
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PhonoSpacing.s4)) {
+        PhonoBadge(uptalk)
+        ExplainButton(term = uptalk, onClick = { onExplain(UPTALK_KEY) })
+      }
     }
   }
 }
