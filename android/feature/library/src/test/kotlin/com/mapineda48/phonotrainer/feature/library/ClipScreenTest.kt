@@ -7,11 +7,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -27,7 +34,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import com.google.common.truth.Truth.assertThat
+import com.mapineda48.phonotrainer.core.designsystem.component.FocusRingShown
 import com.mapineda48.phonotrainer.core.domain.model.ChangeLabel
 import com.mapineda48.phonotrainer.core.domain.model.ClipAvailability
 import com.mapineda48.phonotrainer.core.domain.model.JobId
@@ -470,6 +479,47 @@ class ClipScreenTest {
     compose.waitForIdle()
     compose.onNode(hasText("Meters of ${LibrarySamples.coffee.id.value}")).assertIsDisplayed()
   }
+
+  /**
+   * Design 11, A-13 (CR-A11Y-2): each control tagged [tags], on the page in [state], shows the app's focus ring to the
+   * keyboard, the D-pad and switch access once it has the focus, and only then (the focus moves along them in turn).
+   */
+  @OptIn(ExperimentalComposeUiApi::class)
+  private fun assertEachShowsTheFocusRing(state: ClipUiState, tags: List<String>) {
+    lateinit var input: InputModeManager
+    screen.setContent(ScreenVariant.REQUIRED.first()) {
+      input = LocalInputModeManager.current
+      ClipScreen(state, actions)
+    }
+    compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+    tags.forEachIndexed { index, tag ->
+      val node = compose.onNodeWithTag(tag)
+      node.assert(ring(false))
+      node.performSemanticsAction(SemanticsActions.RequestFocus)
+      node.assertIsFocused().assert(ring(true))
+      tags.getOrNull(index - 1)?.let { compose.onNodeWithTag(it).assert(ring(false)) }
+    }
+    assertThat(tags).isNotEmpty()
+    assertThat(asked).isEmpty()
+  }
+
+  @Test
+  fun theTabsShowTheFocusRingWhenTheKeyboardReachesThem() {
+    assertEachShowsTheFocusRing(LibrarySamples.page, listOf(ClipTab.SHORTS, ClipTab.SUMMARY).map(LibraryTags::tab))
+  }
+
+  @Test
+  fun theShortRowsShowTheFocusRingWhenTheKeyboardReachesThem() {
+    assertEachShowsTheFocusRing(LibrarySamples.page, LibrarySamples.shorts.map { LibraryTags.short(it.id) })
+  }
+
+  @Test
+  fun theChangeRowsShowTheFocusRingWhenTheKeyboardReachesThem() {
+    assertEachShowsTheFocusRing(LibrarySamples.page.copy(tab = ClipTab.SUMMARY), LibrarySamples.changes.map { LibraryTags.change(it.label) })
+  }
+
+  /** The app's focus ring is on (shown) or off, as `Modifier.focusRing` says in the semantics (design 11, A-13). */
+  private fun ring(shown: Boolean) = SemanticsMatcher.expectValue(FocusRingShown, shown)
 
   @Test
   fun theTranscriptOfAClipDeletedOnTheComputerOpensNoFeed() {

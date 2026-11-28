@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -32,7 +33,9 @@ import com.mapineda48.phonotrainer.core.designsystem.component.PhonoBadge
 import com.mapineda48.phonotrainer.core.designsystem.component.PhonoIconButton
 import com.mapineda48.phonotrainer.core.designsystem.component.PhonoPreviewSurface
 import com.mapineda48.phonotrainer.core.designsystem.component.PhonoText
+import com.mapineda48.phonotrainer.core.designsystem.component.focusRing
 import com.mapineda48.phonotrainer.core.designsystem.icons.PhonoIcons
+import com.mapineda48.phonotrainer.core.designsystem.theme.PhonoRadius
 import com.mapineda48.phonotrainer.core.designsystem.theme.PhonoSpacing
 import com.mapineda48.phonotrainer.core.designsystem.theme.PhonoTheme
 import com.mapineda48.phonotrainer.core.domain.model.VideoAvailability
@@ -46,7 +49,8 @@ import com.mapineda48.phonotrainer.core.ui.R
  * + words, the "Kept" pin), "You've seen 12 of 15 shorts", the muted "Older rules" chip and the "From a computer you
  * forgot" / "From another library" tag; and the "More actions" button (ellipsis-vertical).
  *
- * The row opens the Clip page ([onOpen]); a long press is only a shortcut for [onMore]. TalkBack reads the row as one
+ * The row opens the Clip page ([onOpen]) and shows the app's focus ring when the keyboard reaches it (design 11,
+ * A-13); a long press is only a shortcut for [onMore]. TalkBack reads the row as one
  * sentence, the same words it shows ([ClipCardCopy.rowSentence]), with "Watch" and "More actions" as actions; a clip
  * deleted on the computer while another screen holds it (`ClipSummary.deletedOnComputer`) has no "Watch", since the feed
  * has already left its shorts out (spec F-06 States). The caller's menu goes in [moreMenu], composed next to the button
@@ -73,6 +77,7 @@ fun ClipRow(
     Row(
       modifier = Modifier
         .weight(1f)
+        .focusRing(RoundedCornerShape(PhonoRadius.medium))
         .combinedClickable(onClick = onOpen, onLongClick = onMore)
         .testTag(ClipCardTags.OPEN)
         .clearAndSetSemantics {

@@ -39,6 +39,7 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import com.mapineda48.phonotrainer.core.designsystem.component.PhonoPreviewSurface
 import com.mapineda48.phonotrainer.core.designsystem.component.PhonoText
+import com.mapineda48.phonotrainer.core.designsystem.component.focusRing
 import com.mapineda48.phonotrainer.core.designsystem.component.paperDepth
 import com.mapineda48.phonotrainer.core.designsystem.icons.PhonoIcons
 import com.mapineda48.phonotrainer.core.designsystem.theme.PhonoRadius
@@ -87,7 +88,8 @@ object ClipCardTags {
  * The Home shelf card (design 9.18, render `02`; WP-16, API frozen at M2, work-plan 4.5): 176 dp wide, the poster at
  * 16:10 with the length on an overlay plate (or the audio art, or the poster fallback), the title on two lines,
  * "4 min 21 s · 12 shorts", the family icons with their counts and the availability icon and words. The whole card
- * opens the Clip page ([onOpen]); a long press is a shortcut for [onMore]; TalkBack reads it as one sentence and
+ * opens the Clip page ([onOpen]) and shows the app's focus ring when the keyboard reaches it (design 11, A-13); a long
+ * press is a shortcut for [onMore]; TalkBack reads it as one sentence and
  * offers "Watch" and "More actions" as actions, without "Watch" for a clip deleted on the computer while another screen
  * holds it ([ClipSummary.deletedOnComputer]): the feed has already left its shorts out (spec F-06 States).
  */
@@ -111,6 +113,8 @@ fun ClipCard(
   val shape = RoundedCornerShape(PhonoRadius.medium)
   Column(
     modifier = modifier
+      // Outside the card's clip, so the ring is drawn 2 dp around the 176 dp card.
+      .focusRing(shape)
       .width(CARD_WIDTH)
       .paperDepth(colors, shape)
       .clip(shape)

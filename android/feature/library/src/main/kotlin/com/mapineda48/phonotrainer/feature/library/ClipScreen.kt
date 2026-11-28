@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -53,7 +54,9 @@ import com.mapineda48.phonotrainer.core.designsystem.component.NoticeKind
 import com.mapineda48.phonotrainer.core.designsystem.component.PhonoIconButton
 import com.mapineda48.phonotrainer.core.designsystem.component.PhonoText
 import com.mapineda48.phonotrainer.core.designsystem.component.PhonoTopBar
+import com.mapineda48.phonotrainer.core.designsystem.component.focusRing
 import com.mapineda48.phonotrainer.core.designsystem.icons.PhonoIcons
+import com.mapineda48.phonotrainer.core.designsystem.theme.PhonoRadius
 import com.mapineda48.phonotrainer.core.designsystem.theme.PhonoSizes
 import com.mapineda48.phonotrainer.core.designsystem.theme.PhonoSpacing
 import com.mapineda48.phonotrainer.core.designsystem.theme.PhonoTheme
@@ -409,7 +412,10 @@ private fun Processing(request: Request?, actions: ClipActions) {
   }
 }
 
-/** The tab row (design 10.2 P-02): selected = bold words and a 3 dp ink bar; a hairline under the row. */
+/**
+ * The tab row (design 10.2 P-02): selected = bold words and a 3 dp ink bar on the hairline under the row. A tab shows
+ * the app's focus ring around its words when the keyboard reaches it (design 11, A-13); the bar stays on the hairline.
+ */
 @Composable
 private fun ClipTabs(tabs: List<ClipTab>, selected: ClipTab, onTab: (ClipTab) -> Unit) {
   val colors = PhonoTheme.colors
@@ -417,20 +423,23 @@ private fun ClipTabs(tabs: List<ClipTab>, selected: ClipTab, onTab: (ClipTab) ->
     Row(Modifier.fillMaxWidth().selectableGroup()) {
       tabs.forEach { tab ->
         val isSelected = tab == selected
-        Column(
-          modifier = Modifier
-            .weight(1f)
-            .heightIn(min = PhonoSizes.minTarget)
-            .selectable(selected = isSelected, role = Role.Tab, onClick = { onTab(tab) })
-            .testTag(LibraryTags.tab(tab)),
-          horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-          PhonoText(
-            stringResource(tab.label()),
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal),
-            color = if (isSelected) colors.ink else colors.ink2,
-            modifier = Modifier.padding(vertical = PhonoSpacing.s12),
-          )
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .focusRing(RoundedCornerShape(PhonoRadius.medium))
+              .heightIn(min = PhonoSizes.minTarget)
+              .selectable(selected = isSelected, role = Role.Tab, onClick = { onTab(tab) })
+              .testTag(LibraryTags.tab(tab)),
+            contentAlignment = Alignment.Center,
+          ) {
+            PhonoText(
+              stringResource(tab.label()),
+              style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal),
+              color = if (isSelected) colors.ink else colors.ink2,
+              modifier = Modifier.padding(vertical = PhonoSpacing.s10),
+            )
+          }
           Box(Modifier.fillMaxWidth().height(TAB_BAR).background(if (isSelected) colors.ink else Color.Transparent))
         }
       }
