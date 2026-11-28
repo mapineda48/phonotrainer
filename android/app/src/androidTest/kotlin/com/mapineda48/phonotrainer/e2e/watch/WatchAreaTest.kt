@@ -173,23 +173,27 @@ class WatchAreaTest {
   }
 
   /**
-   * F-01-AC4 on the real player: each coach mark of a first visit to today's set is on screen while the short plays,
-   * its "Got it" a whole target a touch reaches, and the touch neither pauses nor skips the short (spec F-01 item 4).
-   * The marks once waited under the phrases, inside captions that follow the word being said, below their fold.
+   * F-01-AC4 on the real player: each coach mark of a first visit is on screen while the short plays, its "Got it" a
+   * whole target a touch reaches, and the touch neither pauses nor skips the short (spec F-01 item 4). The marks once
+   * waited under the phrases, inside captions that follow the word being said, below their fold.
    */
   @Test
   fun eachCoachMarkIsInViewWhileTheShortPlaysAndGotItTakesATouch() {
     start()
-    runBlocking { seed("coach") }
-    phono.open(WatchKey(FeedStart.TodaySet))
-    watch.waitForSetPosition(1)
+    val id = runBlocking { seed("coach") }
+    watch.openInOrder(id)
     watch.waitForPlaying(true)
-    val short = watch.position()
-    watch.touchGotIt()
-    watch.waitForPlaying(true)
-    assertThat(watch.position()).isEqualTo(short)
-    // The next marks, one at a time, until none is left.
-    repeat(COACH_MARKS - 1) { if (watch.coachWords() != null) watch.touchGotIt() }
+    val short = watch.current()
+    val marks = mutableListOf(watch.touchGotIt())
+    // A touch that reached the picture would pause the short once the picture's double-tap window (300 ms) closed: the
+    // short plays on, the same one, for two more seconds of its progress bar.
+    val from = watch.elapsedSeconds()
+    compose.waitUntil(PhonoRobot.TIMEOUT_MS) { !watch.playing() || watch.elapsedSeconds() >= from + PLAYS_ON_S }
+    assertThat(watch.playing()).isTrue()
+    assertThat(watch.current()).isEqualTo(short)
+    // The next marks, one at a time: each shows, with its own words, and takes a touch; then none is left.
+    repeat(COACH_MARKS - 1) { marks += watch.touchGotIt() }
+    assertThat(marks.toSet()).hasSize(COACH_MARKS)
     assertThat(watch.coachWords()).isNull()
   }
 
@@ -293,5 +297,8 @@ class WatchAreaTest {
 
     /** The Watch coach marks (spec F-01 item 4). */
     const val COACH_MARKS = 4
+
+    /** How long a short plays on after a touch on its coach mark, in seconds of its progress bar. */
+    const val PLAYS_ON_S = 2
   }
 }
