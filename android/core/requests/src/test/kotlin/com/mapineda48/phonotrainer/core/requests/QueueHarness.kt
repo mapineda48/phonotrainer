@@ -257,10 +257,16 @@ internal class FakeForeground(var visible: Boolean = false, var allowed: Boolean
   val promoted = mutableListOf<TransferProgress>()
   val started = mutableListOf<TransferProgress>()
 
+  /** When set, `starting` waits for it after [startReached] completes (Android entering the foreground takes a while). */
+  var startGate: CompletableDeferred<Unit>? = null
+  val startReached = CompletableDeferred<Unit>()
+
   override fun appVisible(): Boolean = visible
 
   override suspend fun starting(progress: TransferProgress) {
     started += progress
+    startReached.complete(Unit)
+    startGate?.await()
   }
 
   override suspend fun promote(progress: TransferProgress): Boolean {

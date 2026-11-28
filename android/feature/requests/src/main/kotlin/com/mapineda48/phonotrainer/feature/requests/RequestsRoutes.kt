@@ -154,6 +154,10 @@ internal fun AddClipRoute(
     }
   }
   val actions = remember(viewModel, navigator) {
+    // "See requests" leaves this entry once (decision I-16: a double tap changes nothing). A second tap can reach the
+    // entry during its exit transition, and its Back would pop the entry now on top: Requests, replaced by a fresh one
+    // that has lost its state (its ViewModel and scroll position).
+    var left = false
     AddClipActions(
       onBack = navigator::back,
       onLink = viewModel::setLink,
@@ -169,8 +173,11 @@ internal fun AddClipRoute(
       // the next "Add a clip" (an equal AddClipKey), which would then show this form's "Added" panel; and Back from
       // Requests would return to a finished form. From Requests' own "Add a clip", Requests is already below it.
       onSeeRequests = {
-        navigator.back()
-        navigator.navigate(RequestsKey)
+        if (!left) {
+          left = true
+          navigator.back()
+          navigator.navigate(RequestsKey)
+        }
       },
       onAnother = viewModel::another,
       onFileAction = { id, action ->

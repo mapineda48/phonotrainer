@@ -245,6 +245,49 @@ class UploaderTest {
   }
 
   @Test
+  fun aWorkerStoppedWhileItsFileEntersTheForegroundLeavesTheFileWaiting() = queueTest { queue ->
+    // The file is picked (SENDING) before the run becomes a visible transfer, which suspends while Android starts the
+    // service; a worker stopped there is the same as one stopped mid-body: nothing is sending, so the file waits.
+    val id = queue.waitingFile(FakeMediaBytes.video(size = 30_000, salt = 18))
+    val foreground = FakeForeground(visible = true).apply { startGate = CompletableDeferred() }
+    val running = launch { queue.uploader.run(foreground) }
+    foreground.startReached.await()
+    assertThat(queue.request(id).state).isEqualTo(RequestState.SENDING)
+
+    running.cancel()
+    running.join()
+
+    val request = queue.request(id)
+    assertThat(request.state).isEqualTo(RequestState.WAITING)
+    assertThat(request.waiting!!.attempts).isEqualTo(0)
+    assertThat(request.waiting!!.held).isFalse()
+    assertThat(queue.computer.requests).isEmpty()
+    // The next run sends it.
+    queue.uploader.run(FakeForeground())
+    assertThat(queue.computer.jobsWithKey(id)).hasSize(1)
+  }
+
+  @Test
+  fun stopSendingWhileTheFileEntersTheForegroundHoldsItAndNothingIsSent() = queueTest { queue ->
+    // "Stop sending" is offered from Pick on (SENDING): tapped while Android starts the service, it stops the upload.
+    val id = queue.waitingFile(FakeMediaBytes.video(size = 30_000, salt = 20))
+    val gate = CompletableDeferred<Unit>()
+    val foreground = FakeForeground(visible = true).apply { startGate = gate }
+    val running = launch { queue.uploader.run(foreground) }
+    foreground.startReached.await()
+
+    queue.repository.perform(id, RequestAction.STOP_SENDING)
+    gate.complete(Unit)
+    running.join()
+
+    val held = queue.request(id)
+    assertThat(held.state).isEqualTo(RequestState.WAITING)
+    assertThat(held.waiting!!.held).isTrue()
+    assertThat(queue.computer.requests).isEmpty()
+    assertThat(queue.computer.jobsWithKey(id)).isEmpty()
+  }
+
+  @Test
   fun aVideoTooLargeForTheComputerIsRefusedBeforeAnyByteAndItsAudioIsTakenFromTheCopy() = queueTest { queue ->
     queue.pairing.state.value = QueueHarness.record(queue.computer.serverId, capabilities = QueueHarness.capabilities(maxUploadBytes = 10_000))
     val id = queue.waitingFile(FakeMediaBytes.video(size = 30_000, salt = 8))
@@ -291,6 +334,25 @@ class UploaderTest {
     assertThat(request.state).isEqualTo(RequestState.WAITING)
     assertThat(request.waiting!!.attempts).isEqualTo(0)
     assertThat(request.lastError).isNull()
+  }
+
+  @Test
+  fun aFileRefusedForTheWholeQueueWaitsAndTheProbeSaysWhy() = queueTest { queue ->
+    // QT-8 on the upload path: a revoked credential pauses the queue without failing the file, and the status is probed,
+    // because while the job channel is open it would stay "Connected" and the file would wait without "Connect again".
+    val id = queue.waitingFile(FakeMediaBytes.video(size = 20_000, salt = 19))
+    queue.computer.revokeDevice()
+    val checks = queue.status.checks
+
+    assertThat(queue.uploader.run(FakeForeground())).isEqualTo(UploadRun.STOPPED)
+
+    assertThat(queue.status.checks).isEqualTo(checks + 1)
+    val request = queue.request(id)
+    assertThat(request.state).isEqualTo(RequestState.WAITING)
+    assertThat(request.waiting!!.attempts).isEqualTo(0)
+    assertThat(request.lastError).isNull()
+    assertThat(queue.notifier.attention).isEmpty()
+    assertThat(queue.computer.jobsWithKey(id)).isEmpty()
   }
 
   @Test

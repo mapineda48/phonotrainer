@@ -289,7 +289,7 @@ private fun ChosenFile(file: PickedFile, modifier: Modifier = Modifier) {
     file.kind?.let { stringResource(if (it == PickedKind.VIDEO) R.string.add_file_kind_video else R.string.add_file_kind_audio) },
     file.durationMs?.let(::duration),
     file.bytes?.let { RequestRowCopy.bytes(it, resources) },
-  ).joinToString(" · ")
+  ).joinToString(stringResource(R.string.detail_separator))
   Row(modifier.fillMaxWidth().semantics(mergeDescendants = true) { }, horizontalArrangement = Arrangement.spacedBy(PhonoSpacing.s10)) {
     Icon(
       painterResource(if (file.kind == PickedKind.AUDIO) PhonoIcons.SitePhoneAudio else PhonoIcons.SitePhoneFile),
@@ -482,7 +482,8 @@ private fun AddedFileRow(state: AddClipUiState, file: AddedFile, actions: AddCli
   PaperCard(modifier = Modifier.testTag(RequestsTags.added(file.id))) {
     PhonoText(file.name ?: stringResource(R.string.add_file_unnamed), style = MaterialTheme.typography.titleMedium, color = PhonoTheme.colors.ink)
     PhonoText(
-      listOfNotNull(file.bytes?.let { RequestRowCopy.bytes(it, resources) }, status).joinToString(" · "),
+      listOfNotNull(file.bytes?.let { RequestRowCopy.bytes(it, resources) }, status)
+        .joinToString(stringResource(R.string.detail_separator)),
       style = MaterialTheme.typography.bodyMedium,
       color = PhonoTheme.colors.ink2,
     )

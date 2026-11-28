@@ -145,10 +145,14 @@ internal class Uploader @Inject constructor(
       return Next.CONTINUE
     }
     val sha256 = row.fileSha256 ?: return Next.CONTINUE.also { core.apply(id, QueueEvent.CopyMissing) }
-    foreground.starting(progress(row, 0))
     val result = try {
       coroutineScope {
-        val sending = async { send(row, copy, bytes, sha256) }
+        val sending = async {
+          // The row is SENDING since Pick, and entering the foreground suspends while Android starts the service: as
+          // part of the upload, a stopped worker, "Stop sending" and "Remove" reach it there as they do mid-body.
+          foreground.starting(progress(row, 0))
+          send(row, copy, bytes, sha256)
+        }
         active.register(id, sending)
         // The visible transfer's line, at most about once a second (Android drops faster updates).
         val ticker = launch {
@@ -264,7 +268,15 @@ internal class Uploader @Inject constructor(
       core.apply(id, QueueEvent.Transient(outcome.code, outcome.message))
       Next.CONTINUE
     }
-    is Outcome.Blocking, Outcome.UploadsBlocked -> {
+    is Outcome.Blocking -> {
+      core.apply(id, QueueEvent.Blocked)
+      // The probe says which pause it is (the credential rejected, phone access off, an update needed), as the sync
+      // pass does after a blocked send: while the job channel is open the status would stay "Connected", and the file
+      // would wait without "Connect again" (QT-8).
+      probe()
+      Next.STOP
+    }
+    Outcome.UploadsBlocked -> {
       core.apply(id, QueueEvent.Blocked)
       Next.STOP
     }
@@ -277,6 +289,16 @@ internal class Uploader @Inject constructor(
   private suspend fun connectedComputer(): ComputerStatus.Connected? {
     (status.status.value as? ComputerStatus.Connected)?.let { return it }
     return runCatching { status.checkNow() }.getOrNull() as? ComputerStatus.Connected
+  }
+
+  private suspend fun probe() {
+    try {
+      status.checkNow()
+    } catch (stopped: CancellationException) {
+      throw stopped
+    } catch (failed: RuntimeException) {
+      log.w("requests.check_failed", failed)
+    }
   }
 
   private suspend fun recordThroughput(bytes: Long, nanos: Long) {

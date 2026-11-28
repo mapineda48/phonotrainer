@@ -91,9 +91,12 @@ internal class QueueReconciler @Inject constructor(
         job.clientRequestId?.value == row.id &&
           storedState(row.state).let { it == RequestState.WAITING || it == RequestState.SENDING } ->
           core.apply(id, QueueEvent.Accepted(job.id.value, serverId))
-        // A re-run whose answer was lost: its key is the operation's id (architecture 8.6).
+        // A re-run whose answer was lost: its key is the operation's id (architecture 8.6). Only while the request is
+        // still on the job that operation re-ran: once a later re-run replaced the job it made, a late report of that
+        // job is stale, and taking the request back to it would let that job's `deleted` event end the request.
         job.clientRequestId != null -> {
-          val op = core.ops.rerunWithKey(job.clientRequestId!!.value)?.takeIf { it.requestId == row.id } ?: return
+          val op = core.ops.rerunWithKey(job.clientRequestId!!.value)
+            ?.takeIf { it.requestId == row.id && it.jobId == row.jobId } ?: return
           // The request moves to the new job before its re-run ends, as the sender does: an operation is done only
           // once its request is on the job it made, so the old job's `deleted` event never finds it there unguarded.
           val moved = core.apply(id, QueueEvent.RerunAccepted(job.id.value, op.audioOnly))
