@@ -15,6 +15,8 @@ import com.mapineda48.phonotrainer.core.network.guard.NoDns
 import com.mapineda48.phonotrainer.core.network.signing.AttemptSigner
 import com.mapineda48.phonotrainer.core.network.signing.RequestSigner
 import com.mapineda48.phonotrainer.core.network.signing.SigningInterceptor
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.Proxy
 import java.time.Duration
 import java.util.EnumMap
@@ -23,6 +25,7 @@ import javax.net.SocketFactory
 import okhttp3.Call
 import okhttp3.ConnectionPool
 import okhttp3.Dns
+import okhttp3.EventListener
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -70,6 +73,7 @@ internal class ComputerHttp(
   val base: OkHttpClient,
   private val timeouts: NetworkTimeouts,
   private val channelSockets: SocketFactory = base.socketFactory,
+  private val observer: EventListener.Factory? = null,
 ) {
   private val clients = EnumMap<Profile, OkHttpClient>(Profile::class.java)
 
@@ -104,6 +108,7 @@ internal class ComputerHttp(
         .connectionPool(ConnectionPool(0, CHANNEL_POOL_KEEP_ALIVE_MS, TimeUnit.MILLISECONDS))
         .socketFactory(channelSockets)
         .addInterceptor(ChannelUpgradeInterceptor)
+        .apply { observer?.let { addInterceptor(ObservedUpgrade(it)) } }
     }
     return builder.build()
   }
@@ -115,7 +120,10 @@ internal class ComputerHttp(
      * `clock_skew` retry, the caps. Network interceptors, once per attempt (OkHttp's transparent retries included):
      * the retirement of connections from an earlier network (only with the client's own [NetworkBinding]), the PT1
      * signature with a fresh nonce, then the debug log. The channel's sockets come from the same factory with each
-     * message bounded on the way in. `NetworkModule` and the tests build it only through here.
+     * message bounded on the way in. Every call's events go to the guard's listener first and then, when [observer] is
+     * given (the end-to-end test set's, X-AC1), to the listener it makes for that call, which therefore hears only
+     * what the guard allowed; the channel's upgrade, which OkHttp runs with no listener, reaches it through
+     * [ObservedUpgrade]. `NetworkModule` and the tests build it only through here.
      */
     fun create(
       guard: CleartextGuard,
@@ -127,13 +135,15 @@ internal class ComputerHttp(
       timeouts: NetworkTimeouts,
       debugLog: Interceptor?,
       dns: Dns = NoDns,
+      observer: EventListener.Factory? = null,
     ): ComputerHttp {
+      val guardListener = GuardEventListener(guard)
       val builder = OkHttpClient.Builder()
         .dns(dns)
         .proxy(Proxy.NO_PROXY)
         .socketFactory(ComputerSocketFactory(binder, guard))
         .connectionPool(pool)
-        .eventListener(GuardEventListener(guard))
+        .eventListenerFactory { call -> observer?.let { guardListener + it.create(call) } ?: guardListener }
         .protocols(listOf(Protocol.HTTP_1_1))
         .followRedirects(false)
         .followSslRedirects(false)
@@ -148,7 +158,7 @@ internal class ComputerHttp(
       val channelSockets = ComputerSocketFactory(binder, guard) { input ->
         ChannelInput(input, ChannelInput.MAX_MESSAGE_BYTES)
       }
-      return ComputerHttp(builder.build(), timeouts, channelSockets)
+      return ComputerHttp(builder.build(), timeouts, channelSockets, observer)
     }
 
     /** The pool every derived client shares; idle connections close before the server's keep-alive ends. */
@@ -157,6 +167,26 @@ internal class ComputerHttp(
 
     private const val MAX_IDLE_CONNECTIONS = 4
     private const val CHANNEL_POOL_KEEP_ALIVE_MS = 1_000L
+  }
+}
+
+/**
+ * Gives the end-to-end test set's [observer] (X-AC1) the job channel's upgrade, which OkHttp runs with no event
+ * listener at all (`RealWebSocket.connect` sets `EventListener.NONE`): the listener the observer makes for the call
+ * hears the connection the upgrade opens and then the request, signed, before either reaches the computer. The address
+ * is the URL's (an IPv4 literal the guard has checked: no DNS, no proxy), and the channel's client never reuses a pooled
+ * connection, so each upgrade opens exactly that one. It runs after the guard and the signer, so it hears only what the
+ * guard allowed; a listener that throws an `IOException` fails the upgrade, as the guard's refusals do.
+ */
+internal class ObservedUpgrade(private val observer: EventListener.Factory) : Interceptor {
+  override fun intercept(chain: Interceptor.Chain): Response {
+    val call = chain.call()
+    val request = chain.request()
+    val listener = observer.create(call)
+    val octets = request.url.host.split('.').map { it.toInt().toByte() }.toByteArray()
+    listener.connectStart(call, InetSocketAddress(InetAddress.getByAddress(octets), request.url.port), Proxy.NO_PROXY)
+    listener.requestHeadersEnd(call, request)
+    return chain.proceed(request)
   }
 }
 
