@@ -11,15 +11,21 @@ import org.junit.Test
  * QT-2 (spec 7.12; 7.7 Ordering and Sending): four requests made while the computer is out of reach (QT-1's three
  * links and one video, shared from another app) are sent once it is reachable again, the links first and in order,
  * then the video's upload, and the computer has exactly four new jobs.
+ *
+ * Like QT-1, it starts with no sync pass in flight. A pass that was already waiting on the computer when it went out of
+ * reach goes on from where it was once the computer answers: its links step came before the requests were made, so its
+ * transfers step can start the video's upload before the next pass sends the links. That keeps 7.7 (links go as soon
+ * as a pass runs, never behind an upload, and the computer analyzes in arrival order), but with this small file the
+ * upload can finish before the links arrive, which is not the order this test checks.
  */
 @HiltAndroidTest
 class Qt02ReconnectionTest : QueueTortureTest() {
   @Test
   fun theLinksGoFirstInOrderThenTheVideoUploadsAndTheComputerHasExactlyFourNewJobs() {
     queue.pair()
-    // The pairing's own sync pass is over before the computer goes out of reach: the second listed pass starts only once
-    // the first (the pairing's pass, or one that folded into it) has ended, its reference fetch included. So the four
-    // requests are made while it is unreachable, and the first pass to reach it again is one that starts after them.
+    // No pass is in flight when the computer goes out of reach: the second listed pass starts only once the first (the
+    // pairing's pass, or one that folded into it) has ended, its reference fetch included. So the four requests are made
+    // while it is unreachable, and the first pass to reach it again is one that starts after them.
     queue.listedPasses(2)
     queue.computerOutOfReach()
 
