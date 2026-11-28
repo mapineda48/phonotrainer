@@ -245,7 +245,10 @@ object A11yAudit {
           break
         }
         val viewport = if (vertical) node.boundsInRoot.height else node.boundsInRoot.width
-        val delta = (viewport * STEP).coerceAtLeast(1f)
+        val step = (viewport * STEP).coerceAtLeast(1f)
+        // A container that is not lazy gives its range in pixels: the walk stops at its end, so no scroll is left over
+        // for the container around it (nested scrolling would turn the page of a pager that holds it).
+        val delta = if (SemanticsActions.ScrollToIndex in node.config) step else minOf(step, range.maxValue() - before)
         container.performSemanticsAction(SemanticsActions.ScrollBy) { scroll ->
           if (vertical) scroll(0f, delta) else scroll(delta, 0f)
         }

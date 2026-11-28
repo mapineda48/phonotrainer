@@ -211,6 +211,28 @@ class A11yAuditScrollingTest {
   }
 
   @Test
+  fun walkingAScrollerOnAPagersPageNeverTurnsThePage() {
+    lateinit var pager: PagerState
+    compose.setContent {
+      density = LocalDensity.current
+      pager = rememberPagerState { PAGES }
+      VerticalPager(pager, Modifier.fillMaxSize()) { page ->
+        // The card's captions: a short scroller with more words than it shows.
+        Column(Modifier.fillMaxWidth().height(200.dp).verticalScroll(rememberScrollState())) {
+          repeat(ROWS / 4) { row ->
+            Box(Modifier.fillMaxWidth().height(56.dp).clickable(role = Role.Button) {}) { Text("Page $page, word $row") }
+          }
+        }
+      }
+    }
+    assertThat(problems()).isEmpty()
+    compose.runOnIdle {
+      assertThat(pager.currentPage).isEqualTo(0)
+      assertThat(pager.currentPageOffsetFraction).isEqualTo(0f)
+    }
+  }
+
+  @Test
   fun aWalkItsStepLimitCutsShortSaysSo() {
     compose.setContent {
       density = LocalDensity.current
