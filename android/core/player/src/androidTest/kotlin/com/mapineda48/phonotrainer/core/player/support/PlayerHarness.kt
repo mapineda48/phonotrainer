@@ -74,12 +74,15 @@ fun waitFor(what: String, timeoutMs: Long = 8_000, condition: () -> Boolean) {
 
 /**
  * Checks [condition] on the main thread every poll for [ms], failing at the first poll where it does not hold: for
- * what must **not** happen in that time (a paused player resuming by itself).
+ * what must **not** happen in that time (a paused player resuming by itself). The failure says when, and what [seen]
+ * read on the main thread at that poll ("position 576 vs 567, playing false").
  */
-fun holdsFor(what: String, ms: Long, condition: () -> Boolean) {
-  val end = SystemClock.uptimeMillis() + ms
+fun holdsFor(what: String, ms: Long, seen: () -> String, condition: () -> Boolean) {
+  val start = SystemClock.uptimeMillis()
+  val end = start + ms
   do {
-    if (!onMain(condition)) fail("expected $what for $ms ms")
+    val failed = onMain { if (condition()) null else seen() }
+    if (failed != null) fail("expected $what for $ms ms; after ${SystemClock.uptimeMillis() - start} ms: $failed")
     Thread.sleep(POLL_MS)
   } while (SystemClock.uptimeMillis() < end)
 }
