@@ -13,7 +13,11 @@ Two proofs:
    whole phone session runs against it over real sockets (HTTP and the
    WebSocket channel): pair → list → download → upload → cancel → re-run →
    cancel → delete → unpair, plus a refused link from a phone and from the
-   browser. The directory it was started from must stay empty;
+   browser; from API 7 (v1-complete) the session also deletes a finished and
+   an imported analysis from the phone (6.11) and two paired phones share
+   practice answers and a Saved change (6.12), until the device-QA kit's own
+   session covers them (work-plan WP-06 milestone 3). The directory it was
+   started from must stay empty;
 2. when this checkout carries the device-QA kit's
    `android/scripts/device-qa/host_computer.py` (work-plan WP-06), its own
    `--self-check` must pass from an empty working directory: it starts the
@@ -35,7 +39,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from conftest import fake_analyze, write_silent_wav
+from conftest import fake_analyze, mk_analysis, write_silent_wav
 from phone_fixtures import PUBLIC_V4, PT1Auth, sign_header
 
 from phonotrainer.errors import JobCancelled  # noqa: F401  (the synthetic analysis raises it)
@@ -106,6 +110,15 @@ class FakeComputer:
         seed = self.store.create(write_silent_wav(base / "seed" / "seed clip.wav", seconds=2.0),
                                  options={"separate_dialogue": True})
         self.seed_id = seed.id
+        # v1-complete (6.11): a second clip a phone may delete, and an imported one,
+        # which a deletion only takes off the list
+        second = self.store.create(write_silent_wav(base / "seed" / "second clip.wav"))
+        self.second_id = second.id
+        self.imported_dir = base / "seed" / "imported-out"
+        self.imported_dir.mkdir()
+        (self.imported_dir / "analysis.json").write_text(json.dumps(mk_analysis("old.wav")),
+                                                         encoding="utf-8")
+        self.imported_id = self.store.import_dir(self.imported_dir).id
         self.app = create_app(store=self.store, phone=self.settings, web_dist=None,
                               allowed_roots=[base])
         config = uvicorn.Config(self.app, host="127.0.0.1", port=self.port, proxy_headers=False,
@@ -256,6 +269,57 @@ def test_the_entry_point_serves_a_whole_phone_session(tmp_path, monkeypatch):
              lambda s: s in FINISHED, what="the browser's link")
         assert [(url, kwargs.get("phone_origin", False)) for url, kwargs in
                 computer.downloads.calls] == [(NEVER_FETCHED, True), (NEVER_FETCHED, False)]
+
+        # v1-complete (CR-01): a finished analysis deleted from the phone (6.11), and an
+        # imported one, which only leaves the list (its result folder stays)
+        caps = phone.get("/api/phone/health").json()["capabilities"]
+        assert caps["delete_finished"] is caps["shared_progress"] is True
+
+        def signed_post(client, path, payload, query=""):
+            body = json.dumps(payload, separators=(",", ":")).encode()
+            query += ("&" if query else "") + f"body_sha256={hashlib.sha256(body).hexdigest()}"
+            return client.post(f"{path}?{query}", content=body,
+                               headers={"Content-Type": "application/json"})
+
+        poll(lambda: phone.get(f"/api/phone/jobs/{computer.second_id}").json()["status"],
+             lambda s: s == "done", what="the second seeded clip")
+        binding = f"server_id={health['server_id']}&library_id={health['library_id']}"
+        for job_id, imported in ((computer.second_id, False), (computer.imported_id, True)):
+            deleted = signed_post(phone, f"/api/phone/jobs/{job_id}/delete-finished",
+                                  {"client_request_id": str(uuid.uuid4())}, binding)
+            assert deleted.status_code == 200, deleted.text
+            assert deleted.json() == {"job_id": job_id, "already_gone": False,
+                                      "imported": imported}
+        listed = {j["id"] for j in phone.get("/api/phone/library").json()["jobs"]}
+        assert computer.second_id not in listed and computer.imported_id not in listed
+        assert (computer.imported_dir / "analysis.json").is_file()
+
+        # two paired signers share practice answers and a Saved change (6.12)
+        second = plain.post("/api/phone/pair", json={
+            "code": computer.pairing_code(), "device_name": "Second emulator", "app_version": 1})
+        assert second.status_code == 201, second.text
+        other = httpx.Client(base_url=base, timeout=30, auth=PT1Auth(
+            second.json()["device_id"], token_key(second.json()["token"]), time.time))
+        now = int(time.time())
+
+        def answer(correct):
+            return {"id": str(uuid.uuid4()), "change": "flapping", "correct": correct, "at": now}
+
+        first = signed_post(phone, "/api/phone/progress/practice", {"answers": [answer(True)]})
+        assert first.status_code == 200 and first.json()["accepted"] == 1, first.text
+        both = signed_post(other, "/api/phone/progress/practice", {"answers": [answer(False)]})
+        assert both.json()["totals"] == {"flapping": {"seen": 2, "correct": 1}}
+        item = {"kind": "word", "job_id": computer.seed_id, "segment": 0, "word": 1,
+                "short_first_segment": 0, "change": "flapping", "saved": True, "at": now}
+        saved = signed_post(phone, "/api/phone/progress/saved",
+                            {"library_id": health["library_id"], "cursor": None,
+                             "changes": [item]})
+        assert saved.status_code == 200 and saved.json()["items"] == [item], saved.text
+        seen = signed_post(other, "/api/phone/progress/saved",
+                           {"library_id": health["library_id"], "cursor": None, "changes": []})
+        assert seen.json()["full"] is True and seen.json()["items"] == [item]
+        # the browser on the computer reads the same history
+        assert plain.get("/api/progress/practice").json()["totals"] == both.json()["totals"]
 
         # unpair
         assert phone.delete("/api/phone/devices/self").status_code == 204
