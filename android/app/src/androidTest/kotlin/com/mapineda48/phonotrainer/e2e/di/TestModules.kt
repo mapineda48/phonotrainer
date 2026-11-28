@@ -20,6 +20,7 @@ import com.mapineda48.phonotrainer.core.domain.spi.DiscoveryTransport
 import com.mapineda48.phonotrainer.core.domain.spi.NetworkMonitor
 import com.mapineda48.phonotrainer.core.network.NetworkPolicyModule
 import com.mapineda48.phonotrainer.core.network.api.AddressPolicy
+import com.mapineda48.phonotrainer.core.network.api.ComputerCallObserver
 import com.mapineda48.phonotrainer.core.network.api.ComputerNetworkBinder
 import com.mapineda48.phonotrainer.core.testing.TestClock
 import com.mapineda48.phonotrainer.core.testing.fake.connectivity.FakeNetworkMonitor
@@ -38,6 +39,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.plus
+import okhttp3.EventListener
 
 // The one global set of test modules of architecture 21.5 (integrator-owned), with `FakeComputerModule` in its own
 // file. Repositories stay real: the B1 stubs until their owners merge, the real implementations afterwards. A
@@ -49,6 +51,7 @@ import kotlinx.coroutines.plus
  * The release rules are not copied here but taken from `NetworkPolicyModule` itself, so every end-to-end test runs
  * under the cleartext confinement the release build has (architecture 5.2, X-AC6): an IPv4 literal in 10/8 (the
  * emulator's host alias 10.0.2.2 included), 172.16/12, 192.168/16 or 169.254/16, and nothing else but 127.0.0.1.
+ * It also gives the client the test's [NetworkLedger], the OkHttp listener of every call that X-AC1's check reads.
  */
 @Module
 @TestInstallIn(components = [SingletonComponent::class], replaces = [NetworkPolicyModule::class])
@@ -60,6 +63,10 @@ object TestNetworkModule {
   fun networkBinder(): ComputerNetworkBinder = object : ComputerNetworkBinder {
     override fun bind(networkHandle: Long?) = Unit
   }
+
+  @Provides
+  @ComputerCallObserver
+  fun callObserver(ledger: NetworkLedger): EventListener.Factory = ledger
 }
 
 /** [release] widened by exactly one address, the loopback one the in-process fake computer listens on. */
