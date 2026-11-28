@@ -10,3 +10,9 @@ import kotlin.reflect.KClass
 @Target(AnnotationTarget.FUNCTION)
 @Retention(AnnotationRetention.RUNTIME)
 annotation class Sweeps(vararg val keys: KClass<out NavKey>)
+
+/**
+ * The family part of a tag an owner's builder made ("lesson.see.sound." of `LessonTags.mouthSound(0)`): the a11y tests
+ * name a family of controls by its owner's builder, never by a literal, so a renamed tag cannot change what they match.
+ */
+internal fun tagPrefix(tag: String): String = tag.substringBeforeLast('.') + "."

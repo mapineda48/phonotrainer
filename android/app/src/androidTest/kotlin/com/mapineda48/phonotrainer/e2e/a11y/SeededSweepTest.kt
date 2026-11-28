@@ -1,5 +1,8 @@
 package com.mapineda48.phonotrainer.e2e.a11y
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
@@ -9,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.navigation3.runtime.NavKey
 import com.mapineda48.phonotrainer.core.domain.api.RequestRepository
 import com.mapineda48.phonotrainer.core.domain.api.SettingsRepository
@@ -25,17 +29,15 @@ import com.mapineda48.phonotrainer.core.navigation.ConnectionDetailsKey
 import com.mapineda48.phonotrainer.core.navigation.FeedStart
 import com.mapineda48.phonotrainer.core.navigation.HomeKey
 import com.mapineda48.phonotrainer.core.navigation.LessonKey
-import com.mapineda48.phonotrainer.core.navigation.LessonOrigin
-import com.mapineda48.phonotrainer.core.navigation.LessonPresentation
 import com.mapineda48.phonotrainer.core.navigation.LibraryKey
 import com.mapineda48.phonotrainer.core.navigation.PracticeKey
 import com.mapineda48.phonotrainer.core.navigation.RequestDetailKey
 import com.mapineda48.phonotrainer.core.navigation.RequestsKey
 import com.mapineda48.phonotrainer.core.navigation.SavedKey
 import com.mapineda48.phonotrainer.core.navigation.StorageKey
-import com.mapineda48.phonotrainer.core.navigation.Tab
 import com.mapineda48.phonotrainer.core.navigation.WatchKey
 import com.mapineda48.phonotrainer.core.navigation.YourComputerKey
+import com.mapineda48.phonotrainer.core.testing.computer.ClipContentProvider
 import com.mapineda48.phonotrainer.core.testing.computer.FixtureClips
 import com.mapineda48.phonotrainer.core.testing.fixtures.AnalysisFixtures
 import com.mapineda48.phonotrainer.core.ui.R as UiR
@@ -67,6 +69,9 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -76,7 +81,9 @@ import org.junit.rules.Timeout
  * The accessibility sweep (work-plan WP-19, SC-12 automated) of every state that needs a computer: clips, a paired
  * computer and requests brought through the real stack ([TestSeeder]: the fake computer, pairing, a sync pass, the
  * indexer), then each destination with its dialogs and sheets audited by `A11yAudit`'s scrolling audit. One test per
- * destination; a failure names the state. [UnpairedSweepTest] has the states of a phone that never paired.
+ * destination; a failure names the state. The data is seeded so that each state a test names shows, and the test waits
+ * for it: none is audited only if it happens to show. [UnpairedSweepTest] has the states of a phone that never paired,
+ * and the notification question (answered here before the app starts, so it never covers another state).
  */
 @OptIn(ExperimentalTestApi::class)
 @HiltAndroidTest
@@ -106,7 +113,7 @@ class SeededSweepTest {
 
   private fun start() {
     hilt.inject()
-    runBlocking { settings.update { it.copy(welcomeDone = true) } }
+    runBlocking { settings.update { it.copy(welcomeDone = true, notificationsAsked = true) } }
   }
 
   /** Clips with every change (WP-12's synthetic analysis), on the computer and then on this phone. */
@@ -145,14 +152,37 @@ class SeededSweepTest {
   @Sweeps(WatchKey::class)
   fun watchFeed() {
     start()
-    val id = runBlocking { seeder.seedAudioClip("A short walk", FixtureClips.synthetic(words = 40, phrases = 8)) }
+    val id = runBlocking { seeder.seedAudioClip("A short walk", withUptalk(words = 40, phrases = 8)) }
     phono.launch()
     val watch = WatchRobot(compose, phono)
+
+    // Today's set first, while every short is new: the coach marks of a first visit (spec F-01 item 4) over its first
+    // short, then, after its shorts, its questions (spec F-08 item 5).
+    phono.open(WatchKey(FeedStart.TodaySet))
+    sweep.waitForTag(WatchTags.POSITION)
+    sweep.pauseTheShortOnceItPlays()
+    auditEachCoachMark()
+    // Short by short to the questions, by the click action (as TalkBack's double-tap does).
+    repeat(SET_GUARD) {
+      if (sweep.has(WatchTags.QUESTION) || !sweep.has(WatchTags.NEXT)) return@repeat
+      compose.onNode(hasTestTag(WatchTags.NEXT)).performSemanticsAction(SemanticsActions.OnClick)
+      compose.waitForIdle()
+    }
+    sweep.waitForTag(WatchTags.QUESTION)
+    sweep.audit("Watch, a question of today's set")
+
+    // The feed in order: a short, its uptalk chip's "What's this?" (spec F-14), and the sheets it opens.
+    phono.resetStacks()
     watch.openInOrder(id)
-    if (sweep.has(UiTags.COACH_GOT_IT)) sweep.audit("Watch, a short with its first coach mark")
     watch.dismissCoachMarks()
     sweep.pauseTheShort()
     sweep.audit("Watch, a short")
+    sweep.activate(onCurrentPage(watch, UiTags.EXPLAIN_BUTTON))
+    val explainSheet = hasTestTag(UiTags.EXPLAIN_CLOSE) or hasTestTag(UiTags.EXPLAIN_LEARN_MORE)
+    sweep.waitFor(explainSheet)
+    sweep.audit("Watch, the uptalk chip's \"What's this?\" sheet")
+    sweep.back()
+    sweep.waitForNone(explainSheet)
 
     sweep.open(WatchTags.MODE_PICKER, WatchTags.PICKER_SHEET)
     sweep.audit("Watch, the mode picker")
@@ -182,17 +212,6 @@ class SeededSweepTest {
     compose.onNodeWithTag(WatchTags.NEXT).performClick()
     sweep.waitForTag(WatchTags.END)
     sweep.audit("Watch, the end card")
-
-    // Today's set: its questions and its end card.
-    phono.open(WatchKey(FeedStart.TodaySet))
-    sweep.waitFor(hasTestTag(WatchTags.POSITION) or hasTestTag(WatchTags.END))
-    var guard = 0
-    while (!sweep.has(WatchTags.QUESTION) && !sweep.has(WatchTags.END) && guard++ < SET_GUARD) {
-      if (!sweep.has(WatchTags.NEXT)) break
-      compose.onNode(hasTestTag(WatchTags.NEXT)).performClick()
-      compose.waitForIdle()
-    }
-    if (sweep.has(WatchTags.QUESTION)) sweep.audit("Watch, a question of today's set")
     sweep.assertClean()
   }
 
@@ -254,14 +273,14 @@ class SeededSweepTest {
     sweep.audit("Word lesson, a change's \"What's this?\" sheet")
     sweep.back()
     sweep.waitForNoTag(LessonTags.CHANGE_SHEET)
-    // A term's "What's this?" elsewhere in the lesson (Compare's words).
+    // A term's "What's this?" elsewhere in the lesson (Compare's sounds, the facts of step 3).
     val termExplain = hasTestTag(UiTags.EXPLAIN_BUTTON) and !hasAnyAncestor(hasTestTag(LessonTags.card(FLAPPING)))
-    if (compose.onAllNodes(termExplain, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
-      sweep.tapMatching(termExplain)
-      sweep.waitFor(hasTestTag(UiTags.EXPLAIN_CLOSE) or hasTestTag(UiTags.EXPLAIN_LEARN_MORE))
-      sweep.audit("Word lesson, a term's \"What's this?\" sheet")
-      sweep.back()
-    }
+    sweep.tapMatching(termExplain)
+    val explainSheet = hasTestTag(UiTags.EXPLAIN_CLOSE) or hasTestTag(UiTags.EXPLAIN_LEARN_MORE)
+    sweep.waitFor(explainSheet)
+    sweep.audit("Word lesson, a term's \"What's this?\" sheet")
+    sweep.back()
+    sweep.waitForNone(explainSheet)
 
     phono.resetStacks()
     lesson.openOverFeed(id, segment = 0, word = 4)
@@ -357,9 +376,8 @@ class SeededSweepTest {
     listOf(ConnectMode.CONNECT_AGAIN, ConnectMode.NEW_ADDRESS).forEach { mode ->
       phono.resetStacks()
       show(ConnectKey(mode))
-      sweep.waitForTag(ConnectTags.PAGE)
-      runCatching { sweep.waitFor(hasTestTag(ConnectTags.LIST) or hasTestTag(ConnectTags.ADDRESS), SEARCH_WAIT_MS) }
-      sweep.audit("Connect to your computer ($mode), paired")
+      val found = sweep.awaitConnectSearch(mode)
+      sweep.audit("Connect to your computer ($mode), paired, $found")
     }
     sweep.assertClean()
   }
@@ -374,8 +392,10 @@ class SeededSweepTest {
     requests.openAddClip()
     requests.type(LINK)
     requests.submit()
-    requests.notNowIfAsked()
-    val sent = requests.awaitQueue(drive = { seeder.workDriver.runEnqueued() }) { it.singleOrNull()?.jobId != null }.single()
+    // The computer holds the job in line (the fake never starts one by itself), so the request offers "Cancel".
+    val sent = requests.awaitQueue(drive = { seeder.workDriver.runEnqueued() }) { queue ->
+      queue.singleOrNull()?.let { it.jobId != null && RequestAction.CANCEL in it.actions } == true
+    }.single()
     phono.resetStacks()
     show(RequestsKey)
     sweep.waitForTag(RequestsTags.request(sent.id))
@@ -383,11 +403,9 @@ class SeededSweepTest {
     show(RequestDetailKey(sent.id))
     sweep.waitForTag(RequestsTags.DETAIL_CARD)
     sweep.audit("Request detail, a link on the computer")
-    if (sent.actions.contains(RequestAction.CANCEL)) {
-      requests.tapInDetail(RequestAction.CANCEL)
-      sweep.waitForTag(RequestsTags.CANCEL_DIALOG)
-      sweep.audit("Request detail, \"Cancel this request?\"")
-    }
+    requests.tapInDetail(RequestAction.CANCEL)
+    sweep.waitForTag(RequestsTags.CANCEL_DIALOG)
+    sweep.audit("Request detail, \"Cancel this request?\"")
     sweep.assertClean()
   }
 
@@ -439,6 +457,57 @@ class SeededSweepTest {
     sweep.assertClean()
   }
 
+  /**
+   * Audits each coach mark of a first visit (spec F-01 item 4, one at a time; at least one shows on a fresh install),
+   * then dismisses it ("Got it") and waits for the next one, whose words differ, or for none.
+   */
+  private fun auditEachCoachMark() {
+    sweep.waitForTag(UiTags.COACH_GOT_IT)
+    var mark = 0
+    while (sweep.has(UiTags.COACH_GOT_IT)) {
+      check(++mark <= MAX_COACH_MARKS) { "a coach mark is still on screen after $MAX_COACH_MARKS were dismissed" }
+      val words = coachWords()
+      sweep.audit("Watch, coach mark $mark ($words)")
+      // By its click action (TalkBack's double-tap): the mark is the captions' footer, so on a short whose slip and
+      // captions fill the card it waits below their fold, and a touch would need the captions scrolled to it first.
+      compose.onNodeWithTag(UiTags.COACH_GOT_IT, useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+      compose.waitUntil(PhonoRobot.TIMEOUT_MS) { coachWords() != words }
+    }
+  }
+
+  /** The words of the coach mark on screen, or null when none shows. */
+  private fun coachWords(): String? =
+    compose.onAllNodes(hasAnyAncestor(hasTestTag(WatchTags.COACH)), useUnmergedTree = true)
+      .fetchSemanticsNodes(atLeastOneRootRequired = false)
+      .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+      .joinToString(" ") { it.text }
+      .ifEmpty { null }
+
+  /**
+   * Every finished job serves WP-12's synthetic clip with each phrase's intonation judged uptalk (a statement that rises
+   * where it usually falls), so the captions of every short end with the uptalk chip and its "What's this?".
+   */
+  private fun withUptalk(words: Int, phrases: Int): ClipContentProvider {
+    val analysis = AnalysisFixtures.synthetic(words, phrases)
+    val segments = (analysis.getValue("segments") as JsonArray).map { segment ->
+      segment as JsonObject
+      val units = (segment.getValue("intonation_units") as JsonArray).map { unit ->
+        JsonObject(
+          unit as JsonObject + mapOf(
+            "type" to JsonPrimitive("statement"),
+            "final_contour" to JsonPrimitive("rising"),
+            "expected_contour" to JsonPrimitive("falling"),
+            "matches_expected" to JsonPrimitive(false),
+            "uptalk" to JsonPrimitive(true),
+          ),
+        )
+      }
+      JsonObject(segment + ("intonation_units" to JsonArray(units)))
+    }
+    val edited = JsonObject(analysis + ("segments" to JsonArray(segments)))
+    return ClipContentProvider { _, separateDialogue -> FixtureClips.content(edited, separateDialogue) }
+  }
+
   /** [tag] on the page of the short on screen (the pager keeps its neighbours composed). */
   private fun onCurrentPage(watch: WatchRobot, tag: String): SemanticsMatcher =
     hasTestTag(tag) and hasAnyAncestor(hasTestTag(WatchTags.page(watch.current() - 1)))
@@ -448,8 +517,12 @@ class SeededSweepTest {
     const val WORDS = 300
     const val PHRASES = 60
     const val SYNC_WAIT_MS = 30_000L
-    const val SEARCH_WAIT_MS = 8_000L
+
+    /** More pages than a set has shorts (8 at most, spec F-08). */
     const val SET_GUARD = 12
+
+    /** More than the feed's four coach marks (swipe, tap a word, hold for slow, the marks). */
+    const val MAX_COACH_MARKS = 8
     const val TITLE = "Two friends at the lake"
     const val LINK = "https://youtu.be/e2eA11yComputer"
 

@@ -6,11 +6,19 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.test.platform.app.InstrumentationRegistry
+import com.mapineda48.phonotrainer.core.domain.model.ChangeLabel
+import com.mapineda48.phonotrainer.core.domain.model.JobId
+import com.mapineda48.phonotrainer.core.domain.model.ShortId
+import com.mapineda48.phonotrainer.core.navigation.ClipTab
+import com.mapineda48.phonotrainer.core.ui.component.ClipCardTags
+import com.mapineda48.phonotrainer.feature.home.HomeTags
+import com.mapineda48.phonotrainer.feature.library.LibraryTags
 
 /**
  * What the sweep and the keyboard walk leave out, each for a defect reported to its owner with a failing test
  * (work-plan 2.2, 2.6). Remove an entry when its owner's fix is merged: the tests then check it again, and the entry's
- * test is the one that fails without the fix.
+ * test is the one that fails without the fix. Each entry names its controls by the owner's tag builders, so a renamed
+ * tag cannot silently widen or narrow what is left out.
  */
 object KnownDefects {
   fun skip(node: SemanticsNode): Boolean = unlabelledSheetHandle(node) || squeezedHomeChip(node)
@@ -28,7 +36,8 @@ object KnownDefects {
     node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(HOME_CHIP) == true &&
       (node.size.width == 0 || node.size.height == 0)
 
-  private const val HOME_CHIP = "home.home.chip."
+  /** "home.home.chip.": every chip of "Watch by change". */
+  private val HOME_CHIP = HomeTags.chip(ChangeLabel(""))
 
   /**
    * CR-A11Y-1 (WP-03, `:core:ui` `PhonoSheet`): Material 3 makes a bottom sheet's drag handle a control (a click and
@@ -48,10 +57,16 @@ object KnownDefects {
    * `theClipPageIsWalkedInReadingOrderWithTheFocusRingOnEachControl`.
    */
   fun drawsNoFocusRing(tag: String?): Boolean =
-    tag != null && (tag == CLIP_CARD_OPEN || NO_RING_PREFIXES.any { tag.startsWith(it) })
+    tag != null &&
+      (tag == ClipCardTags.OPEN || tag in CLIP_TABS || tag.startsWith(SHORT_ROW) || tag.startsWith(CHANGE_ROW))
 
-  private const val CLIP_CARD_OPEN = "ui.clip.open"
-  private val NO_RING_PREFIXES = listOf("library.clip.tab.", "library.clip.short.", "library.clip.change.")
+  private val CLIP_TABS = ClipTab.entries.map(LibraryTags::tab).toSet()
+
+  /** "library.clip.short.": a Shorts row, whatever its first phrase. */
+  private val SHORT_ROW = tagPrefix(LibraryTags.short(ShortId(JobId("any"), 0)))
+
+  /** "library.clip.change.": a change row of the Summary. */
+  private val CHANGE_ROW = LibraryTags.change(ChangeLabel(""))
 }
 
 /**
