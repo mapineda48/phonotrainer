@@ -173,7 +173,7 @@ class FeedPlayerPoolTest {
     harness.clip(job, true, 1_200L to 1_900L, 2_200L to 3_800L)
     start(harness.item(harness.media(job), 1_000, 4_000, firstSegment = 0, lastSegment = 1), autoplay = false)
     onMain { pool.seekTo(1_300) }
-    waitFor("the clip's phrases") { harness.content.data.isNotEmpty() }
+    waitFor("the clip's phrases") { pool.clipDataRead() }
     onMain {
       pool.setLoop(LoopMode.PHRASE)
       pool.play()
@@ -191,7 +191,7 @@ class FeedPlayerPoolTest {
     harness.clip(job, true, 1_200L to 1_900L, 2_200L to 3_800L)
     start(harness.item(harness.media(job), 1_000, 4_000, firstSegment = 0, lastSegment = 1), autoplay = false)
     onMain { pool.seekTo(2_500) }
-    Thread.sleep(300) // the clip's phrases load
+    waitFor("the clip's phrases") { pool.clipDataRead() }
 
     onMain { pool.replayPhrase() }
     waitFor("the replay to start") { pool.positionMs() in 2_200..2_400 && pool.state.value.playing }

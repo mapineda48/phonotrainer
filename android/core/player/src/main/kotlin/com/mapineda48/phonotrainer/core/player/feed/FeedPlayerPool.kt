@@ -296,6 +296,9 @@ internal class FeedPlayerPool @Inject constructor(
   /** The player prepared for page [index], for tests on the device. */
   internal fun playerAt(index: Int): ExoPlayer? = slots.firstOrNull { it.index == index && it.plan != null }?.player
 
+  /** Whether the current short's clip data (its phrases) has been read, for tests on the device. */
+  internal fun clipDataRead(): Boolean = currentSlot()?.plan?.shortId?.jobId?.let { it in facts } == true
+
   private fun changeActivity(change: () -> Unit) {
     val was = active
     change()
