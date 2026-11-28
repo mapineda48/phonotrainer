@@ -143,6 +143,30 @@ def test_ui_bound_to_one_address_says_who_can_reach_it(served, netinfo, config):
     assert "  192.0.2.10:8000   (wlan0)" in result.output
 
 
+DELETION_LINE = ("Paired phones can delete finished analyses. If a phone is lost, run: "
+                 "phonotrainer phone revoke <name>")
+
+
+def test_the_banner_says_paired_phones_can_delete_finished_analyses(served, netinfo, config):
+    """API 7 (server-contract 2.1): a phone paired under API 6 gains that power
+    with the update, so every start with phone access says how to take it away."""
+    on = run("ui", "--no-open", "--phone-access")
+    lines = on.output.splitlines()
+    assert DELETION_LINE in lines
+    assert lines.index(DELETION_LINE) == lines.index(
+        "Turn phone access off:   phonotrainer phone off   (or start with --no-phone-access)") + 1
+    netinfo.at_cafe()                                     # suspended: still said
+    assert DELETION_LINE in run("ui", "--no-open").output.splitlines()
+    netinfo.at_home()
+    assert DELETION_LINE in run("ui", "--no-open", "--host", "127.0.0.1").output.splitlines()
+    off = run("ui", "--no-open", "--no-phone-access")
+    assert "delete finished analyses" not in off.output
+
+
+def test_the_banner_without_phone_access_says_nothing_of_phones(served, netinfo, config):
+    assert "Paired phones" not in run("ui", "--no-open").output
+
+
 def test_serve_with_phone_access(uvicorn_calls, monkeypatch, tmp_path, isolated_config):
     from phonotrainer import server
     from phonotrainer.phone import connections

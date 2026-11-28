@@ -328,13 +328,15 @@ phonotrainer phone off             # turn it off (or start with --no-phone-acces
 A paired phone lists and downloads your analyses, and sends new work: a link
 (the phone's share sheet) or a video or audio file. Its requests join the end
 of the same line as the interface's, one analysis at a time. It can cancel,
-remove or run again only the requests it sent; finished analyses are deleted
-here, never from a phone.
+remove or run again only the requests it sent. It can also delete a finished
+analysis, whoever made it, and it shares your practice accuracy and Saved list
+with your other phones (both below).
 
 - **What a phone can reach.** With phone access on, the server listens on every
   IPv4 interface, but devices on the network reach only `/api/phone/*`: never
-  the interface, the file browser, imports, reviews, deletion of analyses, the
-  corpus or `/api/health`. Only devices inside the approved network itself are
+  the interface, the file browser, imports, reviews, the corpus or
+  `/api/health`, and deletion only through the phone's own signed request for
+  one finished analysis. Only devices inside the approved network itself are
   answered: another subnet of your router, a container or virtual machine on
   this computer, a VPN peer or the internet routed to that address is refused.
   On the computer itself (`127.0.0.1`) the interface works exactly as before.
@@ -410,6 +412,27 @@ here, never from a phone.
   approved networks and one key per paired phone; it is kept private to your
   user (`0700`, files `0600`; on Windows, an access list that grants only your
   user, SYSTEM and Administrators), checked at every start.
+- **Deleting from a phone.** Paired phones can delete finished analyses. If a
+  phone is lost, run `phonotrainer phone revoke <name>`. A deleted analysis
+  disappears here and on every phone, exactly as if you had deleted it in the
+  interface; an imported one only leaves the list (its folder and its corpus
+  rows stay). Each phone may delete at most 20 analyses in any 10 minutes, and
+  every deletion prints one line in the terminal of `phonotrainer ui` with the
+  phone's name and short id (the one `phonotrainer phone list` shows), for
+  example `Phone deletion: job 20261010-091503-4be1 deleted by Pixel 9
+  (dev_abcd1234), request 0f3a9c21`. The start banner says it too.
+- **Shared progress.** Practice accuracy is shared among your phones (and the
+  browser once its interface adopts it), and so is the Saved list of each
+  library. The practice history lives in `progress.sqlite3` in the
+  configuration directory (one per computer, whichever workspace is open), the
+  Saved list in `saved.json` in the workspace (one per library); neither holds
+  a title, an address or a device. A practice reset made on any phone clears
+  the history on every device, and prints a line in the terminal. Removing one
+  of these files (with PhonoTrainer stopped) forgets that shared history on
+  every device at its next sync; the phones keep only what they had not shared
+  yet. A damaged one is never repaired or replaced: the server leaves it as it
+  is, says so once in the terminal, and the phones keep what they have until
+  you move it away.
 
 > ⚠️ **Plain HTTP on your home network.** Someone on the same Wi-Fi can read the
 > clips, transcripts and recordings that cross it. What protects you: phone
@@ -419,8 +442,12 @@ here, never from a phone.
 > phone can be revoked on its own; and the network reaches nothing but the phone
 > API.
 > Paired phones share the library: any of them can list and download every
-> analysis. Someone able to tamper with your network can still read or alter
-> what crosses it.
+> analysis, and delete any finished one. The same holds for practice answers,
+> the Saved list and deletions: someone on the Wi-Fi can read them, but cannot
+> forge or replay a phone's request, not even after this computer restarts,
+> because each one is signed with its body. Someone able to tamper with your
+> network can still read or block what crosses it, and alter what this
+> computer sends back.
 
 ## Material: from YouTube to analysis
 

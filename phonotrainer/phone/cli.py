@@ -29,6 +29,8 @@ POLL_S = 0.5
 UI_COMMAND = "phonotrainer ui --phone-access"
 PAIR_COMMAND = "phonotrainer phone pair"
 RENAME_LINE = 'Rename this computer for your phone with: phonotrainer phone name "…"'
+DELETION_LINE = ("Paired phones can delete finished analyses. If a phone is lost, run: "
+                 "phonotrainer phone revoke <name>")
 
 
 def _open_identity(config: ConfigDir) -> ServerIdentity:
@@ -88,24 +90,28 @@ def prepare_phone_access(choice: bool | None, extra_interfaces: Iterable[str],
 
 
 def banner(settings: PhoneSettings, port: int, host: str | None = None) -> list[str]:
-    """The phone lines of the `ui` start banner (no secret is ever printed)."""
+    """The phone lines of the `ui` start banner (no secret is ever printed).
+    From API 7 they end with the deletion line: a phone paired under API 6
+    gained that power with the update, and the operator must know how to
+    take it away."""
     identity = _open_identity(ConfigDir(settings.config_dir))
     approved = active_addresses(identity.approved_networks, settings.netinfo())
-    if not approved:
-        return ["Phone access is ON, but this computer is not on a network you approved "
-                "for phones.",
-                "Run `phonotrainer phone on` here to approve this network."]
     active = _shown(approved, host)
-    if not active:
-        return [f"Phone access is ON, but this server listens on {host} only: phones "
-                "cannot reach it.",
-                "Start it without --host to let paired phones on this Wi-Fi reach it."]
-    lines = ["Phone access is ON: paired phones on this Wi-Fi can reach this computer at"]
-    lines += [f"  {iface.address}:{port}   ({iface.name})" for iface in active]
-    lines += [f"Pair a phone:            {PAIR_COMMAND}",
-              "Turn phone access off:   phonotrainer phone off   "
-              "(or start with --no-phone-access)"]
-    return lines
+    if not approved:
+        lines = ["Phone access is ON, but this computer is not on a network you approved "
+                 "for phones.",
+                 "Run `phonotrainer phone on` here to approve this network."]
+    elif not active:
+        lines = [f"Phone access is ON, but this server listens on {host} only: phones "
+                 "cannot reach it.",
+                 "Start it without --host to let paired phones on this Wi-Fi reach it."]
+    else:
+        lines = ["Phone access is ON: paired phones on this Wi-Fi can reach this computer at"]
+        lines += [f"  {iface.address}:{port}   ({iface.name})" for iface in active]
+        lines += [f"Pair a phone:            {PAIR_COMMAND}",
+                  "Turn phone access off:   phonotrainer phone off   "
+                  "(or start with --no-phone-access)"]
+    return [*lines, DELETION_LINE]
 
 
 # --- phonotrainer phone -------------------------------------------------------------

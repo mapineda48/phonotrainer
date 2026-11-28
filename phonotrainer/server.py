@@ -21,6 +21,8 @@ and a minimal REST API on top of `jobs.JobStore`. Everything is local
     POST   /api/jobs/{id}/compare        a learner's take against a span (nothing is kept)
     GET    /api/browse                   file browser (under $HOME)
     WS     /ws/jobs                      analysis state pushed live
+    GET    /api/progress/practice        shared practice history (loopback only)
+    POST   /api/progress/practice        add answers, a baseline or a reset
            /api/phone/*                  the Android client (phonotrainer/phone/)
 """
 
@@ -77,7 +79,12 @@ MAX_SAMPLE = 500   # cap on words per review sample
 #      requests, the library listing, artifacts, links, uploads, cancel, delete,
 #      re-run, the phone channel, discovery) and the downloader hardening;
 #      nothing the browser uses changed
-API_VERSION = 6
+#   7: v1-complete for phones: deleting a finished analysis from a phone and
+#      shared progress (/api/phone/progress/*, and the browser's loopback-only
+#      /api/progress/practice), signed bodies and `not_before`; later
+#      capabilities (renditions, resumable uploads, record yourself for
+#      phones) turn on within 7 through their health.capabilities flags
+API_VERSION = 7
 
 # Room for the multipart envelope and the two span fields around the recording.
 FORM_OVERHEAD_BYTES = 64 * 1024

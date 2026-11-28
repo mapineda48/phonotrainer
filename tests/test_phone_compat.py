@@ -28,7 +28,23 @@ def test_the_web_clients_required_version_is_met():
     source = (ROOT / "web" / "src" / "api.ts").read_text(encoding="utf-8")
     required = int(re.search(r"export const REQUIRED_API_VERSION\s*=\s*(\d+)", source).group(1))
     assert required <= API_VERSION
-    assert API_VERSION == 6
+    assert API_VERSION == 7                   # v1-complete (server-contract 1.2 rule 7)
+
+
+def test_the_browser_history_the_hand_off_migrates_is_unchanged():
+    """A drift guard (S-24): `android/docs/web-progress-sync.md` migrates exactly
+    the browser's `phonotrainer:practice-stats` history of `{seen, correct}`
+    per change, which the shared practice history's baseline takes as is. When
+    the web owner adopts the shared routes, this guard changes with the browser
+    (the integrator owns the fix, never by editing web/)."""
+    source = (ROOT / "web" / "src" / "features" / "practice" / "quiz.ts").read_text(
+        encoding="utf-8")
+    assert re.search(r'export const STATS_KEY\s*=\s*"phonotrainer:practice-stats";', source)
+    shape = re.search(r"export interface PhenomenonStats\s*\{([^}]*)\}", source)
+    assert shape is not None
+    fields = re.findall(r"(\w+)\s*:\s*number\s*;", shape.group(1))
+    assert fields == ["seen", "correct"]
+    assert re.search(r"export type Stats\s*=\s*Record<string,\s*PhenomenonStats>;", source)
 
 
 @pytest.fixture
