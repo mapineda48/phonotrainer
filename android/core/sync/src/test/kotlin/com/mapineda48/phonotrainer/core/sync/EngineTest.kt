@@ -2,8 +2,10 @@ package com.mapineda48.phonotrainer.core.sync
 
 import com.google.common.truth.Truth.assertThat
 import com.mapineda48.phonotrainer.core.domain.model.ComputerStatus
+import com.mapineda48.phonotrainer.core.domain.model.ServerId
 import com.mapineda48.phonotrainer.core.domain.model.SyncReason
 import com.mapineda48.phonotrainer.core.domain.model.SyncState
+import com.mapineda48.phonotrainer.core.domain.model.SyncedListing
 import com.mapineda48.phonotrainer.core.sync.engine.PassOutcome
 import com.mapineda48.phonotrainer.core.sync.engine.SyncEngine
 import com.mapineda48.phonotrainer.core.sync.engine.SyncPasses
@@ -138,5 +140,23 @@ class EngineTest {
     h.downloader.run {}
     until("idle") { engine.state.value == SyncState.Idle }
     assertThat(engine.lastSynced.first()).isEqualTo(h.clock.now())
+  }
+
+  @Test
+  fun theLastListingNamesTheComputerItCameFromWithItsTime() = engine { h, engine, _, _ ->
+    assertThat(engine.lastListing.first()).isNull()
+    h.computer.addFinishedClip("Ordering coffee", video = false)
+
+    h.orchestrator.pass(SyncReason.SYNC_NOW)
+    val first = h.clock.now()
+    assertThat(engine.lastListing.first()).isEqualTo(SyncedListing(h.computer.serverId, first))
+
+    // A listing recorded for another computer is read back with that computer, never with the earlier one's time.
+    h.clock.advanceBy(Duration.ofMinutes(5))
+    val later = h.clock.now()
+    h.meta.recordListing("srv_kitchen", "lib_kitchen", later)
+    assertThat(engine.lastListing.first()).isEqualTo(SyncedListing(ServerId("srv_kitchen"), later))
+    assertThat(engine.lastSynced.first()).isEqualTo(later)
+    assertThat(h.meta.lastListing()).isEqualTo("srv_kitchen" to "lib_kitchen")
   }
 }

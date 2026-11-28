@@ -7,6 +7,7 @@ import com.mapineda48.phonotrainer.core.domain.api.SyncController
 import com.mapineda48.phonotrainer.core.domain.api.SyncTrigger
 import com.mapineda48.phonotrainer.core.domain.model.SyncReason
 import com.mapineda48.phonotrainer.core.domain.model.SyncState
+import com.mapineda48.phonotrainer.core.domain.model.SyncedListing
 import com.mapineda48.phonotrainer.core.sync.meta.SyncMeta
 import java.io.IOException
 import java.time.Instant
@@ -50,6 +51,9 @@ class SyncEngine @Inject internal constructor(
 
   /** When the last complete listing was reconciled: the source of "Last synced {time}" (F-21-AC8). */
   override val lastSynced: Flow<Instant?> = meta.observeLastListingAt()
+
+  /** That listing with the computer it came from: "Last synced" is the paired computer's only (CR-SYNC-LISTING). */
+  override val lastListing: Flow<SyncedListing?> = meta.observeLastListing()
 
   init {
     // Started after construction: the session reaches the device queue, which asks this engine for passes.
