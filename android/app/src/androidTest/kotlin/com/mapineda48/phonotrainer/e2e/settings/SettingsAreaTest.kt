@@ -30,14 +30,17 @@ import com.mapineda48.phonotrainer.core.navigation.WatchKey
 import com.mapineda48.phonotrainer.core.navigation.WelcomeKey
 import com.mapineda48.phonotrainer.core.navigation.YourComputerKey
 import com.mapineda48.phonotrainer.core.testing.computer.FixtureClips
+import com.mapineda48.phonotrainer.core.ui.R as UiR
 import com.mapineda48.phonotrainer.core.ui.UiTags
 import com.mapineda48.phonotrainer.core.ui.component.ConnectionTags
 import com.mapineda48.phonotrainer.e2e.PhonoRobot
 import com.mapineda48.phonotrainer.e2e.support.TestSeeder
+import com.mapineda48.phonotrainer.e2e.support.TestTime
 import com.mapineda48.phonotrainer.feature.settings.R
 import com.mapineda48.phonotrainer.feature.settings.SettingsTags
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import java.time.Duration
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
@@ -54,7 +57,8 @@ import org.junit.rules.Timeout
  * applies at once and survives a recreate, the states an unpaired phone produces render, and on a computer and a clip
  * brought through the real stack ([TestSeeder]): "Restart the tour" re-arms the Watch coach marks and keeps the computer
  * (F-01-AC5), "Forget this computer" asks with D-60's words and leaves the clips (F-22-AC3), and Storage's "Remove from
- * this phone" asks with F-05's words and sends nothing to the computer (F-05-AC11).
+ * this phone" asks with F-05's words and sends nothing to the computer (F-05-AC11), and Your computer says when this
+ * phone last synced (F-22).
  */
 @OptIn(ExperimentalTestApi::class)
 @HiltAndroidTest
@@ -78,6 +82,8 @@ class SettingsAreaTest {
   @Inject lateinit var clips: ClipRepository
 
   @Inject lateinit var coachMarks: CoachMarkRepository
+
+  @Inject lateinit var time: TestTime
 
   private val phono = PhonoRobot(compose)
   private val robot = SettingsRobot(compose, phono)
@@ -251,6 +257,29 @@ class SettingsAreaTest {
   }
 
   @Test
+  fun yourComputerSaysWhenThisPhoneLastSynced() {
+    // F-22: "Last synced" is the sync engine's last listing of the paired computer (CR-WP08-1), here the seeding's pass.
+    seedAClip("Ordering coffee")
+    compose.waitUntil(PhonoRobot.TIMEOUT_MS) { status.paired.value?.lastSync != null }
+    val lastSync = checkNotNull(status.paired.value?.lastSync)
+    // No later pass may list the computer again: it refuses phone access from now on, and the status says so.
+    seeder.computer.phoneAccessOff()
+    time.advanceBy(LAST_SYNC_AGO)
+    runBlocking { status.checkNow() }
+    compose.waitUntil(OFFLINE_TIMEOUT_MS) { status.status.value !is ComputerStatus.Connected }
+
+    launchSettings()
+    robot.tapIn(SettingsTags.PAGE, SettingsTags.LINK_COMPUTER)
+    phono.assertShown(YourComputerKey)
+    // The facts show once the page knows the paired computer, and then with the time the page was drawn at.
+    robot.waitForTag(SettingsTags.COMPUTER_FACTS)
+    robot.scrollTo(SettingsTags.COMPUTER_LIST, SettingsTags.COMPUTER_FACTS)
+    val ago = robot.words(UiR.string.connection_ago_minutes, LAST_SYNC_AGO.toMinutes().toInt())
+    assertThat(robot.valueAfter(SettingsTags.COMPUTER_FACTS, robot.words(R.string.computer_last_sync))).isEqualTo(ago)
+    assertThat(status.paired.value?.lastSync).isEqualTo(lastSync)
+  }
+
+  @Test
   fun storageListsTheClipAndRemoveFromThisPhoneAsksFirstAndSendsNothing() {
     val title = "A walk in the park"
     val id = seedAClip(title)
@@ -286,6 +315,10 @@ class SettingsAreaTest {
     const val WORDS = 300
     const val PHRASES = 60
     const val WATCH_TIMEOUT_MS = 20_000L
+    const val OFFLINE_TIMEOUT_MS = 20_000L
+
+    /** How long before the test opens Your computer this phone last synced. */
+    val LAST_SYNC_AGO: Duration = Duration.ofMinutes(10)
 
     /** The Watch coach marks (WP-17's catalogue, spec F-01 item 4). */
     val WATCH_MARKS = listOf("swipe", "tap_word", "hold_slow", "marks").map(::CoachMarkId)

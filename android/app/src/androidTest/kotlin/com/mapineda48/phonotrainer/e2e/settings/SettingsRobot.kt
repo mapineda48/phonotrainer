@@ -86,6 +86,23 @@ class SettingsRobot(private val compose: ComposeTestRule, val phono: PhonoRobot)
       .distinct()
       .joinToString(" ")
 
+  /**
+   * The texts inside the node tagged [tag], read in the unmerged tree in their order on screen, repeats kept. A fact
+   * row merges its label and its value into one node, and [text] drops a value equal to an earlier one ("10 min ago"
+   * may be both "Last seen" and "Last synced").
+   */
+  fun textsInside(tag: String): List<String> =
+    compose.onAllNodes(SemanticsMatcher("inside $tag") { it.hasAncestorTagged(tag) }, useUnmergedTree = true)
+      .fetchSemanticsNodes()
+      .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
+
+  /** The text right after [label] inside the node tagged [tag]: the value of a fact row ("Last synced", "3 min ago"). */
+  fun valueAfter(tag: String, label: String): String? {
+    val texts = textsInside(tag)
+    val at = texts.indexOf(label)
+    return if (at < 0) null else texts.getOrNull(at + 1)
+  }
+
   private fun SemanticsNode.hasAncestorTagged(tag: String): Boolean {
     var node = parent
     while (node != null) {
