@@ -85,7 +85,7 @@ internal object StudyLibrary {
     startActivityAndWait(launchIntent())
     when (screen.firstOf(AppTags.HOME, AppTags.WELCOME, AppTags.CONNECT, timeoutMs = Screen.LAUNCH_TIMEOUT_MS)) {
       AppTags.WELCOME -> {
-        screen.find(AppTags.SKIP).click()
+        screen.settled(AppTags.SKIP).click()
         pair(screen, HostComputer.computer())
       }
       AppTags.CONNECT -> pair(screen, HostComputer.computer())

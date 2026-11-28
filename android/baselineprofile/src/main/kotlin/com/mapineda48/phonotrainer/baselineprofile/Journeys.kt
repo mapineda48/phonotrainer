@@ -110,7 +110,7 @@ private fun pageContent(screen: Screen): String {
 /** Back to the set's shorts with the header's Previous while the feed stands on one of the set's questions. */
 private fun leaveQuestions(screen: Screen) {
   while (pageContent(screen) == AppTags.QUESTION) {
-    moved(screen, "back from a question") { screen.find(AppTags.FEED_PREVIOUS).click() }
+    moved(screen, "back from a question") { screen.settled(AppTags.FEED_PREVIOUS).click() }
   }
 }
 
@@ -129,7 +129,7 @@ private fun moved(screen: Screen, how: String, action: () -> Unit) {
  */
 internal fun MacrobenchmarkScope.openLessonAndBack() {
   val screen = screen()
-  screen.find(AppTags.SLIP).click()
+  screen.settled(AppTags.SLIP).click()
   screen.find(AppTags.LESSON_WORD, Screen.LAUNCH_TIMEOUT_MS)
   closeLesson()
 }
@@ -140,7 +140,7 @@ internal fun MacrobenchmarkScope.openLessonAndBack() {
  */
 internal fun MacrobenchmarkScope.openLessonTimed(section: String) {
   val screen = screen()
-  val slip = screen.find(AppTags.SLIP)
+  val slip = screen.settled(AppTags.SLIP)
   check(!screen.has(AppTags.LESSON_SHEET)) { "a lesson is already open" }
   screen.timed(section, AppTags.LESSON_WORD, Screen.LAUNCH_TIMEOUT_MS) { slip.click() }
 }
@@ -163,7 +163,8 @@ internal fun MacrobenchmarkScope.openChangeFeed() {
   val screen = screen()
   var mode: String? = null
   screen.waitUntil("the feed's mode read") { screen.wordsNow(AppTags.FEED_MODE_PICKER).also { mode = it } != null }
-  screen.find(AppTags.CHANGE_CHIP).click()
+  screen.settled(AppTags.CHANGE_CHIP).click()
+  screen.find(AppTags.PHENOMENON_LIST, Screen.LAUNCH_TIMEOUT_MS)
   screen.tap(AppTags.PHENOMENON_LIST, AppTags.PHENOMENON_EXAMPLES, Screen.LAUNCH_TIMEOUT_MS)
   screen.waitUntil(
     "the feed showing the change, not \"$mode\"",
@@ -180,7 +181,7 @@ internal fun MacrobenchmarkScope.openChangeFeed() {
 /** Home again, from its tab in the bottom bar. */
 internal fun MacrobenchmarkScope.backToHome() {
   val screen = screen()
-  screen.find(AppTags.TAB_HOME).click()
+  screen.settled(AppTags.TAB_HOME).click()
   screen.find(AppTags.HOME_PAGE, Screen.LAUNCH_TIMEOUT_MS)
 }
 
@@ -197,7 +198,7 @@ private fun dismissCoachMarks(screen: Screen) {
     if (!screen.has(AppTags.COACH_GOT_IT)) return
     var mark: String? = null
     screen.waitUntil("the coach mark read") { screen.wordsNow(AppTags.COACH).also { mark = it } != null }
-    screen.find(AppTags.COACH_GOT_IT).click()
+    screen.settled(AppTags.COACH_GOT_IT).click()
     var reads = 0
     screen.waitUntil("the coach mark \"$mark\" dismissed", seen = { screen.words(AppTags.COACH) }) {
       val gone = try {

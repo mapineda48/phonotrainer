@@ -1,5 +1,6 @@
 package com.mapineda48.phonotrainer.baselineprofile
 
+import android.graphics.Rect
 import android.os.SystemClock
 import android.os.Trace
 import android.widget.EditText
@@ -38,6 +39,25 @@ internal class Screen(val device: UiDevice) {
 
   fun has(tag: String): Boolean = device.hasObject(By.res(tag))
 
+  /**
+   * Waits for the node tagged [tag] to stand still, the same bounds on two reads in a row, and returns it: with
+   * animations on, a node found during a screen's transition or a slip's change of form is tapped where it no longer
+   * is, and the tap does nothing.
+   */
+  fun settled(tag: String, timeoutMs: Long = UI_TIMEOUT_MS): UiObject2 {
+    var last: Rect? = null
+    var node: UiObject2? = null
+    waitUntil("$tag standing still", timeoutMs, seen = { last?.toShortString().orEmpty() }) {
+      val now = device.findObject(By.res(tag))
+      val bounds = now?.visibleBounds?.takeIf { it.height() >= minVisiblePx }
+      val still = bounds != null && bounds == last
+      last = bounds
+      node = now
+      still
+    }
+    return checkNotNull(node)
+  }
+
   /** Waits until one of [tags] is on screen and returns it. */
   fun firstOf(vararg tags: String, timeoutMs: Long = UI_TIMEOUT_MS): String {
     var seen: String? = null
@@ -68,9 +88,10 @@ internal class Screen(val device: UiDevice) {
     fail("$tag was not on screen within ${timeoutMs / 1000} s" + if (reason.isNotEmpty()) " ($reason)" else "")
   }
 
-  /** Scrolls to [tag] and taps it. */
+  /** Scrolls to [tag] and taps it once it stands still ([settled]). */
   fun tap(list: String, tag: String, timeoutMs: Long = UI_TIMEOUT_MS) {
-    scrollTo(list, tag, timeoutMs).click()
+    scrollTo(list, tag, timeoutMs)
+    settled(tag).click()
     device.waitForIdle()
   }
 
