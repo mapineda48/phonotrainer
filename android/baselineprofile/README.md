@@ -62,7 +62,7 @@ python3 scripts/device-qa/gmd_lock.py -- ./gradlew :baselineprofile:allDevicesBe
 (`allDevices…` runs on every managed device of the build, which is the one `pixel9Api36`; one benchmark alone with
 `-Pandroid.testInstrumentationRunnerArguments.class=com.mapineda48.phonotrainer.baselineprofile.benchmark.<Class>`.)
 
-The results are in `baselineprofile/build/outputs/managed_device_android_test_additional_output/benchmarkQa/pixel9Api36/`
+The results are in `baselineprofile/build/outputs/managed_device_android_test_additional_output/benchmarkqa/pixel9Api36/`
 (one `*-benchmarkData.json`, and a Perfetto trace per iteration). Regenerate the profile when a journey's code changes
 much (a new screen on the start-up path, a new library on it); `decisions.md` records the numbers.
 

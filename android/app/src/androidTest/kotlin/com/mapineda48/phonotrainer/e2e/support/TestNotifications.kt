@@ -8,7 +8,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 /**
  * Android 13's notification permission in the end-to-end run (architecture 21.5). The system, not this process, keeps
  * a runtime permission, so a test that allows notifications (the queue's F-23 and QT tests, the smoke's notification
- * tests, a share test) would leave them allowed for every later class of the run, and whether the F-23 question is
+ * tests) would leave them allowed for every later class of the run, and whether the F-23 question is
  * asked would depend on the order of the classes. A permission cannot be taken back the public way without ending the
  * app's process, which runs this test: `PerTestIsolation` calls [takeBack] before every test, through the platform's
  * own test API that revokes it without that, so every test starts as a fresh install does, never allowed.
