@@ -105,6 +105,26 @@ class HostComputerTest {
   }
 
   @Test
+  fun theThrowawayPathIsKeptOutOfEveryLaterLineHoweverPythonSpellsIt() {
+    val redaction = LogRedaction()
+    val path = "C:\\Temp\\phonotrainer-fake-computer-x"
+    val logged = listOf(
+      "throwaway directory: $path",
+      "pairing code: $PLACEHOLDER (valid for 5 minutes, single use)",
+      // A traceback's frame names the path as it is; an OSError's message as Python's repr, backslashes doubled.
+      "  File \"$path\\workspace\\job.py\", line 3, in remove",
+      "PermissionError: [WinError 32] in use: '${path.replace("\\", "\\\\")}\\\\workspace'",
+      "stopped: ${path.replace('\\', '/').uppercase()} could not be deleted",
+      "ready",
+    ).map(redaction::apply)
+    val all = logged.joinToString("\n")
+    assertThat(all.lowercase()).doesNotContain("fake-computer-x")
+    assertThat(all).doesNotContain(PLACEHOLDER)
+    assertThat(logged[2]).isEqualTo("  File \"(the throwaway directory)\\workspace\\job.py\", line 3, in remove")
+    assertThat(logged.last()).isEqualTo("ready")
+  }
+
+  @Test
   fun theFakeComputerRunsOnAFreePortWithPacedAnalysesAndNoBytecode() {
     assertThat(hostComputerCommand("python", "/repo/android/$HOST_COMPUTER_SCRIPT")).containsExactly(
       "python", "-B", "/repo/android/scripts/device-qa/host_computer.py", "--port", "0", "--analysis-seconds", "15",

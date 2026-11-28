@@ -232,7 +232,7 @@ internal class HostComputerHarness(
 /**
  * `host_computer.py` as a child process: its standard output followed line by line (server-contract 12's announcement:
  * "emulator: 10.0.2.2:<port>", "seeded clip: <id>", "pairing code: <code> …", "ready"), its commands written to its
- * standard input. Every line goes to the build's log except the pairing codes and the throwaway directory's path.
+ * standard input. Every line goes to the build's log as [LogRedaction] shows it: no pairing code, no throwaway path.
  */
 internal class FakeComputerProcess private constructor(
   private val process: Process,
@@ -240,6 +240,7 @@ internal class FakeComputerProcess private constructor(
 ) : FakeComputer {
   private val lines = LinkedBlockingQueue<Line>()
   private val input: Writer = process.outputStream.writer(StandardCharsets.UTF_8)
+  private val redaction = LogRedaction()
 
   override lateinit var emulatorAddress: String
     private set
@@ -249,10 +250,10 @@ internal class FakeComputerProcess private constructor(
   init {
     follow(process.inputStream, "host-computer-stdout") { line ->
       lines.put(Line.Text(line))
-      log.lifecycle("host-side fake computer: {}", Announcement.redact(line))
+      log.lifecycle("host-side fake computer: {}", redaction.apply(line))
     }
     follow(process.errorStream, "host-computer-stderr") { line ->
-      log.warn("host-side fake computer: {}", Announcement.redact(line))
+      log.warn("host-side fake computer: {}", redaction.apply(line))
     }
   }
 
@@ -369,16 +370,43 @@ internal class Announcement {
     private val EMULATOR = Regex("""emulator: (10\.0\.2\.2:[0-9]{1,5})""")
     private val SEED = Regex("""seeded clip: (\S+)""")
     private val CODE = Regex("""pairing code: ([0-9]{6})\b.*""")
-    private val THROWAWAY = Regex("""throwaway directory: .*""")
+    private val THROWAWAY = Regex("""throwaway directory: (.*)""")
 
     /** The code of a "pairing code: …" line, or null. */
     fun code(line: String): String? = CODE.matchEntire(line)?.groupValues?.get(1)
 
-    /** [line] as the build's log may show it: no pairing code, no path of this computer. */
+    /** The path of the "throwaway directory: …" line, or null. */
+    fun throwaway(line: String): String? = THROWAWAY.matchEntire(line)?.groupValues?.get(1)?.trim()?.ifEmpty { null }
+
+    /** [line] as the build's log may show it: no pairing code, and the announcement's line without its path. */
     fun redact(line: String): String = when {
       CODE.matches(line) -> "pairing code: (passed to the test, not logged)"
       THROWAWAY.matches(line) -> "throwaway directory: (in the system temporary directory, deleted at exit)"
       else -> line
     }
+  }
+}
+
+/**
+ * What the build's log shows of the fake computer's lines: never a pairing code, and never the path of its throwaway
+ * directory, which it announces first and any later line may name (a traceback; Python's `repr` doubles a Windows
+ * path's backslashes). Other paths of this computer may still show, the repository's and its virtual environment's in
+ * a traceback for one. A process's two followers, standard output and error, share one.
+ */
+internal class LogRedaction {
+  @Volatile
+  private var spellings: List<String> = emptyList()
+
+  fun apply(line: String): String {
+    Announcement.throwaway(line)?.let { path -> spellings = spellingsOf(path) }
+    return spellings.fold(Announcement.redact(line)) { shown, path -> shown.replace(path, HIDDEN, ignoreCase = true) }
+  }
+
+  private companion object {
+    const val HIDDEN = "(the throwaway directory)"
+
+    /** The path as printed, as Python's `repr` prints it, and with forward slashes; the longest first. */
+    fun spellingsOf(path: String): List<String> =
+      listOf(path.replace("\\", "\\\\"), path, path.replace('\\', '/')).distinct().sortedByDescending { it.length }
   }
 }
