@@ -57,6 +57,33 @@ class TrackingSdkDenylistTest {
   }
 
   @Test
+  fun playServicesLegacyMessagingAndTelemetryAndGoogleApiClientsFail() {
+    val planted = listOf(
+      Component("com.google.android.gms", "play-services-gcm", "17.0.0"),
+      Component("com.google.android.gms", "play-services-iid", "17.0.0"),
+      Component("com.google.android.gms", "play-services-clearcut", "17.0.0"),
+      Component("com.google.android.gms", "play-services-phenotype", "17.0.0"),
+      Component("com.google.api-client", "google-api-client-android", "2.7.0"),
+      Component("com.google.apis", "google-api-services-drive", "v3-rev20241206-2.0.0"),
+    )
+
+    val problems = TrackingSdkDenylist.violations(planted)
+
+    assertThat(problems).hasSize(planted.size)
+    assertThat(problems).contains(
+      "`com.google.android.gms:play-services-clearcut:17.0.0` is a telemetry export SDK " +
+        "(denylist entry com.google.android.gms:play-services-clearcut*), declared directly",
+    )
+    assertThat(problems).contains(
+      "`com.google.android.gms:play-services-iid:17.0.0` is a cloud service SDK " +
+        "(denylist entry com.google.android.gms:play-services-iid*), declared directly",
+    )
+    // The other libraries of Play services still pass (play-services-basement, -tasks, -base).
+    val tasks = Component("com.google.android.gms", "play-services-tasks", "18.2.0")
+    assertThat(TrackingSdkDenylist.violations(listOf(tasks))).isEmpty()
+  }
+
+  @Test
   fun aGroupCoversItsSubgroupsButNotANameThatOnlyStartsTheSame() {
     val rules = TrackingSdkDenylist.RULES
 
