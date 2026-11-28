@@ -1,0 +1,52 @@
+import androidx.baselineprofile.gradle.producer.BaselineProfileProducerExtension
+import com.android.build.api.dsl.TestExtension
+import com.android.build.api.variant.TestAndroidComponentsExtension
+import com.mapineda48.phonotrainer.buildlogic.BaselineProfileBuildTypes
+import com.mapineda48.phonotrainer.buildlogic.Sdk
+import com.mapineda48.phonotrainer.buildlogic.library
+import com.mapineda48.phonotrainer.buildlogic.libs
+import org.gradle.api.Plugin
+import org.gradle.api.Project
+import org.gradle.kotlin.dsl.configure
+import org.gradle.kotlin.dsl.dependencies
+
+/**
+ * `phonotrainer.android.baselineprofile` (architecture 21.6): `:baselineprofile`, the black box of
+ * `phonotrainer.android.test` (applied here) that is also the producer of the `androidx.baselineprofile` plugin. The
+ * plugin derives two build types from `qa`, in this module and in `:app` (whose plugin `phonotrainer.android.application`
+ * applies the consumer side):
+ * - `nonMinifiedQa`: `qa` without R8, profileable; `BaselineProfileGenerator` records the profile on it, with the
+ *   classes' real names, which R8 then rewrites for the minified builds;
+ * - `benchmarkQa`: `qa` as it ships (R8 and resource shrinking), profileable; the Macrobenchmark tests measure it.
+ *
+ * Only those two variants exist. Both run on the managed device (`pixel9Api36`), never on a connected phone:
+ * `./gradlew :app:generateBaselineProfile` writes `app/src/main/generated/baselineProfiles/`, and
+ * `./gradlew :baselineprofile:allDevicesBenchmarkQaAndroidTest` measures start-up and the feed (`baselineprofile/README.md`).
+ */
+class AndroidBaselineProfileConventionPlugin : Plugin<Project> {
+  override fun apply(target: Project) {
+    with(target) {
+      pluginManager.apply("phonotrainer.android.test")
+      pluginManager.apply("androidx.baselineprofile")
+
+      extensions.configure<BaselineProfileProducerExtension> {
+        managedDevices += Sdk.MANAGED_DEVICE
+        useConnectedDevices = false
+        // The measurements of work-plan WP-19 are taken on the managed emulator (the phone is WP-25's).
+        skipBenchmarksOnEmulator = false
+      }
+      extensions.configure<TestExtension> {
+        // Macrobenchmark refuses an emulator unless told; the numbers it gives there say so in decisions.md.
+        defaultConfig.testInstrumentationRunnerArguments["androidx.benchmark.suppressErrors"] = "EMULATOR"
+      }
+      // Registered after phonotrainer.android.test's filter (which keeps `qa` only), so this one decides.
+      extensions.configure<TestAndroidComponentsExtension> {
+        beforeVariants { variant -> variant.enable = variant.buildType in BaselineProfileBuildTypes.FROM_QA }
+      }
+
+      dependencies {
+        "implementation"(libs.library("androidx-benchmark-macro-junit4"))
+      }
+    }
+  }
+}

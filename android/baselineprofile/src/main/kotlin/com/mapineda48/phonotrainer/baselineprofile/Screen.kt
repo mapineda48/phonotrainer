@@ -1,0 +1,151 @@
+package com.mapineda48.phonotrainer.baselineprofile
+
+import android.os.SystemClock
+import android.widget.EditText
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Condition
+import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.Searchable
+import androidx.test.uiautomator.StaleObjectException
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.Until
+import java.util.regex.Pattern
+
+/**
+ * The numbers of one of the app's texts, in order ("12 of 20 clips" is 12, 20): what these journeys read of its words,
+ * which they never compare as text. Digits spelled out, not `\d` (decisions on ICU, AGENTS.md 6).
+ */
+internal fun numbers(text: String?): List<Int> =
+  text.orEmpty().split(Regex("[^0-9]+")).filter { it.isNotEmpty() }.map { it.toInt() }
+
+/**
+ * The app's screen as the black box sees it: nodes found by the test tags the app exposes as resource ids
+ * ([AppTags]), never by words. Every wait polls the screen with a timeout (never a fixed delay), and a failure says
+ * which tags were on screen, so a run on the managed device says where it stood.
+ */
+internal class Screen(val device: UiDevice) {
+  private val minVisiblePx =
+    (MIN_VISIBLE_DP * InstrumentationRegistry.getInstrumentation().context.resources.displayMetrics.density).toInt()
+
+  /** Waits for the node tagged [tag]. */
+  fun find(tag: String, timeoutMs: Long = UI_TIMEOUT_MS): UiObject2 =
+    device.wait(Until.findObject(By.res(tag)), timeoutMs) ?: fail("$tag did not appear within ${timeoutMs / 1000} s")
+
+  fun has(tag: String): Boolean = device.hasObject(By.res(tag))
+
+  /** Waits until one of [tags] is on screen and returns it. */
+  fun firstOf(vararg tags: String, timeoutMs: Long = UI_TIMEOUT_MS): String {
+    var seen: String? = null
+    waitUntil("one of ${tags.joinToString()}", timeoutMs) { tags.firstOrNull(::has).also { seen = it } != null }
+    return checkNotNull(seen)
+  }
+
+  /**
+   * Scrolls the list tagged [list] until the node tagged [tag] is on screen, down then up again, until [timeoutMs]:
+   * the list may still be filling in (a sync, a check).
+   */
+  fun scrollTo(list: String, tag: String, timeoutMs: Long = UI_TIMEOUT_MS, why: () -> String = { "" }): UiObject2 {
+    val deadline = SystemClock.uptimeMillis() + timeoutMs
+    var direction = Direction.DOWN
+    while (SystemClock.uptimeMillis() < deadline) {
+      try {
+        shown(device, tag)?.let { return it }
+        device.findObject(By.res(list))
+          ?.scrollUntil(direction, Condition<UiObject2, UiObject2?> { shown(it, tag) })
+          ?.let { return it }
+      } catch (changed: StaleObjectException) {
+        // The page changed under the scroll: look again.
+      }
+      direction = if (direction == Direction.DOWN) Direction.UP else Direction.DOWN
+      device.wait(Until.hasObject(By.res(tag)), POLL_MS) // returns as soon as the tag appears
+    }
+    val reason = why()
+    fail("$tag was not on screen within ${timeoutMs / 1000} s" + if (reason.isNotEmpty()) " ($reason)" else "")
+  }
+
+  /** Scrolls to [tag] and taps it. */
+  fun tap(list: String, tag: String, timeoutMs: Long = UI_TIMEOUT_MS) {
+    scrollTo(list, tag, timeoutMs).click()
+    device.waitForIdle()
+  }
+
+  /** Puts [text] into the field tagged [tag] (the tag may sit on the field's frame, the editable node inside it). */
+  fun type(list: String, tag: String, text: String) {
+    val node = scrollTo(list, tag)
+    val field = if (node.className == EditText::class.java.name) node else node.findObject(By.clazz(EditText::class.java)) ?: node
+    field.text = text
+    device.waitForIdle()
+  }
+
+  /** The text of the node tagged [tag], or null when it is not on screen. */
+  fun text(tag: String): String? = try {
+    device.findObject(By.res(tag))?.text
+  } catch (changed: StaleObjectException) {
+    null
+  }
+
+  /** Every text and content description of the node tagged [tag] and of the nodes inside it ("" when absent). */
+  fun words(tag: String): String = try {
+    device.findObject(By.res(tag))?.let { node -> buildList { collect(node) }.distinct().joinToString(" ") }.orEmpty()
+  } catch (changed: StaleObjectException) {
+    ""
+  }
+
+  private fun MutableList<String>.collect(node: UiObject2) {
+    node.text?.takeIf { it.isNotBlank() }?.let(::add)
+    node.contentDescription?.takeIf { it.isNotBlank() }?.let(::add)
+    node.children.forEach { collect(it) }
+  }
+
+  /** Waits until [condition] holds, polling the screen; a node that changes while it is read counts as not yet. */
+  fun waitUntil(what: String, timeoutMs: Long = UI_TIMEOUT_MS, seen: () -> String = { "" }, condition: () -> Boolean) {
+    val held = device.wait(
+      Condition<UiDevice, Boolean> {
+        try {
+          condition()
+        } catch (changed: StaleObjectException) {
+          false
+        }
+      },
+      timeoutMs,
+    )
+    if (held == true) return
+    val last = try {
+      seen()
+    } catch (changed: StaleObjectException) {
+      ""
+    }
+    fail("$what: not seen within ${timeoutMs / 1000} s" + if (last.isNotEmpty()) "; last seen: $last" else "")
+  }
+
+  /** The node tagged [tag] inside [scope] when enough of it shows to read or tap it. */
+  private fun shown(scope: Searchable, tag: String): UiObject2? =
+    scope.findObject(By.res(tag))?.takeIf { it.visibleBounds.height() >= minVisiblePx }
+
+  /** Fails with [message] and the tags on screen. */
+  fun fail(message: String): Nothing {
+    val onScreen = try {
+      device.findObjects(By.res(Pattern.compile(".+"))).mapNotNull { it.resourceName }.distinct().joinToString(", ")
+    } catch (changed: StaleObjectException) {
+      "(the screen changed while it was read)"
+    }
+    throw AssertionError("$message\nOn screen: $onScreen")
+  }
+
+  companion object {
+    const val LAUNCH_TIMEOUT_MS = 30_000L
+    const val UI_TIMEOUT_MS = 15_000L
+
+    /** Pairing: a hello at the typed address, the pair call, the identity proof and a signed health. */
+    const val PAIR_TIMEOUT_MS = 45_000L
+
+    /** The first sync of twenty clips: the catalogue, then each study pack downloaded and verified. */
+    const val LIBRARY_TIMEOUT_MS = 240_000L
+    const val POLL_MS = 1_000L
+
+    /** A node counts as on screen when this much of it shows (a line of text, a third of a 48 dp target). */
+    private const val MIN_VISIBLE_DP = 16
+  }
+}

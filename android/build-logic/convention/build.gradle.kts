@@ -25,6 +25,7 @@ dependencies {
   compileOnly(libs.kotlin.gradlePlugin)
   compileOnly(libs.room.gradlePlugin)
   compileOnly(libs.aboutlibraries.gradlePlugin)
+  compileOnly(libs.androidx.baselineprofile.gradlePlugin)
 
   // The licence check's own tests (architecture 20.6): every planted fault of work-plan WP-19's proof fails it.
   testImplementation(libs.junit)
@@ -42,10 +43,15 @@ tasks {
   }
 }
 
-// Architecture 2.3: the ten convention plugins. Module build files apply one or two of them and list their
-// module dependencies; no build file outside build-logic configures Android, Kotlin or a version.
+// Architecture 2.3: the ten convention plugins, plus the Baseline Profile producer of 21.6 for :baselineprofile. Module
+// build files apply one or two of them and list their module dependencies; no build file outside build-logic
+// configures Android, Kotlin or a version.
 gradlePlugin {
   plugins {
+    register("androidBaselineProfile") {
+      id = "phonotrainer.android.baselineprofile"
+      implementationClass = "AndroidBaselineProfileConventionPlugin"
+    }
     register("androidApplication") {
       id = "phonotrainer.android.application"
       implementationClass = "AndroidApplicationConventionPlugin"

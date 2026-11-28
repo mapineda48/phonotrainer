@@ -2,6 +2,7 @@ import com.android.build.api.dsl.ApplicationExtension
 import com.mapineda48.phonotrainer.buildlogic.Sdk
 import com.mapineda48.phonotrainer.buildlogic.configureAndroidCommon
 import com.mapineda48.phonotrainer.buildlogic.configureAndroidUnitTests
+import com.mapineda48.phonotrainer.buildlogic.configureBaselineProfileConsumer
 import com.mapineda48.phonotrainer.buildlogic.configureDependencyGuard
 import com.mapineda48.phonotrainer.buildlogic.configureLicenceReport
 import com.mapineda48.phonotrainer.buildlogic.configureManagedDevice
@@ -14,7 +15,7 @@ import org.gradle.kotlin.dsl.configure
  * `phonotrainer.android.application` (architecture 2.3): the application module. SDK levels, Java 17, the lint
  * policy with `checkDependencies`, R8 and resource shrinking in release, the `qa` build type of architecture 21.6,
  * release signing from the ignored `keystore.properties` (20.5), the licence report and check (20.6), the managed
- * device and packaging excludes.
+ * device, packaging excludes and the consumer side of the Baseline Profile (21.6).
  */
 class AndroidApplicationConventionPlugin : Plugin<Project> {
   override fun apply(target: Project) {
@@ -47,6 +48,7 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
         configureReleaseSigning(this)
       }
       configureLicenceReport()
+      configureBaselineProfileConsumer()
     }
   }
 }

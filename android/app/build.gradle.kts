@@ -71,6 +71,8 @@ dependencies {
   implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.androidx.profileinstaller)
   implementation(libs.kotlinx.coroutines.android)
+  // The Baseline Profile that :baselineprofile records (architecture 21.6) is committed under src/main/generated/; its
+  // producer is wired by phonotrainer.android.application, for the qa variant only.
 
   testImplementation(project(":core:testing"))
   testImplementation(libs.androidx.compose.ui.test.junit4)
