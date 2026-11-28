@@ -79,6 +79,9 @@ object LibraryTags {
   const val CLIP_GONE = "library.clip.gone"
   const val CLIP_PROCESSING = "library.clip.processing"
 
+  /** The row of the tabs (not a control: each tab in it is, [tab]). */
+  const val CLIP_TABS = "library.clip.tabs"
+
   /** The tab [tab] (Shorts, Transcript, Summary). */
   fun tab(tab: ClipTab): String = "library.clip.tab.${tab.name}"
   const val SHORTS_LOADING = "library.clip.shorts.loading"
