@@ -194,6 +194,19 @@ internal class Screen(val device: UiDevice) {
     device.waitForIdle()
   }
 
+  /**
+   * The current value of the range (a progress bar's or a slider's) of the node tagged [tag] that shows on screen, or
+   * null when none does: a page next to the current one may be composed with its own node, out of sight.
+   */
+  fun rangeNow(tag: String): Float? = try {
+    device.findObjects(By.res(tag))
+      .filter { it.visibleBounds.height() >= minVisiblePx }
+      .maxByOrNull { it.visibleBounds.height() }
+      ?.accessibilityNodeInfo?.rangeInfo?.current
+  } catch (changed: StaleObjectException) {
+    null
+  }
+
   /** The text of the node tagged [tag], or null when it is not on screen. */
   fun text(tag: String): String? = try {
     device.findObject(By.res(tag))?.text

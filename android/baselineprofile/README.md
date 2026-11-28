@@ -35,12 +35,15 @@ What each benchmark reports (`*-benchmarkData.json`), without (`NONE`) and with 
 | Benchmark | Metrics |
 | --- | --- |
 | `StartupBenchmark` | `timeToInitialDisplayMs`; `timeToFullDisplayMs`, once Home reports itself fully drawn (its catalogue read and its shelf's cards there, nothing else); `waitScrollCount` and `waitScrollMs`, the test's own scrolls inside that time (the wait stands still while Home loads, but for the scroll that brings the shelf's block near the top) |
-| `FeedBenchmark` | `gfxFrameJankPercent`, `gfxFrameTime50thPercentileMs` … `99th` (from `dumpsys gfxinfo`); `swipeToSoundMs` (SC-08, sampled: P50 … P99 over every swipe) and `swipesWithoutSoundCount`; `captionLagAbsMs` (SC-09, sampled over every read of the captions' clock), `captionLagMaxAbsMs`, `captionLagMeanMs` |
+| `FeedBenchmark` | `gfxFrameJankPercent`, `gfxFrameTime50thPercentileMs` … `99th` (from `dumpsys gfxinfo`); `swipeToSoundMs` (SC-08, sampled: P50 … P99 over every swipe) and `swipesWithoutSoundCount` (left before their sound: each iteration ends once its last short is heard); `captionLagAbsMs` (SC-09's player side, sampled over every read of the captions' clock), `captionLagMaxAbsMs`, `captionLagMeanMs` |
 | `LessonBenchmark` | `lessonOpenFirstMs` (the first lesson of a process), `lessonOpenAgainFirstMs`: tap on the slip to the lesson's word |
 
 SC-08 and SC-09 come from the marks the app's feed player writes to the trace while it is recorded (`:core:player`'s
 `FeedTrace`: the section `PhonoSwipeToSound` from a swipe's settle to its short's sound, the counter
-`PhonoCaptionLagMs` at each read of the captions' clock); a black box cannot see when a sound starts.
+`PhonoCaptionLagMs` at each read of the captions' clock); a black box cannot see when a sound starts. The names are
+copied in `FeedTraceNames`, with nothing to link them to the app's: an iteration whose trace has no section or no
+counter value fails, so a renamed mark never reads as a perfect result. The caption lag compares the captions' clock
+with the audio clock; it leaves out the frame that draws the highlight and the audio output's own latency.
 
 ## Running
 

@@ -66,6 +66,9 @@ internal object AppTags {
   const val FEED_POSITION = "watch.feed.position"
   const val FEED_NEXT = "watch.feed.next"
   const val FEED_PREVIOUS = "watch.feed.previous"
+
+  /** A short's progress bar, a range from 0 to 1 that moves on only while its sound plays. */
+  const val FEED_PROGRESS = "watch.card.progress"
   const val QUESTION = "watch.question.card"
   const val SLIP = "watch.card.slip"
 
