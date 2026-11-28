@@ -524,6 +524,15 @@ class QueueFlowsTest {
     assertThat(queue.request(off).progress!!.separation).isEqualTo(SeparationNote.OFF)
     assertThat(queue.request(separated).progress!!.separation).isNull()
 
+    // A restart while they still run: nothing is known live, and the catalogue cannot tell a skip from a step to come;
+    // the note the job last reported, kept with the request, still says it ("Last known").
+    queue.live.listing(emptyList())
+    queue.catalogueClip(jobs.getValue(skipped), "Skipped", null, status = "RUNNING")
+    queue.catalogueClip(jobs.getValue(separated), "Separated", null, status = "RUNNING")
+    assertThat(queue.request(skipped).progress!!.separation).isEqualTo(SeparationNote.SKIPPED)
+    assertThat(queue.request(off).progress!!.separation).isEqualTo(SeparationNote.OFF)
+    assertThat(queue.request(separated).progress!!.separation).isNull()
+
     jobs.values.forEach { queue.computer.finishJob(it) }
     queue.reconciler.reconcile(queue.listing())
     ids.forEach { assertThat(queue.request(it).state).isEqualTo(RequestState.READY_ON_COMPUTER) }

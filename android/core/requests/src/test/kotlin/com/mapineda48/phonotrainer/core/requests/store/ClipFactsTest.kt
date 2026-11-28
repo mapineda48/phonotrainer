@@ -96,4 +96,15 @@ class ClipFactsTest {
     assertThat(ClipFacts.separation(true, null, "RUNNING", false)).isNull()
     assertThat(ClipFacts.separation(true, null, null, null)).isNull()
   }
+
+  @Test
+  fun withoutTheJobARunningJobsSkipIsTheNoteItLastReported() {
+    // CR-WP22-3: after a restart, or offline ("Last known"), the note kept with the request says it.
+    assertThat(ClipFacts.separation(true, null, "RUNNING", false, stored = "SKIPPED")).isEqualTo(SeparationNote.SKIPPED)
+    assertThat(ClipFacts.separation(true, null, null, null, stored = "SKIPPED")).isEqualTo(SeparationNote.SKIPPED)
+    assertThat(ClipFacts.separation(true, null, "RUNNING", false, stored = "SOMETHING_NEW")).isEqualTo(SeparationNote.UNKNOWN)
+    // A finished job's analysis still decides, and the learner's own "off" comes first.
+    assertThat(ClipFacts.separation(true, null, "DONE", true, stored = "SKIPPED")).isNull()
+    assertThat(ClipFacts.separation(false, null, "RUNNING", false, stored = "SKIPPED")).isEqualTo(SeparationNote.OFF)
+  }
 }

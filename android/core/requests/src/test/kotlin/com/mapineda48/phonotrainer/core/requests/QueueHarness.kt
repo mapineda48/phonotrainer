@@ -168,11 +168,20 @@ internal class QueueHarness(scope: CoroutineScope) : AutoCloseable {
    * Puts a computer's finished job straight into the catalogue mirror (what the sync engine's reconcile writes), with
    * its length ([durationMs]) and whether dialogue separation was applied ([hasDialogue]).
    */
-  fun catalogueClip(job: JobId, title: String, sourceUrl: String?, durationMs: Long? = null, hasDialogue: Boolean = false) {
+  fun catalogueClip(
+    job: JobId,
+    title: String,
+    sourceUrl: String?,
+    durationMs: Long? = null,
+    hasDialogue: Boolean = false,
+    status: String = "DONE",
+  ) {
     db.openHelper.writableDatabase.execSQL(
-      "INSERT INTO clip (job_id, server_id, library_id, origin, revision, status, title, source_url, duration_ms, " +
-        "has_dialogue, first_seen_at) VALUES (?, ?, ?, 'ACTIVE', 'r', 'DONE', ?, ?, ?, ?, 1)",
-      arrayOf<Any?>(job.value, computer.serverId.value, computer.libraryId.value, title, sourceUrl, durationMs, if (hasDialogue) 1 else 0),
+      "INSERT OR REPLACE INTO clip (job_id, server_id, library_id, origin, revision, status, title, source_url, " +
+        "duration_ms, has_dialogue, first_seen_at) VALUES (?, ?, ?, 'ACTIVE', 'r', ?, ?, ?, ?, ?, 1)",
+      arrayOf<Any?>(
+        job.value, computer.serverId.value, computer.libraryId.value, status, title, sourceUrl, durationMs, if (hasDialogue) 1 else 0,
+      ),
     )
   }
 

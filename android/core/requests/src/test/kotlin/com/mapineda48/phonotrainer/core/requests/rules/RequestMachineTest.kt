@@ -5,6 +5,7 @@ import com.mapineda48.phonotrainer.core.database.library.entity.RequestEntity
 import com.mapineda48.phonotrainer.core.domain.model.RequestState
 import com.mapineda48.phonotrainer.core.domain.model.UserMessageKind
 import com.mapineda48.phonotrainer.core.domain.model.remote.RemoteStatus
+import com.mapineda48.phonotrainer.core.domain.model.remote.SeparationNote
 import org.junit.Test
 
 /**
@@ -363,6 +364,21 @@ class RequestMachineTest {
     assertThat(on(moved, QueueEvent.JobGone(JOB))).isNull()
     val waiting = link(RequestState.ANALYZING).copy(jobId = JOB)
     assertThat(on(waiting, QueueEvent.JobGone(JOB), MachineContext(now, rerunPending = true))).isNull()
+  }
+
+  @Test
+  fun theJobsSeparationNoteIsKeptWithTheRequestUntilARerunReplacesTheJob() {
+    // CR-WP22-3: kept for when the job's live facts are gone; a report that changes nothing else still records it.
+    val analyzing = link(RequestState.ANALYZING).copy(jobId = JOB)
+    val skipped = on(analyzing, QueueEvent.Job(RemoteStatus.RUNNING, null, null, null, SeparationNote.SKIPPED))!!.row!!
+    assertThat(skipped.state).isEqualTo("ANALYZING")
+    assertThat(skipped.jobSeparation).isEqualTo("SKIPPED")
+    assertThat(on(skipped, QueueEvent.Job(RemoteStatus.RUNNING, null, null, null, SeparationNote.SKIPPED))).isNull()
+
+    val ready = on(skipped, QueueEvent.Job(RemoteStatus.DONE, null, null, null, SeparationNote.SKIPPED))!!.row!!
+    assertThat(ready.jobSeparation).isEqualTo("SKIPPED")
+    val failed = ready.copy(state = "NEEDS_ATTENTION")
+    assertThat(on(failed, QueueEvent.RerunAccepted(NEW_JOB, audioOnly = null))!!.row!!.jobSeparation).isNull()
   }
 
   @Test

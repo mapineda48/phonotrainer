@@ -319,4 +319,4 @@ internal class QueueSender @Inject constructor(
 
 /** A job as the queue's event. */
 internal fun RemoteJob.asEvent(): QueueEvent.Job =
-  QueueEvent.Job(status = status, errorCode = error?.code, errorMessage = error?.message, title = title)
+  QueueEvent.Job(status = status, errorCode = error?.code, errorMessage = error?.message, title = title, separation = separation)

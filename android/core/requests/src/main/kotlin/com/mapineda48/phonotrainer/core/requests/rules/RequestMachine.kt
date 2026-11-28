@@ -6,6 +6,7 @@ import com.mapineda48.phonotrainer.core.domain.model.RequestKind
 import com.mapineda48.phonotrainer.core.domain.model.RequestState
 import com.mapineda48.phonotrainer.core.domain.model.UserMessageKind
 import com.mapineda48.phonotrainer.core.domain.model.remote.RemoteStatus
+import com.mapineda48.phonotrainer.core.domain.model.remote.SeparationNote
 
 /** What happens to a request (architecture 8.4): the learner, the intake, the sender and the computer's answers. */
 internal sealed interface QueueEvent {
@@ -51,9 +52,14 @@ internal sealed interface QueueEvent {
   /** "Stop sending" (D-46): back to waiting, held until "Send now". */
   data object StopSending : QueueEvent
 
-  /** The job as a listing, the channel or an answer reports it. */
-  data class Job(val status: RemoteStatus, val errorCode: String?, val errorMessage: String?, val title: String?) :
-    QueueEvent
+  /** The job as a listing, the channel or an answer reports it, with its `separation` note (server-contract 6.3). */
+  data class Job(
+    val status: RemoteStatus,
+    val errorCode: String?,
+    val errorMessage: String?,
+    val title: String?,
+    val separation: SeparationNote? = null,
+  ) : QueueEvent
 
   /** The study pack started to come to this phone. */
   data object DownloadStarted : QueueEvent
@@ -253,6 +259,8 @@ internal object RequestMachine {
             analyzingAt = null,
             readyAt = null,
             onPhoneAt = null,
+            // A new job: its own separation note comes with its reports.
+            jobSeparation = null,
             rerunCount = row.rerunCount + 1,
             audioOnly = event.audioOnly ?: row.audioOnly,
             lastErrorCode = null,
@@ -362,8 +370,11 @@ internal object RequestMachine {
   )
 
   private fun job(row: RequestEntity, state: RequestState, event: QueueEvent.Job, now: Long, rerunPending: Boolean): Step? {
-    val titled = event.title?.let(Titles::clean)?.takeIf { it.isNotEmpty() && it != row.titleHint }
-      ?.let { row.copy(titleHint = it) } ?: row
+    val titled = (
+      event.title?.let(Titles::clean)?.takeIf { it.isNotEmpty() && it != row.titleHint }?.let { row.copy(titleHint = it) } ?: row
+      )
+      // The note outlives the job's live facts (a restart, offline "Last known"; CR-WP22-3).
+      .let { if (it.jobSeparation != event.separation?.name) it.copy(jobSeparation = event.separation?.name) else it }
     val changedTitle = titled !== row
     val result: Step? = when (event.status) {
       RemoteStatus.QUEUED -> when (state) {
