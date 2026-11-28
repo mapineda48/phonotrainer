@@ -298,7 +298,8 @@ internal fun OnThisPhone(
       video?.let {
         Fact(stringResource(R.string.clip_page_size_video), ClipCardCopy.bytes(it, resources), Modifier.testTag(LibraryTags.SIZE_VIDEO))
       }
-      if (pack == null && video == null) {
+      // The same rule as the Shorts tab's note of a clip deleted on the computer, so the two tabs agree.
+      if (ClipRules.nothingStored(detail)) {
         PhonoText(stringResource(R.string.clip_page_nothing_here), style = MaterialTheme.typography.bodyMedium, color = PhonoTheme.colors.ink2)
       }
       if (!detail.deletedOnComputer) PhoneActions(clip, onKeep, onDownloadVideo, onRemoveVideo, onRemove)

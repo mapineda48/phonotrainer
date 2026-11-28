@@ -97,6 +97,14 @@ private fun ClipDeletedBringingPreview() = Clip(LibrarySamples.deletedBringing)
 
 @PreviewLightDark
 @Composable
+private fun ClipDeletedBeforeItsShortsPreview() = Clip(LibrarySamples.deletedBeforeItsShorts)
+
+@PreviewLightDark
+@Composable
+private fun ClipDeletedBeforeItsShortsSummaryPreview() = Clip(LibrarySamples.deletedBeforeItsShorts.copy(tab = ClipTab.SUMMARY))
+
+@PreviewLightDark
+@Composable
 private fun ClipDeletedProcessingPreview() = Clip(LibrarySamples.deletedProcessing)
 
 @PreviewLightDark

@@ -450,20 +450,26 @@ private fun LazyListScope.shortsTab(state: ClipUiState, actions: ClipActions, op
         LoadingGate(loading = true, label = stringResource(R.string.clip_page_opening)) {}
       }
     }
+    // A clip deleted on the computer never comes, and neither do its shorts: its note agrees with "On this phone".
     ShortsState.NotHere -> item(key = "shorts-not-here") {
-      // A clip deleted on the computer never comes, and neither does its transcript.
-      val deleted = state.detail?.deletedOnComputer == true
-      val note = if (deleted) R.string.clip_page_nothing_here else R.string.clip_page_comes_with_clip
-      TabNote(stringResource(note), Modifier.testTag(LibraryTags.SHORTS_NOT_HERE))
+      TabNote(stringResource(shortsNote(state)), Modifier.testTag(LibraryTags.SHORTS_NOT_HERE))
     }
     is ShortsState.Ready -> if (shorts.rows.isEmpty()) {
-      item(key = "shorts-none") { TabNote(stringResource(R.string.clip_page_no_shorts)) }
+      item(key = "shorts-none") { TabNote(stringResource(shortsNote(state))) }
     } else {
       items(shorts.rows, key = { "short:" + it.short.id.firstSegment }) { row ->
         ShortRow(row, onOpen = if (opensTheFeed) ({ actions.onShort(row.short.id) }) else null)
       }
     }
   }
+}
+
+/** The words of [ClipRules.shortsNote] for a Shorts tab with no row. */
+private fun shortsNote(state: ClipUiState): Int = when (ClipRules.shortsNote(state.detail, state.shorts)) {
+  ShortsNote.COMES_WITH_CLIP, null -> R.string.clip_page_comes_with_clip
+  ShortsNote.NO_SHORTS_YET -> R.string.clip_page_no_shorts
+  ShortsNote.NOTHING_STORED -> R.string.clip_page_nothing_here
+  ShortsNote.SHORTS_NOT_HERE -> R.string.clip_page_shorts_not_here
 }
 
 @Composable

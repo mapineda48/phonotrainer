@@ -230,7 +230,7 @@ internal object LibrarySamples {
     zone = zone,
   )
 
-  /** A clip whose study pack is coming: the audio at 40 %. */
+  /** A clip whose study pack is coming: its clip data is here and verified, the audio at 40 %. */
   val bringing = page.copy(
     presence = ClipPresence.Known(
       detail(
@@ -239,7 +239,7 @@ internal object LibrarySamples {
           ArtifactProgress(ArtifactRole.CLIP_DATA, ArtifactLocalState.READY, 100, null, 0),
           ArtifactProgress(ArtifactRole.AUDIO_MIX, ArtifactLocalState.DOWNLOADING, 40, null, 0),
         ),
-      ),
+      ).copy(studyPackBytes = 300_000),
     ),
     resume = null,
   )
@@ -283,6 +283,12 @@ internal object LibrarySamples {
 
   /** Deleted on the computer while its study pack was coming: the download stops for good. */
   val deletedBringing = bringing.deletedOnComputer()
+
+  /**
+   * Deleted on the computer while its study pack was coming, before the corpus cut its clip data into shorts, which it
+   * never does for a deleted clip: the clip data is here ("On this phone" sizes it), its shorts are not.
+   */
+  val deletedBeforeItsShorts = deletedBringing.copy(shorts = ShortsState.NotHere)
 
   /** Deleted on the computer while it was still being analyzed; this phone's request may still be there. */
   val deletedProcessing = processing.deletedOnComputer()

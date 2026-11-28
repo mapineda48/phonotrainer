@@ -99,6 +99,8 @@ class ClipScreenTest {
       "deleted while open, summary" to LibrarySamples.deleted.copy(tab = ClipTab.SUMMARY),
       "deleted, not here" to LibrarySamples.deletedNotHere,
       "deleted while bringing" to LibrarySamples.deletedBringing,
+      "deleted before its shorts" to LibrarySamples.deletedBeforeItsShorts,
+      "deleted before its shorts, summary" to LibrarySamples.deletedBeforeItsShorts.copy(tab = ClipTab.SUMMARY),
       "deleted while processing" to LibrarySamples.deletedProcessing,
       "gone" to ClipUiState(presence = ClipPresence.Gone),
       "loading" to ClipUiState(),
@@ -116,6 +118,8 @@ class ClipScreenTest {
       "deleted while open, summary" to LibraryTags.ON_PHONE,
       "deleted, not here" to LibraryTags.SHORTS_NOT_HERE,
       "deleted while bringing" to LibraryTags.CLIP_DELETED_BANNER,
+      "deleted before its shorts" to LibraryTags.SHORTS_NOT_HERE,
+      "deleted before its shorts, summary" to LibraryTags.SIZE_PACK,
       "deleted while processing" to LibraryTags.CLIP_DELETED_BANNER,
       "gone" to LibraryTags.CLIP_GONE,
       "loading" to UiTags.LOADING,
@@ -380,6 +384,44 @@ class ClipScreenTest {
     assertInside(LibraryTags.CLIP_DELETED_BANNER, "This clip was deleted on your computer. It stays until you leave this page.")
     assertThat(exists(LibraryTags.CLIP_PROCESSING)).isFalse()
     compose.onNode(hasText("This page turns into the clip by itself when it's ready.")).assertDoesNotExist()
+    assertThat(asked).isEmpty()
+  }
+
+  @Test
+  fun aClipDeletedWhileItsStudyPackCameSaysTheSameOnItsShortsAndItsSummary() {
+    // Its clip data reached this phone, but the corpus no longer indexes a clip deleted on the computer, so it never
+    // gets shorts: the Shorts tab must not say "Nothing of this clip is on this phone." while "On this phone" sizes the
+    // clip data.
+    var current by mutableStateOf(LibrarySamples.deletedBeforeItsShorts)
+    screen.setContent { ClipScreen(current, actions) }
+    assertInside(LibraryTags.SHORTS_NOT_HERE, "This clip's shorts aren't on this phone.")
+    compose.onNode(hasText("Nothing of this clip is on this phone.")).assertDoesNotExist()
+    compose.onNode(hasText("The transcript comes with the clip.")).assertDoesNotExist()
+
+    current = LibrarySamples.deletedBeforeItsShorts.copy(tab = ClipTab.SUMMARY)
+    compose.waitForIdle()
+    compose.onNode(hasTestTag(LibraryTags.SIZE_PACK) and hasText("300 KB")).assertIsDisplayed()
+    compose.onNode(hasText("Nothing of this clip is on this phone.")).assertDoesNotExist()
+
+    // Its study pack all here, still without shorts: no "yet" either, since they never come.
+    val here = LibrarySamples.deleted.copy(shorts = ShortsState.Ready(emptyList()))
+    current = here
+    compose.waitForIdle()
+    compose.onNode(hasText("This clip's shorts aren't on this phone.")).assertIsDisplayed()
+    compose.onNode(hasText("This clip has no shorts yet.")).assertDoesNotExist()
+
+    // Nothing at all here: both tabs say so.
+    current = LibrarySamples.deletedNotHere
+    compose.waitForIdle()
+    assertInside(LibraryTags.SHORTS_NOT_HERE, "Nothing of this clip is on this phone.")
+    current = LibrarySamples.deletedNotHere.copy(tab = ClipTab.SUMMARY)
+    compose.waitForIdle()
+    assertInside(LibraryTags.ON_PHONE, "Nothing of this clip is on this phone.")
+
+    // A clip the computer still has keeps its own words.
+    current = LibrarySamples.page.copy(shorts = ShortsState.Ready(emptyList()))
+    compose.waitForIdle()
+    compose.onNode(hasText("This clip has no shorts yet.")).assertIsDisplayed()
     assertThat(asked).isEmpty()
   }
 
