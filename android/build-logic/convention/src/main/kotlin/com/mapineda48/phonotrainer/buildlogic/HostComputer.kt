@@ -35,7 +35,9 @@ import org.gradle.kotlin.dsl.registerIfAbsent
  *   says "ready" (its synthetic analyses take [ANALYSIS_SECONDS] s, so a test sees an upload being analyzed);
  * - `pair`: a fresh pairing code (`ok <six digits>`), which the harness gets by sending `pair` to the fake computer's
  *   standard input. A code lives five minutes and is single use, so each test asks for its own right before typing
- *   it; the code goes only through the two pipes and the socket, never to a file or to the build's log.
+ *   it; the code goes only through the two pipes and the socket, never to a file or to the build's log;
+ * - `jobs`: how many jobs the fake computer holds (`ok <count>`, from its `status` line), so a test sees a deletion
+ *   reach the computer.
  *
  * The fake computer and the harness stop when the build ends (the service is closed), and the fake computer deletes
  * its throwaway directory. It is started with `python` on Windows and `python3` elsewhere, or with
@@ -66,10 +68,11 @@ internal const val HOST_COMPUTER_SCRIPT = "scripts/device-qa/host_computer.py"
 internal const val EMULATOR_HOST = "10.0.2.2"
 
 /**
- * How long each synthetic analysis takes (the seeded clip is made without pacing): long enough for a test to see an
- * upload being analyzed and its progress, short enough for a smoke.
+ * How long each synthetic analysis takes (the seeded clip is made without pacing): long enough for a test to open the
+ * request of an upload and cancel it while the computer still analyzes it, short enough for a smoke. A cancel lands
+ * within one of the analysis's nine steps (about 3 s).
  */
-internal const val ANALYSIS_SECONDS = 15
+internal const val ANALYSIS_SECONDS = 30
 
 /** The fake computer on a free port, with no bytecode written; it prints the emulator's address of that port. */
 internal fun hostComputerCommand(launcher: String, script: String): List<String> =
@@ -129,6 +132,9 @@ internal interface FakeComputer : AutoCloseable {
 
   /** A new pairing code (it replaces the previous one). */
   fun newPairingCode(): String
+
+  /** How many jobs the fake computer holds now, of every status. */
+  fun jobCount(): Int
 }
 
 /**
@@ -198,7 +204,8 @@ internal class HostComputerHarness(
   fun reply(command: String?): String = when (command) {
     "computer" -> computer().let { "ok ${it.emulatorAddress} ${it.seededClip}" }
     "pair" -> "ok ${computer().newPairingCode()}"
-    else -> "error unknown command (computer, pair)"
+    "jobs" -> "ok ${computer().jobCount()}"
+    else -> "error unknown command (computer, pair, jobs)"
   }
 
   /** The running fake computer; a start that failed is not retried, so every later test reads the same reason. */
@@ -273,6 +280,15 @@ internal class FakeComputerProcess private constructor(
     var code: String? = null
     await(COMMAND_TIMEOUT_MS, "a pairing code") { line -> Announcement.code(line)?.also { code = it } != null }
     return checkNotNull(code)
+  }
+
+  /** `status` on its standard input; it answers "jobs: <count> (<count by status>)". */
+  @Synchronized
+  override fun jobCount(): Int {
+    send("status")
+    var count: Int? = null
+    await(COMMAND_TIMEOUT_MS, "a job count") { line -> Announcement.jobs(line)?.also { count = it } != null }
+    return checkNotNull(count)
   }
 
   private fun send(command: String) {
@@ -371,9 +387,13 @@ internal class Announcement {
     private val SEED = Regex("""seeded clip: (\S+)""")
     private val CODE = Regex("""pairing code: ([0-9]{6})\b.*""")
     private val THROWAWAY = Regex("""throwaway directory: (.*)""")
+    private val JOBS = Regex("""jobs: ([0-9]{1,9})(?: .*)?""")
 
     /** The code of a "pairing code: …" line, or null. */
     fun code(line: String): String? = CODE.matchEntire(line)?.groupValues?.get(1)
+
+    /** The count of a `status` answer ("jobs: 3 (done 2, error 1)"), or null. */
+    fun jobs(line: String): Int? = JOBS.matchEntire(line)?.groupValues?.get(1)?.toInt()
 
     /** The path of the "throwaway directory: …" line, or null. */
     fun throwaway(line: String): String? = THROWAWAY.matchEntire(line)?.groupValues?.get(1)?.trim()?.ifEmpty { null }

@@ -27,7 +27,9 @@ class HostComputerTest {
     var closed = false
     override val emulatorAddress = "10.0.2.2:41234"
     override val seededClip = "job-seeded"
+    var jobs = 2
     override fun newPairingCode(): String = codes.next()
+    override fun jobCount(): Int = jobs
     override fun close() {
       closed = true
     }
@@ -45,6 +47,16 @@ class HostComputerTest {
       assertThat(starts).isEqualTo(1)
     }
     assertThat(stand.closed).isTrue()
+  }
+
+  @Test
+  fun jobsAnswersHowManyJobsTheFakeComputerHoldsNow() {
+    val stand = Stand(emptyList<String>().iterator())
+    HostComputerHarness(log) { stand }.use { harness ->
+      assertThat(harness.reply("jobs")).isEqualTo("ok 2")
+      stand.jobs = 1
+      assertThat(ask(harness.port, "jobs")).isEqualTo("ok 1")
+    }
   }
 
   @Test
@@ -102,6 +114,10 @@ class HostComputerTest {
     assertThat(logged.joinToString("\n")).doesNotContain(PLACEHOLDER)
     assertThat(logged.joinToString("\n")).doesNotContain("/tmp/phonotrainer-fake-computer-x")
     assertThat(logged).contains("emulator: 10.0.2.2:41234")
+
+    assertThat(Announcement.jobs("jobs: 3 (done 2, error 1)")).isEqualTo(3)
+    assertThat(Announcement.jobs("jobs: 0")).isEqualTo(0)
+    assertThat(Announcement.jobs("ready")).isNull()
   }
 
   @Test
@@ -127,7 +143,7 @@ class HostComputerTest {
   @Test
   fun theFakeComputerRunsOnAFreePortWithPacedAnalysesAndNoBytecode() {
     assertThat(hostComputerCommand("python", "/repo/android/$HOST_COMPUTER_SCRIPT")).containsExactly(
-      "python", "-B", "/repo/android/scripts/device-qa/host_computer.py", "--port", "0", "--analysis-seconds", "15",
+      "python", "-B", "/repo/android/scripts/device-qa/host_computer.py", "--port", "0", "--analysis-seconds", "30",
     ).inOrder()
   }
 
@@ -139,12 +155,13 @@ class HostComputerTest {
   }
 
   @Test
-  fun theChildProcessIsReadyAfterItsAnnouncementGivesCodesOnRequestAndQuitsOnClose() {
+  fun theChildProcessIsReadyAfterItsAnnouncementGivesCodesAndCountsOnRequestAndQuitsOnClose() {
     val computer = FakeComputerProcess.start(stand(), log, readyTimeoutMs = 60_000)
     assertThat(computer.emulatorAddress).isEqualTo("10.0.2.2:41234")
     assertThat(computer.seededClip).isEqualTo("job-seeded")
     assertThat(computer.newPairingCode()).isEqualTo("111111")
     assertThat(computer.newPairingCode()).isEqualTo("222222")
+    assertThat(computer.jobCount()).isEqualTo(2)
     val quit = temporary.root.resolve("quit")
     computer.close()
     // The stand-in writes this file when `quit` reaches it, before it exits.
@@ -186,6 +203,7 @@ class HostComputerTest {
           int next = 0;
           for (String line; (line = in.readLine()) != null; ) {
             if (line.equals("pair")) System.out.println("pairing code: " + codes[next++] + " (valid for 5 minutes)");
+            if (line.equals("status")) System.out.println("jobs: 2 (done 1, error 1)");
             if (line.equals("quit")) {
               Files.write(Paths.get("$quit"), new byte[0]);
               System.out.println("stopped: the throwaway directory was deleted");
