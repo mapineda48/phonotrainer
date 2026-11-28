@@ -148,6 +148,12 @@ internal class WatchViewModel @AssistedInject constructor(
   private val watchedQueueClips = HashSet<JobId>()
   private val goneClips = HashSet<JobId>()
 
+  /**
+   * The clip whose lease the feed took again when the learner came back to Watch, until the feed leases another clip or
+   * lets go. A removal begun while the feed held nothing may still take that clip: the lease came too late to keep it.
+   */
+  private var takenOnReturn: JobId? = null
+
   /** WP-30's "Record yourself" when its module binds it (work-plan 4.4); null in v1-core. */
   val recordSection: RecordSection? = recordSection.orElse(null)
   private val canRecord = this.recordSection != null
@@ -548,6 +554,7 @@ internal class WatchViewModel @AssistedInject constructor(
     if (lease?.id == id) return
     lease?.close()
     lease = content.open(id)
+    takenOnReturn = null
   }
 
   private fun savePosition(page: FeedPage.Short, positionMs: Long) {
@@ -609,7 +616,18 @@ internal class WatchViewModel @AssistedInject constructor(
       viewModelScope.launch {
         var hadShorts = false
         shorts.shorts(jobId).collect { list ->
-          if (list.isNotEmpty()) hadShorts = true else if (hadShorts) goneClips += jobId
+          if (list.isNotEmpty()) {
+            hadShorts = true
+          } else if (hadShorts) {
+            goneClips += jobId
+            // Gone although the feed is on it: its lease, taken on return, came after the removal had begun, so the
+            // short on screen has lost its files. It leaves now, as it would have had the learner returned a moment
+            // later (setVisible), rather than at the next swipe.
+            if (visible && jobId == takenOnReturn && settledShortClip() == jobId) {
+              dropGoneShort()
+              enterSettled()
+            }
+          }
         }
       }
     }
@@ -765,13 +783,17 @@ internal class WatchViewModel @AssistedInject constructor(
       enterSettled()
       return
     }
-    settled?.let { holdLease(it.id.jobId) }
+    if (settled != null && lease?.id != settled.id.jobId) {
+      holdLease(settled.id.jobId)
+      takenOnReturn = settled.id.jobId
+    }
     player.setVisible(true)
   }
 
   private fun releaseLease() {
     lease?.close()
     lease = null
+    takenOnReturn = null
   }
 
   /**
@@ -791,6 +813,8 @@ internal class WatchViewModel @AssistedInject constructor(
     settledPage = -1
     onPageSettled(page)
   }
+
+  private fun settledShortClip(): JobId? = (feed.value.pages.getOrNull(settledPage) as? FeedPage.Short)?.id?.jobId
 
   fun togglePlay() {
     val state = player.state.value

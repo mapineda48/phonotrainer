@@ -666,6 +666,58 @@ class WatchViewModelTest {
     assertThat(content.openLeases).isEmpty()
   }
 
+  /**
+   * Back on the feed a moment too early: its removal had begun while the feed held nothing, so the clip goes although
+   * the feed took its lease again (QT-10). Its shorts leave the feed as soon as they go, as when the learner comes back
+   * after the removal, and the short now in their place plays; the gone short's visit is not reported.
+   */
+  @Test
+  fun aClipThatGoesJustAfterTheLearnerCameBackLeavesTheFeedAtOnce() {
+    arrangeClip()
+    arrangeClip(other, count = 2)
+    shorts.sequenceFor = { mode -> FeedSequence(mode, shorts.shortsById.value.values.flatten(), 0) }
+    val vm = viewModel(FeedStart.ChangeMode(flapping, onlyClip = null))
+    vm.onPageSettled(0)
+    vm.setVisible(false)
+    vm.setVisible(true)
+    repeat(3) {
+      player.position += SeenTracker.PERIOD_MS
+      advance(SeenTracker.PERIOD_MS)
+    }
+    assertThat(content.openLeases).containsExactly(job)
+    player.commands.clear()
+
+    shorts.shortsById.value = shorts.shortsById.value - job
+
+    val state = vm.state.value
+    assertThat(state.shortPages.map { it.id }).containsExactly(ShortId(other, 0), ShortId(other, 2)).inOrder()
+    assertThat(state.current).isEqualTo(0)
+    assertThat(content.openLeases).containsExactly(other)
+    assertThat(player.commands).containsAtLeast("setQueue:2:0", "settle:0:true").inOrder()
+    assertThat(played).isEmpty()
+  }
+
+  /**
+   * The rule the case above departs from (F-06 States): while the feed held the clip all along, a clip that goes
+   * anyway (not through a deletion on the computer, which waits for the lease) leaves at the next swipe, not under
+   * the learner's eyes.
+   */
+  @Test
+  fun aClipThatGoesWhileTheFeedHeldItAllAlongLeavesAtTheNextSwipe() {
+    arrangeClip()
+    arrangeClip(other, count = 2)
+    shorts.sequenceFor = { mode -> FeedSequence(mode, shorts.shortsById.value.values.flatten(), 0) }
+    val vm = viewModel(FeedStart.ChangeMode(flapping, onlyClip = null))
+    vm.onPageSettled(0)
+
+    shorts.shortsById.value = shorts.shortsById.value - job
+
+    assertThat(vm.state.value.shortPages).hasSize(12)
+    assertThat(vm.state.value.current).isEqualTo(0)
+    vm.onPageSettled(1)
+    assertThat(vm.state.value.shortPages.map { it.id }).containsExactly(ShortId(other, 0), ShortId(other, 2)).inOrder()
+  }
+
   @Test
   fun saveSavesTheShortWithItsSpotlightWordAndUnsaveRemovesIt() {
     arrangeClip()
