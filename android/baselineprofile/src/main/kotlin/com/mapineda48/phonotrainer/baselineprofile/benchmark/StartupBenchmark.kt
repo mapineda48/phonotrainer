@@ -15,10 +15,10 @@ import org.junit.runners.Parameterized
 /**
  * NFR-02's cold start to an interactive Home with twenty clips, on the `benchmarkQa` build (`qa` as it ships, R8 on),
  * without and with the Baseline Profile ([Compilation]): `timeToInitialDisplayMs` is the first frame after the splash
- * (which stays until the settings are read, architecture 16.5), `timeToFullDisplayMs` the app's `reportFullyDrawn`
- * when Home reports one. Each iteration kills the process after its setup, so it is a cold start; the measure block
- * ends when the "Your clips" shelf is on screen. Run: `./gradlew :baselineprofile:allDevicesBenchmarkQaAndroidTest`
- * (`baselineprofile/README.md`).
+ * (which stays until the settings are read, architecture 16.5), `timeToFullDisplayMs` the app's `reportFullyDrawn`,
+ * which Home reports once its blocks are loaded (its catalogue read and its shelf's cards there). Each iteration kills
+ * the process after its setup, so it is a cold start; the measure block ends when the shelf's cards are on screen,
+ * after that report. Run: `./gradlew :baselineprofile:allDevicesBenchmarkQaAndroidTest` (`baselineprofile/README.md`).
  */
 @RunWith(Parameterized::class)
 class StartupBenchmark(private val compilation: Compilation) {

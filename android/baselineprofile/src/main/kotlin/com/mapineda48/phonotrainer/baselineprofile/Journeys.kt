@@ -16,11 +16,15 @@ import androidx.test.uiautomator.StaleObjectException
  */
 internal fun MacrobenchmarkScope.screen() = Screen(device)
 
-/** Home is drawn with the catalogue read: the "Your clips" shelf of the twenty clips is on screen. */
+/**
+ * Home is drawn with its blocks loaded: the "Your clips" shelf shows the cards of the twenty clips, the moment Home
+ * reports itself fully drawn (its catalogue read and its shelf's cards there), which the start-up benchmark's time to
+ * full display ends at.
+ */
 internal fun MacrobenchmarkScope.awaitHome() {
   val screen = screen()
   screen.find(AppTags.HOME_PAGE, Screen.LAUNCH_TIMEOUT_MS)
-  screen.scrollTo(AppTags.HOME_PAGE, AppTags.HOME_SHELF, Screen.LAUNCH_TIMEOUT_MS)
+  screen.scrollTo(AppTags.HOME_PAGE, AppTags.HOME_SHELF_ROW, Screen.LAUNCH_TIMEOUT_MS)
 }
 
 /**

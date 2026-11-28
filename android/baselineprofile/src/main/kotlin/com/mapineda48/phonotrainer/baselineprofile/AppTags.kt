@@ -40,7 +40,9 @@ internal object AppTags {
 
   // HomeTags
   const val HOME_PAGE = "home.home.page"
-  const val HOME_SHELF = "home.home.block.shelf"
+
+  /** The shelf's row of clip cards, there once the cards are (Home then reports itself fully drawn). */
+  const val HOME_SHELF_ROW = "home.home.shelf.row"
   const val HOME_ALL_CLIPS = "home.home.library"
   const val TODAY_BLOCK = "home.home.block.today"
   const val TODAY_START = "home.home.today.start"
