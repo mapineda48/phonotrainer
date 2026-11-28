@@ -20,7 +20,7 @@ internal object HostComputer {
   /** Where the emulator reaches the fake computer, as a learner types it, and the job id of its seeded clip. */
   data class Computer(val address: String, val seededClip: String)
 
-  /** The fake computer; the first call starts it on the host and waits for its clips (a few seconds). */
+  /** The fake computer; the first call waits until the harness has started it and its clips are finished. */
   fun computer(): Computer {
     val (address, seed) = ask("computer").split(' ').also { check(it.size == 2) { "unexpected answer $it" } }
     return Computer(address, seed)
@@ -54,6 +54,9 @@ internal object HostComputer {
   private const val CODE_DIGITS = 6
   private const val CONNECT_TIMEOUT_MS = 10_000
 
-  /** The first command waits for the fake computer to start and finish its clips. */
-  private const val ANSWER_TIMEOUT_MS = 240_000
+  /**
+   * The first command waits for the fake computer to start and finish its clips, which the harness gives up after
+   * its START_TIMEOUT_S (510 s) and then answers why; this waits longer, so the reason reaches the test.
+   */
+  private const val ANSWER_TIMEOUT_MS = 600_000
 }

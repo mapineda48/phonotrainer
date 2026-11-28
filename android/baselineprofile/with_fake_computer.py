@@ -6,12 +6,14 @@ come the way a learner's do: the app pairs with a computer and syncs. The comput
 (`scripts/device-qa/host_computer.py`, server-contract 12): the real server code with synthetic analyses and a
 downloader that refuses every link, on throwaway directories. Nothing reaches a site or the owner's computer.
 
-This script listens on this computer's loopback for a line-based harness, appends its address to the command as the
-instrumentation argument `hostComputer` (`10.0.2.2:<port>`, the emulator's alias of the loopback), runs the command
-and stops the fake computer when it ends. A test asks the harness, one command per connection, one line back:
+This script listens on this computer's loopback for a line-based harness, starts the fake computer while Gradle
+builds, appends the harness's address to the command as the instrumentation argument `hostComputer`
+(`10.0.2.2:<port>`, the emulator's alias of the loopback), runs the command and stops the fake computer when it ends.
+A test asks the harness, one command per connection, one line back:
 
-- `computer`: `ok 10.0.2.2:<port> <seeded job id>`. The first one starts the fake computer, which seeds one finished
-  clip, and adds `--clips` minus one more through its web API (NFR-02 measures Home "with 20 clips");
+- `computer`: `ok 10.0.2.2:<port> <seeded job id>`, once the fake computer has started, seeded its one finished clip
+  and finished `--clips` minus one more added through its web API (NFR-02 measures Home "with 20 clips"); a command
+  that comes earlier waits for that, at most START_TIMEOUT_S (the tests wait longer, `HostComputer.kt`);
 - `pair`: `ok <six digits>`, a fresh single-use pairing code (it lives five minutes); codes go through the pipes and
   the socket only, never to a file or a log.
 
@@ -53,6 +55,9 @@ READY_TIMEOUT_S = 180.0
 COMMAND_TIMEOUT_S = 30.0
 SEED_TIMEOUT_S = 300.0
 STOP_TIMEOUT_S = 30.0
+# The longest a start can take: ready, the extra clips (a web request may be in flight at the seeding's deadline). The
+# tests' ANSWER_TIMEOUT_MS (HostComputer.kt) is longer, so a slow start fails here, with its reason, not there.
+START_TIMEOUT_S = READY_TIMEOUT_S + SEED_TIMEOUT_S + COMMAND_TIMEOUT_S
 
 EMULATOR_LINE = re.compile(r"emulator: (10\.0\.2\.2:([0-9]{1,5}))")
 SEED_LINE = re.compile(r"seeded clip: (\S+)")
@@ -175,11 +180,13 @@ class FakeComputer:
         if not media:
             raise RuntimeError("the fake computer's seed media was not found")
         source = media[0]
+        deadline = time.monotonic() + SEED_TIMEOUT_S
         for number in range(2, more + 2):
+            if time.monotonic() >= deadline:
+                break
             copy = source.with_name(f"Synthetic clip {number:02d}{source.suffix}")
             shutil.copyfile(source, copy)
             self.api("POST", "/api/jobs", {"path": str(copy)})
-        deadline = time.monotonic() + SEED_TIMEOUT_S
         while time.monotonic() < deadline:
             jobs = self.api("GET", "/api/jobs")
             failed = [job for job in jobs if job.get("status") in ("error", "cancelled")]
@@ -192,6 +199,8 @@ class FakeComputer:
         raise RuntimeError(f"the {more} extra clips did not finish within {SEED_TIMEOUT_S:.0f} s")
 
     def new_code(self) -> str:
+        # A code that came after its caller stopped waiting is still queued, and pair replaces it: never hand it out.
+        self._drain()
         self._send("pair")
         codes: list[str] = []
 
@@ -203,6 +212,17 @@ class FakeComputer:
 
         self._await(COMMAND_TIMEOUT_S, "a pairing code", found)
         return codes[0]
+
+    def _drain(self) -> None:
+        """Drops the lines already followed and not read; the end-of-output mark stays for `_await`."""
+        while True:
+            try:
+                line = self.lines.get_nowait()
+            except queue.Empty:
+                return
+            if line is None:
+                self.lines.put(None)
+                return
 
     def _send(self, command: str) -> None:
         self.process.stdin.write(command + "\n")
@@ -223,7 +243,7 @@ class FakeComputer:
 
 
 class Harness:
-    """The line-based harness on the loopback; the fake computer starts on the first command that needs it."""
+    """The line-based harness on the loopback; the fake computer starts on `prepare` or on the first command."""
 
     def __init__(self, start, say=print) -> None:
         self.start, self.say = start, say
@@ -260,6 +280,20 @@ class Harness:
             except Exception as failed:      # the test reads the reason on the device
                 return f"error {failed}"
 
+    def prepare(self) -> threading.Thread:
+        """Starts the fake computer in the background (while Gradle builds); a command waits for it to be ready."""
+
+        def start() -> None:
+            with self.lock:
+                try:
+                    self._computer()
+                except RuntimeError:
+                    pass                # kept in self.failure, the reason every command answers
+
+        thread = threading.Thread(target=start, name="fake-computer-start", daemon=True)
+        thread.start()
+        return thread
+
     def _computer(self):
         if self.computer is not None:
             return self.computer
@@ -294,6 +328,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         command = gradle_command(argv[split + 1:], harness.port)
         print(f"harness: {LOOPBACK}:{harness.port} ({EMULATOR_HOST}:{harness.port} from the emulator)", flush=True)
+        harness.prepare()
         return subprocess.call(command, cwd=ANDROID)
     finally:
         harness.close()

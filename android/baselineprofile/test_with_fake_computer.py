@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import queue
+import re
 import socket
 import sys
+import threading
 import unittest
 from pathlib import Path
 
@@ -71,6 +74,45 @@ class GradleCommandTest(unittest.TestCase):
             harness.gradle_command([], 1)
 
 
+class PairingCodeTest(unittest.TestCase):
+    """FakeComputer.new_code against its queue of followed lines, without a process behind it."""
+
+    def computer(self):
+        computer = harness.FakeComputer.__new__(harness.FakeComputer)
+        computer.lines = queue.Queue()
+        computer.sent = []
+
+        def send(command: str) -> None:
+            computer.sent.append(command)
+            computer.lines.put("pairing code: 105377 (valid for 5 minutes, single use)")
+
+        computer._send = send
+        return computer
+
+    def test_a_code_left_by_an_earlier_call_is_not_handed_out(self):
+        computer = self.computer()
+        # A pair call that gave up waiting: its code came later, and the next pair replaces it.
+        computer.lines.put("pairing code: 482913 (valid for 5 minutes, single use)")
+        computer.lines.put("GET /api/phone/health 200")
+        self.assertEqual(computer.new_code(), "105377")
+        self.assertEqual(computer.sent, ["pair"])
+
+    def test_the_end_of_the_output_is_kept(self):
+        computer = self.computer()
+        computer.lines.put(None)
+        computer._send = lambda command: None
+        computer.process = type("Exited", (), {"wait": lambda self: 1})()
+        with self.assertRaisesRegex(RuntimeError, "exited"):
+            computer.new_code()
+
+
+class TimeoutTest(unittest.TestCase):
+    def test_the_tests_wait_longer_than_a_start_can_take(self):
+        source = next(harness.HERE.glob("src/main/kotlin/**/HostComputer.kt")).read_text(encoding="utf-8")
+        answer_ms = int(re.search(r"ANSWER_TIMEOUT_MS = ([0-9_]+)", source).group(1).replace("_", ""))
+        self.assertGreater(answer_ms, (harness.START_TIMEOUT_S + harness.COMMAND_TIMEOUT_S) * 1000)
+
+
 class HarnessTest(unittest.TestCase):
     def setUp(self) -> None:
         self.starts = 0
@@ -91,6 +133,40 @@ class HarnessTest(unittest.TestCase):
         finally:
             server.close()
         self.assertTrue(self.computer.closed)
+
+    def test_prepare_starts_the_computer_before_any_command(self):
+        server = harness.Harness(self.start, say=quiet)
+        try:
+            server.prepare().join(10)
+            self.assertEqual(self.starts, 1)
+            self.assertEqual(server.reply("computer"), "ok 10.0.2.2:41234 20260101-000000-abcd")
+            self.assertEqual(self.starts, 1)
+        finally:
+            server.close()
+
+    def test_a_command_during_the_start_waits_for_it(self):
+        release = threading.Event()
+
+        def slow():
+            self.starts += 1
+            release.wait(10)
+            return self.computer
+
+        server = harness.Harness(slow, say=quiet)
+        answers = []
+        try:
+            starting = server.prepare()
+            asking = threading.Thread(target=lambda: answers.append(server.reply("computer")))
+            asking.start()
+            asking.join(0.2)
+            self.assertEqual(answers, [])
+            release.set()
+            starting.join(10)
+            asking.join(10)
+        finally:
+            server.close()
+        self.assertEqual(answers, ["ok 10.0.2.2:41234 20260101-000000-abcd"])
+        self.assertEqual(self.starts, 1)
 
     def test_an_unknown_command_says_which_exist(self):
         server = harness.Harness(self.start, say=quiet)
