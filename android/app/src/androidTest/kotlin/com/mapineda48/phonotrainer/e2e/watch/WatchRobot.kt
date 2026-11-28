@@ -28,6 +28,7 @@ import com.mapineda48.phonotrainer.feature.watch.WatchTags
  */
 private const val WORD_PREFIX = "watch.card.word."
 private const val COACH_MARKS = 4
+private const val MIN_TARGET_DP = 48f
 
 @OptIn(ExperimentalTestApi::class)
 class WatchRobot(private val compose: ComposeTestRule, val phono: PhonoRobot) {
@@ -137,6 +138,31 @@ class WatchRobot(private val compose: ComposeTestRule, val phono: PhonoRobot) {
       compose.onNodeWithTag(UiTags.COACH_GOT_IT, useUnmergedTree = true).performClick()
       compose.waitForIdle()
     }
+  }
+
+  /** The words of the coach mark on screen (only the card on screen shows one), or null while none shows. */
+  fun coachWords(): String? =
+    compose.onAllNodes(hasAnyAncestor(hasTestTag(WatchTags.COACH)), useUnmergedTree = true).fetchSemanticsNodes()
+      .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+      .joinToString(" ") { it.text }
+      .ifEmpty { null }
+
+  /**
+   * Touches "Got it" of the coach mark on screen, at its centre, as a learner does, once it has checked that the
+   * control shows whole on screen, a 48 × 48 dp target (spec F-01-AC4, A-03); returns once that mark is gone. A control
+   * scrolled out of view has empty bounds, and a touch there would land on whatever is drawn at that place.
+   */
+  fun touchGotIt() {
+    compose.waitUntil(PhonoRobot.TIMEOUT_MS) { coachWords() != null }
+    val words = coachWords()
+    val node = compose.onNodeWithTag(UiTags.COACH_GOT_IT).fetchSemanticsNode()
+    val density = node.layoutInfo.density.density
+    val shown = node.touchBoundsInRoot
+    check(shown.width >= MIN_TARGET_DP * density - 1f && shown.height >= MIN_TARGET_DP * density - 1f) {
+      "\"Got it\" of \"$words\" shows ${shown.width / density} × ${shown.height / density} dp on screen, under 48 × 48 dp"
+    }
+    compose.onNodeWithTag(UiTags.COACH_GOT_IT).performClick()
+    compose.waitUntil(PhonoRobot.TIMEOUT_MS) { coachWords() != words }
   }
 
   /** Inside the pager page of the short on screen (In order: page n − 1 for short n), not a neighbour still composed. */
