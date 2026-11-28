@@ -29,8 +29,9 @@ Standard output, one line each, for a harness (the pairing code goes nowhere els
     pairing code: 482913 (valid for 5 minutes, single use)
     ready
 
-Standard input: `pair` prints a new pairing code, `status` the jobs, `quit` stops (so do Ctrl-C, SIGTERM, Ctrl-Break
-on Windows and, on a terminal, Ctrl-D).
+Standard input: `pair` prints a new pairing code, `status` two lines, the jobs and the paired phones that are not
+revoked (`jobs: 3 (done 2, error 1)`, then `phones: 1`), `quit` stops (so do Ctrl-C, SIGTERM, Ctrl-Break on Windows
+and, on a terminal, Ctrl-D).
 
 Usage: host_computer.py [--port 0] [--analysis-seconds 1] [--lan [--interface NAME]] [--parent DIR] [--python PATH]
        host_computer.py --self-check   starts one, runs a phone session against it over HTTP, stops it, checks cleanup
@@ -427,6 +428,12 @@ def status_line(store) -> str:
     return f"jobs: {len(jobs)}" + (f" ({detail})" if detail else "")
 
 
+def phones_line(registry) -> str:
+    """The second line of `status`: the paired phones that are not revoked. A phone that forgets this computer revokes
+    itself (`DELETE /api/phone/devices/self`), so a harness sees an unpair reach the computer when the count drops."""
+    return f"phones: {len(registry.devices())}"
+
+
 def bind_socket(host: str, port: int) -> socket.socket:
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -581,6 +588,7 @@ def operator(server, store, registry, console: Console, stdin=None) -> None:
             console.say(new_code_line(registry))
         elif command == "status":
             console.say(status_line(store))
+            console.say(phones_line(registry))
         elif command:
             console.say("commands: pair, status, quit")
 
@@ -672,6 +680,9 @@ LINE_PATTERNS = {
     "seed": re.compile(r"^seeded clip: (?P<value>\S+)$"),
     "code": re.compile(r"^pairing code: (?P<value>[0-9]{6})\b"),
 }
+# The two lines `status` answers.
+STATUS_JOBS = re.compile(r"^jobs: (?P<count>[0-9]+)(?: \(.*\))?$")
+STATUS_PHONES = re.compile(r"^phones: (?P<count>[0-9]+)$")
 
 
 def read_announcement(lines, into: Announcement | None = None) -> Announcement:
@@ -768,6 +779,17 @@ class Running:
                 pass
         return self.process.returncode
 
+    def status(self, timeout: float = 30.0) -> tuple[int, int]:
+        """`status` on its standard input: how many jobs it holds and how many paired phones are not revoked."""
+        self.send("status")
+        counts = []
+        for prefix, pattern in (("jobs:", STATUS_JOBS), ("phones:", STATUS_PHONES)):
+            line = self.expect_line(prefix, timeout)
+            match = pattern.match(line)
+            expect(match is not None, f"unexpected status line {line!r}")
+            counts.append(int(match["count"]))
+        return counts[0], counts[1]
+
     def tail(self) -> str:
         lines = (self.output + self.errors)[-20:]
         return ("\n" + "\n".join(lines)) if lines else ""
@@ -820,6 +842,7 @@ def session(phone: Phone, info: Announcement, running: Running | None, report: C
     expect(unsigned.status == 401 and unsigned.json().get("code") == "credential_rejected",
            f"an unsigned health answered {unsigned.status}")
 
+    phones_before = running.status()[1] if running is not None else None
     paired = phone.pair(info.code)
     expect(paired["token"].startswith("pt1_") and paired["server_id"] == server["server_id"],
            "the pairing answer does not match hello")
@@ -830,6 +853,10 @@ def session(phone: Phone, info: Announcement, running: Running | None, report: C
                         hashlib.sha256).hexdigest()
     expect(proof == expected, "the identity proof of hello does not verify")
     report("paired with the printed code; the identity proof verifies")
+    if running is not None:
+        phones = running.status()[1]
+        expect(phones == phones_before + 1, f"`status` counts {phones} phones after pairing, {phones_before} before")
+        report(f"`status` counts the paired phone ({phones})")
 
     health = phone.request("GET", "/api/phone/health")
     expect(health.status == 200 and health.json()["device"]["device_id"] == phone.device_id,
@@ -881,9 +908,9 @@ def session(phone: Phone, info: Announcement, running: Running | None, report: C
         running.send("pair")
         line = running.expect_line("pairing code:", 30)
         expect(re.match(r"^pairing code: [0-9]{6} ", line), f"unexpected line {line!r}")
-        running.send("status")
-        running.expect_line("jobs:", 30)
-        report("operator commands: a new pairing code, the status line")
+        jobs, phones = running.status()
+        expect(phones == phones_before, f"`status` counts {phones} phones after unpairing, {phones_before} before")
+        report(f"operator commands: a new pairing code; `status` counts {jobs} jobs and the unpaired phone gone")
 
 
 def transfers(phone: Phone, report: Callable[[str], None]) -> None:

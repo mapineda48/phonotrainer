@@ -5,8 +5,10 @@ leaves nothing in the directory it was started from."""
 
 from __future__ import annotations
 
+import io
 import ipaddress
 import os
+import queue
 import signal
 import socket
 import subprocess
@@ -36,6 +38,35 @@ def repo_snapshot() -> dict[str, tuple[int, int]]:
 
 def no_network(*args, **kwargs):
     raise AssertionError("the network was used")
+
+
+class StandInServer:
+    """What the operator reads of uvicorn's server: started, and whether it should stop."""
+
+    def __init__(self) -> None:
+        self.started = True
+        self.should_exit = False
+
+
+class StandInStore:
+    def __init__(self, *statuses: str) -> None:
+        self.jobs = [type("Job", (), {"status": status})() for status in statuses]
+
+    def list(self):
+        return self.jobs
+
+
+class StandInRegistry:
+    """The device registry as the operator uses it: a fresh code, and the devices that are not revoked."""
+
+    def __init__(self, active: int) -> None:
+        self.active = active
+
+    def create_code(self):
+        return type("Code", (), {"code": "482913"})()
+
+    def devices(self):
+        return [object()] * self.active
 
 
 class Directories(unittest.TestCase):
@@ -287,6 +318,22 @@ class Protocol(unittest.TestCase):
                                "00112233445566778899aabbccddeeff")
         self.assertEqual(expected, header)
 
+    def test_status_answers_the_jobs_then_the_phones_that_are_not_revoked(self):
+        out = io.StringIO()
+        registry = StandInRegistry(active=2)
+        hc.operator(StandInServer(), StandInStore("done", "done", "error"), registry, hc.Console(out),
+                    stdin=io.StringIO("status\n"))
+        lines = out.getvalue().splitlines()
+        self.assertEqual(["ready", "jobs: 3 (done 2, error 1)", "phones: 2"], lines[1:])
+        registry.active = 1                            # a phone forgot this computer: its device is revoked
+        self.assertEqual("phones: 1", hc.phones_line(registry))
+
+    def test_a_running_fake_computer_reads_both_status_lines(self):
+        running = hc.Running.__new__(hc.Running)       # no process: the lines come from a queue, commands go nowhere
+        running.lines, running.output, running.errors = queue.Queue(), [], []
+        running.send = lambda command: [running.lines.put(line) for line in ("jobs: 4 (done 4)", "phones: 0")]
+        self.assertEqual((4, 0), running.status(timeout=5))
+
     def test_only_documented_addresses_and_a_marked_vector_are_named(self):
         self.assertEqual("10.0.2.2", hc.EMULATOR_HOST)
         self.assertTrue(ipaddress.ip_address(hc.LOOPBACK).is_loopback)
@@ -333,6 +380,7 @@ class RunningFakeComputer(unittest.TestCase):
         self.assertEqual(hc.LOOPBACK, info.host)
         self.assertIn(f"emulator: {hc.EMULATOR_HOST}:{info.port}", running.output)
         self.assertRegex(info.code, r"^[0-9]{6}$")
+        self.assertEqual((1, 0), running.status(), "the seeded clip, and no phone paired yet")
         running.process.stdin.close()                  # a harness that never writes commands
         time.sleep(0.5)
         self.assertIsNone(running.process.poll())
