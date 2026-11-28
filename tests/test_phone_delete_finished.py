@@ -335,11 +335,15 @@ def test_a_body_changed_after_signing_or_without_its_hash_is_refused(phone_app, 
     signed_body, sent_body = body_of(KEY), body_of(KEY2)
     path = target(phone_app, job_id, signed_body)
     _rejected(signing.post(path, content=sent_body))
-    _rejected(delete_finished(signing, phone_app, job_id, body_sha256=""))
-    _rejected(delete_finished(signing, phone_app, job_id, body_sha256="A" * 64))
-    _rejected(delete_finished(signing, phone_app, job_id, body_sha256="0" * 63))
     twice = target(phone_app, job_id, signed_body) + f"&body_sha256={'0' * 64}"
-    _rejected(signing.post(twice, content=signed_body))
+    for resp in (delete_finished(signing, phone_app, job_id, body_sha256=""),
+                 delete_finished(signing, phone_app, job_id, body_sha256="A" * 64),
+                 delete_finished(signing, phone_app, job_id, body_sha256="0" * 63),
+                 signing.post(twice, content=signed_body)):
+        _rejected(resp)
+        # refused before the body is read: the connection closes after it (4.7)
+        assert resp.headers["connection"] == "close"
+        assert resp.headers["www-authenticate"] == "PT1"
     assert phone_store.get(job_id).status == "done"
 
 
@@ -405,6 +409,7 @@ def test_twenty_deletions_per_phone_in_any_ten_minutes(phone_app, paired, phone_
     assert refused.status_code == 429
     assert refused.json()["code"] == "rate_limited"
     assert refused.headers["retry-after"] == str(600 - 19)      # until the first one leaves
+    assert refused.headers["connection"] == "close"            # the body was not read (4.7)
     # counted before the job is looked up: a real deletion is refused too
     job_id = finished_job(phone_store, media)
     assert delete_finished(signing, phone_app, job_id).status_code == 429

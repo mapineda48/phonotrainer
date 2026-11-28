@@ -615,13 +615,22 @@ def _one_query(request: Request, name: str) -> str | None:
     return values[0] if values else None
 
 
+def _rejected_unread() -> PhoneError:
+    """`401 credential_rejected` sent before the body was read: the
+    connection closes after it (4.7)."""
+    error = rejected()
+    error.headers["Connection"] = "close"
+    return error
+
+
 async def _signed_body(request: Request) -> bytes:
     """The body of a CR-01 route, which the signature covers through its
     SHA-256 in the signed query (`body_sha256`). A missing, malformed or
-    different hash is `401 credential_rejected`, before the body is parsed."""
+    different hash is `401 credential_rejected`, before the body is parsed;
+    a missing or malformed one is refused before the body is read."""
     values = request.query_params.getlist("body_sha256")
     if len(values) != 1 or not BODY_HASH_RE.match(values[0]):
-        raise rejected()
+        raise _rejected_unread()
     raw = await read_bounded(request)
     if not hmac.compare_digest(hashlib.sha256(raw).hexdigest(), values[0]):
         raise rejected()
@@ -665,8 +674,9 @@ async def delete_finished(job_id: str, request: Request,
     signature covers the target; a job already gone is a success."""
     phone = _phone(request)
     retry = phone.deletion_limiter.hit(device.device_id)
-    if retry is not None:
-        raise PhoneError(429, "rate_limited", headers={"Retry-After": str(retry)})
+    if retry is not None:                 # before the body is read (4.7)
+        raise PhoneError(429, "rate_limited",
+                         headers={"Retry-After": str(retry), "Connection": "close"})
     raw = await _signed_body(request)
     _, body = parse_body(raw, DeleteFinishedBody)
     server_id, library_id = _one_query(request, "server_id"), _one_query(request, "library_id")

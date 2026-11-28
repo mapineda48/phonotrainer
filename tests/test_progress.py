@@ -340,6 +340,8 @@ def test_bodies_changed_after_signing_or_without_a_hash_are_refused(phone_app, p
     for path in (practice_target(signed), "/api/phone/progress/practice"):
         resp = signing.post(path, content=sent, headers=JSON_HEADERS)
         assert resp.status_code == 401 and resp.json()["code"] == "credential_rejected"
+        if "body_sha256" not in path:           # refused before the body is read (4.7)
+            assert resp.headers["connection"] == "close"
     library_id = phone_app.state.phone.library_id
     signed = json.dumps({"library_id": library_id, "changes": [change(job_id)]}).encode()
     sent = json.dumps({"library_id": library_id,
