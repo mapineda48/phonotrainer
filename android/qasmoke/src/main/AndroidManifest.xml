@@ -1,10 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- The tests ask the harness on the host (10.0.2.2) for the fake computer's address and pairing codes
+         (build-logic HostComputer.kt); the app under test has its own permissions. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- The test APK instruments itself and reaches the app only from outside (architecture 21.6); on API 30+ it must
          declare the one package it looks up, or package visibility hides it. -->
     <queries>
         <package android:name="com.mapineda48.phonotrainer" />
     </queries>
+
+    <application>
+        <!-- The share test's "other app": one synthetic WAV, readable only through the grant a share gives. Its
+             authority must not start with the app's package name, which the app refuses as its own. -->
+        <provider
+            android:name=".SyntheticAudioProvider"
+            android:authorities="phonotrainer.qasmoke.sharedaudio"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
 
 </manifest>

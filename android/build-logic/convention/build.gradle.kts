@@ -42,7 +42,7 @@ tasks {
   }
 }
 
-// Architecture 2.3: the ten convention plugins. Module build files apply one or two of them and list their
+// Architecture 2.3: the eleven convention plugins. Module build files apply one or two of them and list their
 // module dependencies; no build file outside build-logic configures Android, Kotlin or a version.
 gradlePlugin {
   plugins {
@@ -61,6 +61,10 @@ gradlePlugin {
     register("androidTest") {
       id = "phonotrainer.android.test"
       implementationClass = "AndroidTestConventionPlugin"
+    }
+    register("androidTestHostComputer") {
+      id = "phonotrainer.android.test.hostcomputer"
+      implementationClass = "AndroidTestHostComputerConventionPlugin"
     }
     register("androidCompose") {
       id = "phonotrainer.android.compose"
