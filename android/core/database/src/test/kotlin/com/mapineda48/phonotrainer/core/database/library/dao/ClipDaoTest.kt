@@ -207,4 +207,17 @@ class ClipDaoTest {
     assertThat(meta.delete("k")).isEqualTo(1)
     assertThat(meta.count()).isEqualTo(0)
   }
+
+  @Test
+  fun severalSyncMetaEntriesAreWrittenAndReadTogether() = runTest {
+    meta.put(SyncMetaEntity("other", "x"))
+    assertThat(meta.observeMany(listOf("server", "at")).first()).isEmpty()
+
+    meta.putAll(listOf(SyncMetaEntity("server", "srv_a"), SyncMetaEntity("at", "1")))
+    meta.putAll(listOf(SyncMetaEntity("server", "srv_b"), SyncMetaEntity("at", "2")))
+
+    assertThat(meta.observeMany(listOf("server", "at", "missing")).first().associate { it.key to it.value })
+      .containsExactly("server", "srv_b", "at", "2")
+    assertThat(meta.count()).isEqualTo(3)
+  }
 }

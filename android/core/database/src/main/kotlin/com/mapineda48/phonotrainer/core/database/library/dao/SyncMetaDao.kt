@@ -23,8 +23,16 @@ interface SyncMetaDao {
   @Query("SELECT value FROM sync_meta WHERE `key` = :key")
   fun observe(key: String): Flow<String?>
 
+  /** The entries of [keys] that exist, read together: values written by one [putAll] are never seen half new. */
+  @Query("SELECT * FROM sync_meta WHERE `key` IN (:keys)")
+  fun observeMany(keys: List<String>): Flow<List<SyncMetaEntity>>
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun put(entry: SyncMetaEntity)
+
+  /** Several entries in one statement's transaction (a listing's server id, library id and time together). */
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun putAll(entries: List<SyncMetaEntity>)
 
   @Query("DELETE FROM sync_meta WHERE `key` = :key")
   suspend fun delete(key: String): Int

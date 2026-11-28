@@ -10,6 +10,7 @@ import com.mapineda48.phonotrainer.core.domain.model.StorageBudget
 import com.mapineda48.phonotrainer.core.domain.model.StorageUsage
 import com.mapineda48.phonotrainer.core.domain.model.SyncReason
 import com.mapineda48.phonotrainer.core.domain.model.SyncState
+import com.mapineda48.phonotrainer.core.domain.model.SyncedListing
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +25,12 @@ interface SyncController {
 
   /** When the last complete listing of the paired computer was reconciled: "Last synced {time}" (F-21). */
   val lastSynced: Flow<Instant?> get() = flowOf(null)
+
+  /**
+   * [lastSynced] with the computer that listing came from (`sync_meta`'s listing server id); null before the first
+   * (CR-SYNC-LISTING).
+   */
+  val lastListing: Flow<SyncedListing?> get() = flowOf(null)
 }
 
 interface ClipRepository {
