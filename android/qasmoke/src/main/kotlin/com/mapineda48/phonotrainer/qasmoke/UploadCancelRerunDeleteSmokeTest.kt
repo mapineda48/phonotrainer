@@ -15,8 +15,9 @@ import org.junit.runner.RunWith
  *
  * On the minified app this crosses the cancel, re-run and delete calls with their bodies and serializers, the
  * request queue's operations and their work, the cancel and remove confirmations of both the request's page and
- * Requests, and the forget with its unpair call. The black box cannot see the unpair reach the computer: the phone
- * forgets it either way (spec F-22).
+ * Requests, and the forget with its unpair call. The phone forgets the computer whether or not that call succeeds (spec
+ * F-22), so the unpair is seen on the computer's side: the harness's count of paired phones that are not revoked drops
+ * by one (each earlier test paired a phone of its own, which stays paired there).
  */
 @RunWith(AndroidJUnit4::class)
 class UploadCancelRerunDeleteSmokeTest {
@@ -27,6 +28,8 @@ class UploadCancelRerunDeleteSmokeTest {
     val computer = HostComputer.computer()
     robot.pairFromFirstLaunch(computer)
     val jobsBefore = HostComputer.jobs()
+    val phonesPaired = HostComputer.phones()
+    assertWithMessage("paired phones on the computer, this one included").that(phonesPaired).isAtLeast(1)
 
     // The upload, from its request's page: cancelled while the computer has it, then "Try again", which the computer
     // answers with a new job in place of the cancelled one.
@@ -74,6 +77,11 @@ class UploadCancelRerunDeleteSmokeTest {
     robot.confirmDialog(robot.string("computer_forget_confirm"))
     robot.scrollTo(AppTags.COMPUTER_LIST, AppTags.COMPUTER_FORGOTTEN)
     robot.scrollTo(AppTags.COMPUTER_LIST, AppTags.COMPUTER_NONE)
+    // The unpair reached the computer: it revoked this phone.
+    val phonesNow = { "${HostComputer.phones()} paired phones" }
+    robot.waitUntil("the computer at ${phonesPaired - 1} paired phones", UNPAIR_TIMEOUT_MS, phonesNow) {
+      HostComputer.phones() == phonesPaired - 1
+    }
   }
 
   /**
@@ -122,5 +130,8 @@ class UploadCancelRerunDeleteSmokeTest {
 
     /** A sync pass may still run after the deletion ("Syncing…"); then the card says "Connected to …". */
     const val CONNECTED_TIMEOUT_MS = 60_000L
+
+    /** The forget sends its unpair call before the page says the computer is forgotten; this is a margin. */
+    const val UNPAIR_TIMEOUT_MS = 30_000L
   }
 }

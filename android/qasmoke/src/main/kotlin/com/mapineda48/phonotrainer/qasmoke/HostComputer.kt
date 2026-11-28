@@ -40,6 +40,13 @@ internal object HostComputer {
   /** How many jobs the fake computer holds now, of every status; a test reads it to see its deletion reach it. */
   fun jobs(): Int = ask("jobs").toInt()
 
+  /**
+   * How many paired phones the fake computer has that are not revoked; a test reads it to see its unpair reach the
+   * computer (`DELETE /api/phone/devices/self` revokes the phone), which the phone's own screens cannot show: the phone
+   * forgets the computer whether or not that call succeeds (spec F-22).
+   */
+  fun phones(): Int = ask("phones").toInt()
+
   private fun ask(command: String): String {
     val harness = checkNotNull(InstrumentationRegistry.getArguments().getString(ARGUMENT)) {
       "No \"$ARGUMENT\" instrumentation argument: run these tests with ./gradlew :qasmoke:pixel9Api36QaAndroidTest, " +
