@@ -287,6 +287,22 @@ class AddClipScreenTest {
   }
 
   @Test
+  fun aDoubleTapOnSeeRequestsLeavesTheFormOnce() {
+    // Decision I-16: a double tap changes nothing. The second tap can reach this entry during its exit transition, and a
+    // second Back would pop the Requests entry the first tap showed, replacing it with a fresh one.
+    clipboard.text = "https://youtu.be/abc"
+    route()
+    compose.onNodeWithTag(RequestsTags.ADD_PASTE).performClick()
+    compose.onNodeWithTag(RequestsTags.ADD_SUBMIT).performScrollTo().performClick()
+    compose.waitForIdle()
+
+    compose.onNodeWithTag(RequestsTags.ADD_SEE_REQUESTS).performScrollTo().performClick()
+    compose.onNodeWithTag(RequestsTags.ADD_SEE_REQUESTS).performClick()
+
+    assertThat(navigator.calls).containsExactly(RecordingNavigator.BACK, RequestsKey).inOrder()
+  }
+
+  @Test
   fun aDuplicateOpensItsRequestAndAfterAddingSeeRequestsOpensRequests() {
     val duplicate = Duplicate(RequestId("waiting"), null, "Coffee")
     requests.fake.addLinkResult = { if (it.force) AddResult.Added(RequestId("again")) else AddResult.DuplicateFound(duplicate) }
