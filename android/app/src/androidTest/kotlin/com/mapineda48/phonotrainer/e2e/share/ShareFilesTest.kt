@@ -3,6 +3,7 @@ package com.mapineda48.phonotrainer.e2e.share
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import com.google.common.truth.Truth.assertThat
 import com.mapineda48.phonotrainer.core.domain.model.RequestAction
@@ -40,13 +41,27 @@ class ShareFilesTest : ShareAreaTest() {
 
     share.awaitText(words(R.string.share_title))
     share.addToQueue()
-    share.notNowIfAsked()
-    // SH-AC14: "2 of 3 added. 1 file type isn't supported: voice.amr."
-    share.awaitText(app.resources.getQuantityString(R.plurals.share_partial_added, 3, 2, 3))
-    share.awaitText("voice.amr")
+    // SH-AC14: "2 of 3 added. 1 file type isn't supported: voice.amr.", read while the sheet shows it.
+    share.awaitPastTheQuestion(twoOfThreeAdded())
     val added = share.awaitRequests(30_000) { list -> list.size == 2 && list.all { it.state == RequestState.WAITING } }
     assertThat(added.map { it.fileName }).containsExactly("first.mp4", "second.mp4")
     assertThat(added.map { it.kind }.toSet()).containsExactly(RequestKind.FILE)
+  }
+
+  @Test
+  fun onAPhoneAlreadyAskedTheSheetSaysWhatItAddedAndClosesByItself() {
+    // The learner answered the notification question before (F-23 asks it once): nothing holds the sheet, which shows
+    // what it added for its 2 s and then gives the sharing app back (spec 8.4 item 8, SH-AC4, SH-AC14).
+    questionAlreadyAnswered()
+    share.putClip()
+    share.shareFiles(listOf(share.item(name = "first.mp4"), share.item(name = "second.mp4"), share.amrItem()))
+
+    share.addToQueue()
+    share.awaitPastTheQuestion(twoOfThreeAdded())
+    share.awaitClosed()
+    share.assertSharingAppOnTop()
+    val added = share.awaitRequests(30_000) { list -> list.size == 2 && list.all { it.state == RequestState.WAITING } }
+    assertThat(added.map { it.fileName }).containsExactly("first.mp4", "second.mp4")
   }
 
   @Test
@@ -188,4 +203,9 @@ class ShareFilesTest : ShareAreaTest() {
     val request = share.awaitRequests(60_000) { it.singleOrNull()?.state == RequestState.WAITING }.single()
     assertThat(keptFiles(request.id)).containsExactly("source.mp4")
   }
+
+  /** The sheet's one partial notice: "2 of 3 added. 1 file type isn't supported: voice.amr." (SH-AC14). */
+  private fun twoOfThreeAdded() = hasTestTag(ShareTags.PARTIAL) and
+    hasText(app.resources.getQuantityString(R.plurals.share_partial_added, 3, 2, 3), substring = true) and
+    hasText("voice.amr", substring = true)
 }

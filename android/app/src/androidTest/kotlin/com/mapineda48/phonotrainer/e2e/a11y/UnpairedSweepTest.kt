@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.navigation3.runtime.NavKey
 import androidx.test.platform.app.InstrumentationRegistry
+import com.google.common.truth.Truth.assertWithMessage
 import com.mapineda48.phonotrainer.core.domain.api.Notifier
 import com.mapineda48.phonotrainer.core.domain.api.RequestRepository
 import com.mapineda48.phonotrainer.core.domain.api.SettingsRepository
@@ -61,6 +62,7 @@ import com.mapineda48.phonotrainer.core.ui.UiTags
 import com.mapineda48.phonotrainer.e2e.PhonoRobot
 import com.mapineda48.phonotrainer.e2e.requests.RequestsRobot
 import com.mapineda48.phonotrainer.e2e.share.ShareRobot
+import com.mapineda48.phonotrainer.e2e.support.TestNotifications
 import com.mapineda48.phonotrainer.feature.connect.ConnectTags
 import com.mapineda48.phonotrainer.feature.home.HomeTags
 import com.mapineda48.phonotrainer.feature.learn.LearnTags
@@ -92,8 +94,8 @@ import org.junit.rules.Timeout
  * audited by `A11yAudit`'s scrolling audit (a label on every clickable node, a role, touch targets of 48 × 48 dp, and
  * no control left out of view). One test per destination; a failure names the state ("Settings, the Mix sheet"). The
  * share sheet is audited in each of its phases and dialogs a phone reaches alone, and the notification question in
- * its two places (each skipped, saying so, on a device where notifications are already allowed). Every state a test
- * names is waited for, never audited only if it happens to show. The states that need a computer are
+ * its two places (each test starts with notifications never allowed, whichever area allowed them before). Every state
+ * a test names is waited for, never audited only if it happens to show. The states that need a computer are
  * [SeededSweepTest]'s.
  */
 @OptIn(ExperimentalTestApi::class)
@@ -131,15 +133,14 @@ class UnpairedSweepTest {
   }
 
   /**
-   * Skips the test, saying why, unless the notification question can be asked on this device: the permission was
-   * never asked (another area of the same run may have granted it, and taking a runtime permission back would end this
-   * process).
+   * Fails, saying why, unless the notification question will be asked: notifications never allowed nor asked about,
+   * as every test starts (`PerTestIsolation` takes back the grant of another area of the same run), so the question's
+   * audits never depend on which classes ran before.
    */
-  private fun assumeTheQuestionIsAsked() {
-    assumeTrue(
-      "notifications read ${notifier.permissionState.value} on this device, so the question is never asked",
-      notifier.permissionState.value == NotificationPermission.NOT_ASKED,
-    )
+  private fun assertTheQuestionIsAsked() {
+    TestNotifications.assertNeverAllowed(InstrumentationRegistry.getInstrumentation().targetContext)
+    assertWithMessage("notifications read ${notifier.permissionState.value}, so the question would not be asked")
+      .that(notifier.permissionState.value).isEqualTo(NotificationPermission.NOT_ASKED)
   }
 
   /** Opens [key] on the current tab's stack and waits until the shell shows it. */
@@ -267,7 +268,7 @@ class UnpairedSweepTest {
   @Test
   fun addAClipsNotificationQuestion() {
     start()
-    assumeTheQuestionIsAsked()
+    assertTheQuestionIsAsked()
     val requests = RequestsRobot(compose, phono, queue)
     requests.openAddClip()
     requests.type(LINK)
@@ -588,7 +589,7 @@ class UnpairedSweepTest {
   @Test
   fun theShareSheetsNotificationQuestion() {
     val robot = startSharing(notificationsAsked = false)
-    assumeTheQuestionIsAsked()
+    assertTheQuestionIsAsked()
     robot.shareText("A scene to study $LINK")
     robot.addToQueue()
     robot.awaitText(sweep.words(ShareR.string.share_notify_title))

@@ -5,7 +5,9 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mapineda48.phonotrainer.core.common.files.FileLayout
 import com.mapineda48.phonotrainer.core.datastore.pairing.PairingStore
+import com.mapineda48.phonotrainer.core.domain.api.NotificationPermissionAsker
 import com.mapineda48.phonotrainer.core.domain.api.RequestRepository
+import com.mapineda48.phonotrainer.core.domain.api.SettingsRepository
 import com.mapineda48.phonotrainer.core.domain.model.DeviceId
 import com.mapineda48.phonotrainer.core.domain.model.HostPort
 import com.mapineda48.phonotrainer.core.domain.model.LibraryId
@@ -38,6 +40,10 @@ abstract class ShareAreaTest {
 
   @Inject lateinit var pairing: PairingStore
 
+  @Inject lateinit var userSettings: SettingsRepository
+
+  @Inject lateinit var notificationQuestion: NotificationPermissionAsker
+
   protected lateinit var share: ShareRobot
 
   protected val app: Context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -56,6 +62,15 @@ abstract class ShareAreaTest {
 
   /** The words of a string resource of the app (tests find nodes by resource, never by literal text). */
   protected fun words(id: Int, vararg args: Any): String = app.getString(id, *args)
+
+  /**
+   * The learner answered the notification question before (F-23 asks it once, architecture 13), so no share asks it;
+   * returns once the app says it will not.
+   */
+  protected fun questionAlreadyAnswered() {
+    runBlocking { userSettings.update { it.copy(notificationsAsked = true) } }
+    compose.waitUntil(ShareRobot.TIMEOUT_MS) { !notificationQuestion.shouldAsk.value }
+  }
 
   /**
    * The computer's declared upload limit (spec 8.3: "larger than your computer accepts"). The pairing record is

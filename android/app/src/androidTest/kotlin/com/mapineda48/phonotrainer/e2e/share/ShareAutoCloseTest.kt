@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import com.google.common.truth.Truth.assertThat
+import com.mapineda48.phonotrainer.e2e.support.TestNotifications
 import com.mapineda48.phonotrainer.feature.share.R
 import dagger.hilt.android.testing.HiltAndroidTest
 import org.junit.Assume.assumeTrue
@@ -20,10 +21,9 @@ import org.junit.Test
 class ShareAutoCloseTest : ShareAreaTest() {
   @Before
   fun notificationsNotYetAllowed() {
-    // The question is asked only while notifications are not allowed; another area may have granted them, and taking
-    // a runtime permission back would end this process.
-    val granted = app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-    assumeTrue("notifications are already allowed on this device", !granted)
+    // The question and the system's dialog come only while notifications are not allowed: every test starts so, as on
+    // a fresh install, whichever area allowed them before (PerTestIsolation takes the grant back).
+    TestNotifications.assertNeverAllowed(app)
   }
 
   @Test
