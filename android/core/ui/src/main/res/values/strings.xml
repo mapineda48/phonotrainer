@@ -8,6 +8,8 @@
     <string name="ui_explain_label">What\'s this: %1$s</string>
     <string name="ui_explain_learn_more">Learn more</string>
     <string name="ui_explain_close">Close</string>
+    <!-- A sheet's drag handle, a control in Material 3 (a click and "Dismiss"): Material's own label for it. -->
+    <string name="ui_sheet_handle">Drag handle</string>
     <string name="ui_advice_produce">Safe to produce</string>
     <string name="ui_advice_understand">Recognize only</string>
     <string name="ui_advice_with_register">%1$s · %2$s</string>
