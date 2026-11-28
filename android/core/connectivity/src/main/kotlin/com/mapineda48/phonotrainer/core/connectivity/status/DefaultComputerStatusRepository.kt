@@ -20,6 +20,7 @@ import com.mapineda48.phonotrainer.core.domain.model.DecoderInfo
 import com.mapineda48.phonotrainer.core.domain.model.NetworkSnapshot
 import com.mapineda48.phonotrainer.core.domain.model.PairedComputer
 import com.mapineda48.phonotrainer.core.domain.model.RequestCounts
+import com.mapineda48.phonotrainer.core.domain.model.ServerId
 import com.mapineda48.phonotrainer.core.domain.model.SyncState
 import com.mapineda48.phonotrainer.core.domain.model.remote.ComputerHealth
 import com.mapineda48.phonotrainer.core.domain.spi.NetworkMonitor
@@ -72,7 +73,7 @@ internal class DefaultComputerStatusRepository @Inject constructor(
   /** What [pairedState] is made of, changed together under [pairedLock] so neither change can undo the other. */
   private val pairedLock = Any()
   private var pairing: PairedComputer? = null
-  private var lastListing: Instant? = null
+  private var lastListing: LastListing? = null
 
   private val pending: StateFlow<Pending> = combine(
     deferred(PENDING_UNKNOWN) { requests.get().counts() }.onStart { emit(RequestCounts(0, 0, 0, 0)) },
@@ -122,7 +123,7 @@ internal class DefaultComputerStatusRepository @Inject constructor(
         }
     }
     scope.launch {
-      deferred(LAST_SYNC_UNKNOWN) { sync.get().lastSynced }.distinctUntilChanged().collect { publishListing(it) }
+      deferred(LAST_SYNC_UNKNOWN) { sync.get().listings() }.distinctUntilChanged().collect { publishListing(it) }
     }
     scope.launch {
       appForeground.foreground.collect { foreground ->
@@ -169,10 +170,10 @@ internal class DefaultComputerStatusRepository @Inject constructor(
     pairedState.value = computer?.syncedAt(lastListing)
   }
 
-  /** When the sync engine last reconciled a complete listing ([at], null before the first): "Last synced" (F-21, F-22). */
-  private fun publishListing(at: Instant?) = synchronized(pairedLock) {
-    lastListing = at
-    pairedState.value = pairing?.syncedAt(at)
+  /** The sync engine's last complete listing ([listing], null before the first): "Last synced" (F-21, F-22). */
+  private fun publishListing(listing: LastListing?) = synchronized(pairedLock) {
+    lastListing = listing
+    pairedState.value = pairing?.syncedAt(listing)
   }
 
   /**
@@ -216,12 +217,27 @@ internal fun PairingRecord.toTarget(): ProbeTarget =
   ProbeTarget(serverId, ComputerNames.clean(serverName), deviceId, address)
 
 /**
- * This pairing with its "Last synced" time: [listing], when the sync engine last reconciled a complete listing
- * ([SyncController.lastSynced], CR-WP08-1). A listing older than the pairing belongs to an earlier one, perhaps with
- * another computer (forgetting a computer keeps the engine's record), so it is not this computer's and gives none.
+ * A complete listing the sync engine reconciled: [at], and the computer it came from, [serverId], when the engine
+ * says (null: it does not; `sync_meta` keeps the server id, but `SyncController` gives only the time, CR-WP08-1).
  */
-internal fun PairedComputer.syncedAt(listing: Instant?): PairedComputer =
-  copy(lastSync = listing?.takeUnless { it.isBefore(pairedAt) })
+internal data class LastListing(val serverId: ServerId?, val at: Instant)
+
+/**
+ * The sync engine's listings as "Last synced" reads them: [SyncController.lastSynced], whose computer is not said.
+ * A `SyncController` that names it (change request in WP-07's hand-off) replaces this source, and nothing else here.
+ */
+internal fun SyncController.listings(): Flow<LastListing?> = lastSynced.map { at -> at?.let { LastListing(null, it) } }
+
+/**
+ * This pairing with its "Last synced" time: when the sync engine last reconciled a complete listing of this computer
+ * (CR-WP08-1). A listing that names its computer counts when it is this computer's, however old ("Connect again" with
+ * the same computer keeps its time), and never when it is another's, however recent (a pass for a forgotten computer
+ * that ends after this pairing). A listing that does not name it counts only from the pairing on: an older one belongs
+ * to an earlier pairing, perhaps with another computer (forgetting a computer keeps the engine's record).
+ */
+internal fun PairedComputer.syncedAt(listing: LastListing?): PairedComputer = copy(
+  lastSync = listing?.takeIf { it.serverId?.let { from -> from == serverId } ?: !it.at.isBefore(pairedAt) }?.at,
+)
 
 /** The pairing as stored, with no sync time: the repository adds it ([syncedAt]). */
 internal fun PairingRecord.toPaired(): PairedComputer = PairedComputer(

@@ -12,8 +12,11 @@ import com.mapineda48.phonotrainer.core.domain.model.PairedComputer
 import com.mapineda48.phonotrainer.core.domain.model.PairingTarget
 import com.mapineda48.phonotrainer.core.domain.model.ServerId
 import com.mapineda48.phonotrainer.core.testing.computer.FakeComputer
+import com.mapineda48.phonotrainer.core.testing.fake.sync.FakeSyncController
+import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -160,20 +163,49 @@ class LastSyncTest {
     assertThat(h.status.status.value).isEqualTo(connected)
   }
 
+  private val pairedAt = Instant.parse("2026-10-10T09:00:00Z")
+  private val desk = ServerId("srv_0123456789abcdef")
+  private val pairedComputer = PairedComputer(
+    serverId = desk, name = "Study desk", deviceId = DeviceId("dev_01"),
+    deviceName = "Pixel 9", address = HostPort("192.0.2.10", 8000), libraryId = LibraryId("lib_01"),
+    pairedAt = pairedAt, lastSeen = null, lastSync = Instant.parse("2026-10-11T09:00:00Z"), apiVersion = 6,
+    capabilities = null,
+  )
+
   @Test
-  fun aListingCountsFromTheMomentOfThePairingOn() {
-    val pairedAt = Instant.parse("2026-10-10T09:00:00Z")
-    val computer = PairedComputer(
-      serverId = ServerId("srv_0123456789abcdef"), name = "Study desk", deviceId = DeviceId("dev_01"),
-      deviceName = "Pixel 9", address = HostPort("192.0.2.10", 8000), libraryId = LibraryId("lib_01"),
-      pairedAt = pairedAt, lastSeen = null, lastSync = Instant.parse("2026-10-11T09:00:00Z"), apiVersion = 6,
-      capabilities = null,
-    )
+  fun aListingThatDoesNotNameItsComputerCountsFromTheMomentOfThePairingOn() {
+    val computer = pairedComputer
+    fun at(time: Instant) = LastListing(serverId = null, at = time)
 
     assertThat(computer.syncedAt(null).lastSync).isNull()
-    assertThat(computer.syncedAt(pairedAt.minusMillis(1)).lastSync).isNull()
-    assertThat(computer.syncedAt(pairedAt).lastSync).isEqualTo(pairedAt)
-    assertThat(computer.syncedAt(pairedAt.plusSeconds(90)).lastSync).isEqualTo(pairedAt.plusSeconds(90))
-    assertThat(computer.syncedAt(pairedAt).copy(lastSync = null)).isEqualTo(computer.copy(lastSync = null))
+    assertThat(computer.syncedAt(at(pairedAt.minusMillis(1))).lastSync).isNull()
+    assertThat(computer.syncedAt(at(pairedAt)).lastSync).isEqualTo(pairedAt)
+    assertThat(computer.syncedAt(at(pairedAt.plusSeconds(90))).lastSync).isEqualTo(pairedAt.plusSeconds(90))
+    assertThat(computer.syncedAt(at(pairedAt)).copy(lastSync = null)).isEqualTo(computer.copy(lastSync = null))
+  }
+
+  @Test
+  fun aListingThatNamesItsComputerCountsWhenItIsThisComputersHoweverOldAndNeverWhenItIsAnothers() {
+    val kitchen = ServerId("srv_fedcba9876543210")
+    val beforeThePairing = pairedAt.minus(Duration.ofDays(2))
+    val afterThePairing = pairedAt.plusSeconds(30)
+
+    // "Connect again" with the same computer: its last listing, from before this pairing, is still its last sync.
+    assertThat(pairedComputer.syncedAt(LastListing(desk, beforeThePairing)).lastSync).isEqualTo(beforeThePairing)
+    assertThat(pairedComputer.syncedAt(LastListing(desk, afterThePairing)).lastSync).isEqualTo(afterThePairing)
+    // A pass for a computer forgotten since, ending after this pairing: not this computer's sync.
+    assertThat(pairedComputer.syncedAt(LastListing(kitchen, afterThePairing)).lastSync).isNull()
+    assertThat(pairedComputer.syncedAt(LastListing(kitchen, beforeThePairing)).lastSync).isNull()
+  }
+
+  @Test
+  fun theSyncEnginesListingsDoNotNameTheirComputerUntilSyncControllerDoes() = runTest {
+    val sync = FakeSyncController()
+    val synced = Instant.parse("2026-10-10T09:05:00Z")
+    sync.lastSyncedFlow.value = synced
+
+    assertThat(sync.listings().first()).isEqualTo(LastListing(serverId = null, at = synced))
+    sync.lastSyncedFlow.value = null
+    assertThat(sync.listings().first()).isNull()
   }
 }
