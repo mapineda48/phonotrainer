@@ -2,6 +2,7 @@ package com.mapineda48.phonotrainer.e2e.flows
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performClick
 import com.google.common.truth.Truth.assertThat
@@ -16,12 +17,15 @@ import com.mapineda48.phonotrainer.core.navigation.ConnectKey
 import com.mapineda48.phonotrainer.core.navigation.ConnectMode
 import com.mapineda48.phonotrainer.core.navigation.YourComputerKey
 import com.mapineda48.phonotrainer.core.testing.computer.FixtureClips
+import com.mapineda48.phonotrainer.core.ui.R as UiR
 import com.mapineda48.phonotrainer.core.ui.UiTags
 import com.mapineda48.phonotrainer.e2e.PhonoRobot
 import com.mapineda48.phonotrainer.e2e.connect.ConnectRobot
+import com.mapineda48.phonotrainer.e2e.library.LibraryRobot
 import com.mapineda48.phonotrainer.e2e.settings.SettingsRobot
 import com.mapineda48.phonotrainer.e2e.watch.WatchRobot
 import com.mapineda48.phonotrainer.feature.connect.ConnectTags
+import com.mapineda48.phonotrainer.feature.library.LibraryTags
 import com.mapineda48.phonotrainer.feature.settings.SettingsTags
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.flow.first
@@ -38,6 +42,12 @@ import org.junit.Test
  * computer (its "Connect", the computer found on the Wi-Fi, a new code) keeps them: the new pairing's sync lists the
  * same jobs, no clip is doubled and not a byte of them is downloaded again, and they play. Only the computer's address
  * was contacted (X-AC1).
+ *
+ * They also keep their tag: architecture 7.3 has a listing never touch a clip of a forgotten computer, so after pairing
+ * again with that same computer the Library still says "From a computer you forgot" on both, and their rows are never
+ * updated or removed by its listings. This flow asserts that rule as the architecture states it; whether pairing again
+ * with the same server id should give the clips back to that computer (spec 7.4, "Re-pairing with the same computer
+ * keeps everything") is an open question to the architect (work-plan WP-19 hand-off).
  */
 @OptIn(ExperimentalTestApi::class)
 @HiltAndroidTest
@@ -91,13 +101,28 @@ class ForgetRepairFlowTest : FlowTest() {
       computer.requests.drop(beforeRepair).count { it.path == LIBRARY } >= 2 && sync.state.value == SyncState.Idle
     }
     seeder.workDriver.runEnqueued(periodic = false).forEach { seeder.workDriver.awaitFinished(it) }
-    clipsOf(ids).forEach { clip -> assertThat(clip.availability).isEqualTo(ClipAvailability.OnThisPhone) }
+    clipsOf(ids).forEach { clip ->
+      assertThat(clip.availability).isEqualTo(ClipAvailability.OnThisPhone)
+      assertThat(clip.origin).isEqualTo(ClipOrigin.FORGOTTEN_COMPUTER)
+    }
     val refetched = computer.requests.drop(beforeRepair).filter { "/artifacts/" in it.path }
     assertThat(refetched).isEmpty()
 
     // And they play.
     connect.tapIn(ConnectTags.SUCCESS_ACTION)
     WatchRobot(compose, phono).openInOrder(ids.first()).waitForPlaying(true)
+
+    // The Library tags both as from a computer this phone forgot, the same computer it is paired with again (the row's
+    // one sentence, which TalkBack reads and which carries the tag shown under its title).
+    val library = LibraryRobot(compose, phono).open()
+    library.awaitTotal(ids.size)
+    val forgotten = words(UiR.string.clip_origin_forgotten)
+    ids.forEach { id ->
+      library.scrollTo(id)
+      val inRow = hasAnyAncestor(hasTestTag(LibraryTags.row(id)))
+      val tagged = hasContentDescription(forgotten, substring = true) and inRow
+      assertThat(compose.onAllNodes(tagged, useUnmergedTree = true).fetchSemanticsNodes()).isNotEmpty()
+    }
 
     assertOnlyTheComputerWasContacted()
   }
