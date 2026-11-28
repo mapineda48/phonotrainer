@@ -33,7 +33,7 @@ import org.gradle.kotlin.dsl.registerIfAbsent
  * harness, through that socket:
  * - `computer`: the fake computer's address as the emulator types it and the id of its seeded clip
  *   (`ok 10.0.2.2:41234 <job id>`); the first command starts `scripts/device-qa/host_computer.py` and waits until it
- *   says "ready";
+ *   says "ready" (its synthetic analyses take [ANALYSIS_SECONDS] s, so a test sees an upload being analyzed);
  * - `pair`: a fresh pairing code (`ok <six digits>`), which the harness gets by sending `pair` to the fake computer's
  *   standard input. A code lives five minutes and is single use, so each test asks for its own right before typing
  *   it; the code goes only through the two pipes and the socket, never to a file or to the build's log.
@@ -66,6 +66,16 @@ internal const val HOST_COMPUTER_SCRIPT = "scripts/device-qa/host_computer.py"
 /** The emulator's alias of this computer's loopback (server-contract 12). */
 internal const val EMULATOR_HOST = "10.0.2.2"
 
+/**
+ * How long each synthetic analysis takes (the seeded clip is made without pacing): long enough for a test to see an
+ * upload being analyzed and its progress, short enough for a smoke.
+ */
+internal const val ANALYSIS_SECONDS = 15
+
+/** The fake computer on a free port, with no bytecode written; it prints the emulator's address of that port. */
+internal fun hostComputerCommand(launcher: String, script: String): List<String> =
+  listOf(launcher, "-B", script, "--port", "0", "--analysis-seconds", ANALYSIS_SECONDS.toString())
+
 /** Windows has no `python3` (its name there is the Store's installer stub); Linux and macOS may have no `python`. */
 internal fun defaultPythonLauncher(os: String = System.getProperty("os.name").orEmpty()): String =
   if (os.startsWith("Windows", ignoreCase = true)) "python" else "python3"
@@ -95,7 +105,7 @@ abstract class HostComputerService : BuildService<HostComputerService.Params>, A
   @Synchronized
   fun harnessAddress(): String {
     val running = harness ?: HostComputerHarness(log) {
-      FakeComputerProcess.start(listOf(parameters.launcher.get(), "-B", parameters.script.get(), "--port", "0"), log)
+      FakeComputerProcess.start(hostComputerCommand(parameters.launcher.get(), parameters.script.get()), log)
     }.also {
       harness = it
       log.lifecycle("host-side fake computer harness: {} from the emulator", "$EMULATOR_HOST:${it.port}")

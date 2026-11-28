@@ -94,6 +94,13 @@ class HostComputerTest {
   }
 
   @Test
+  fun theFakeComputerRunsOnAFreePortWithPacedAnalysesAndNoBytecode() {
+    assertThat(hostComputerCommand("python", "/repo/android/$HOST_COMPUTER_SCRIPT")).containsExactly(
+      "python", "-B", "/repo/android/scripts/device-qa/host_computer.py", "--port", "0", "--analysis-seconds", "15",
+    ).inOrder()
+  }
+
+  @Test
   fun windowsStartsItWithPythonAndEveryOtherSystemWithPython3() {
     assertThat(defaultPythonLauncher("Windows 11")).isEqualTo("python")
     assertThat(defaultPythonLauncher("Linux")).isEqualTo("python3")
