@@ -114,12 +114,29 @@ class ApkChecksTest {
   @Test
   fun zipalignComesFromThePluginsBuildToolsOrElseTheNewestInstalled() {
     val sdk = temporary.newFolder("sdk")
-    listOf("34.0.0", "36.0.0", "9.0.0").forEach { tool(sdk, "build-tools/$it/zipalign") }
+    listOf("35.0.1", "36.0.0", "9.0.0").forEach { tool(sdk, "build-tools/$it/zipalign") }
     tool(sdk, "build-tools/37.0.0-rc1/other")
 
-    assertThat(ApkChecks.zipalign(sdk, "34.0.0", windows = false)).isEqualTo(File(sdk, "build-tools/34.0.0/zipalign"))
+    assertThat(ApkChecks.zipalign(sdk, "35.0.1", windows = false)).isEqualTo(File(sdk, "build-tools/35.0.1/zipalign"))
     assertThat(ApkChecks.zipalign(sdk, "35.0.0", windows = false)).isEqualTo(File(sdk, "build-tools/36.0.0/zipalign"))
     assertThat(ApkChecks.zipalign(sdk, null, windows = true)).isNull()
+  }
+
+  @Test
+  fun olderBuildToolsThanTheFirstWithPageAlignmentAreNeverUsedAndTheTaskSaysWhatToInstall() {
+    val sdk = temporary.newFolder("sdk")
+    listOf("34.0.0", "30.0.3").forEach { tool(sdk, "build-tools/$it/zipalign") }
+
+    // An older zipalign has no -P: its usage text would read as an alignment failure.
+    assertThat(ApkChecks.zipalign(sdk, "34.0.0", windows = false)).isNull()
+    assertThat(ApkChecks.zipalign(sdk, null, windows = false)).isNull()
+    assertThat(ApkChecks.missingZipalign(sdk, "34.0.0")).contains(
+      "install build tools 35.0.0 or newer (sdkmanager \"build-tools;36.0.0\")",
+    )
+    assertThat(ApkChecks.missingZipalign(sdk, "36.1.0")).contains("(sdkmanager \"build-tools;36.1.0\")")
+
+    tool(sdk, "build-tools/35.0.0/zipalign")
+    assertThat(ApkChecks.zipalign(sdk, "34.0.0", windows = false)).isEqualTo(File(sdk, "build-tools/35.0.0/zipalign"))
   }
 
   @Test

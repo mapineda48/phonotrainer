@@ -134,6 +134,8 @@ internal class ComputerCore(
   // Job store and uploads (6.3 to 6.7).
   val jobs = TreeMap<String, Job>()
   private var nextSeq = 0L
+  /** The id endings the next jobs take instead of random ones (`FakeComputer.nextJobIdEndings`), first in first out. */
+  val pinnedIdEndings = ArrayDeque<String>()
   /** Upload sessions by key alone, as the server names their files (3.2): a key belongs to one device at a time. */
   val sessions = LinkedHashMap<String, UploadSession>()
   val inFlight = mutableListOf<BodyWatch>()
@@ -145,6 +147,8 @@ internal class ComputerCore(
   val truncations = mutableListOf<FaultRule>()
   val corruptions = mutableListOf<FaultRule>()
   val stalls = mutableListOf<FaultRule>()
+  /** `FakeComputer.revokeDeviceOn`: a matching request revokes every paired phone before the computer reads it. */
+  val revocations = mutableListOf<FaultRule>()
   val calls = mutableListOf<RecordedCall>()
 
   var bindHost = "127.0.0.1"
@@ -201,6 +205,9 @@ internal class ComputerCore(
     sweepIdleBodies()
     expireUploads()
     takeRule(faults, call.method, call.rawPath)?.let { return faultResponse(it) }
+    takeRule(revocations, call.method, call.rawPath)?.let {
+      devices.values.filter { it.revokedAtMillis == null }.forEach { it.revokedAtMillis = clock.nowMillis() }
+    }
     if (apiVersion < API_VERSION_CORE) return oldServer(call)
     val route = try {
       admit(call)
@@ -670,6 +677,11 @@ internal class ComputerCore(
 
   private fun newJobId(): String {
     val stamp = JOB_STAMP.format(Instant.ofEpochMilli(serverNowMillis()))
+    pinnedIdEndings.removeFirstOrNull()?.let { ending ->
+      val id = "$stamp-$ending"
+      check(id !in jobs) { "the pinned job id $id is taken" }
+      return id
+    }
     while (true) {
       val id = "$stamp-${PhoneCrypto.hex(random.nextBytes(2))}"
       if (id !in jobs) return id

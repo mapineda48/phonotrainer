@@ -252,6 +252,17 @@ class FakeComputer(
     }
   }
 
+  /**
+   * The next request whose path matches [path] (as [failNext] matches; [method] optional) revokes every paired phone
+   * just before the computer reads it, as `phonotrainer phone revoke` run at that moment would: that request, if it is
+   * signed, and every later one get `401 credential_rejected`, while the requests before it were answered as usual.
+   * A test makes one call the first to meet the revocation, where the phone's calls follow each other too closely
+   * for [revokeDevice] between them (QT-8: a file's upload, right after the listing of the pass that scheduled it).
+   */
+  fun revokeDeviceOn(path: String, method: String? = null) = locked {
+    core.revocations += FaultRule(method, path, times = 1)
+  }
+
   /** A different computer at this address (QT-11): a new server id and, by default, no paired phones. */
   fun changeServerId(forgetDevices: Boolean = true) = locked {
     core.serverId = core.newId("srv_")
@@ -325,6 +336,17 @@ class FakeComputer(
 
   /** How the SSRF guard resolves [host] in links (server-contract 4.5); names are public by default. */
   fun linkHost(host: String, answer: LinkHostAnswer) = locked { core.linkHosts[host.lowercase(Locale.ROOT)] = answer }
+
+  /**
+   * The next jobs this computer creates (a phone's link or upload, a re-run, [addJob]) end their ids with [endings], in
+   * order, instead of random hex: `<yyyyMMdd-HHmmss>-<ending>`. Jobs made within one second are ordered by that random
+   * part on the job channel's snapshot, which comes ordered by id (server-contract 7), so a test that needs an id order
+   * other than the order of acceptance pins it here (QT-12).
+   */
+  fun nextJobIdEndings(vararg endings: String) = locked {
+    endings.forEach { require(JOB_ID_ENDING.matches(it)) { "a job id ends with four lowercase hex digits, not $it" } }
+    core.pinnedIdEndings.addAll(endings)
+  }
 
   // ---------------------------------------------------------------------------------------------------------------
   // Computer-side job events
@@ -591,6 +613,7 @@ class FakeComputer(
     const val DEFAULT_NAME = "PhonoTrainer computer"
 
     private const val MILLIS = 1_000L
+    private val JOB_ID_ENDING = Regex("[0-9a-f]{4}")
     private const val CODE_SPACE = 1_000_000
     private const val CODE_DIGITS = 6
     private const val MAX_PERCENT = 100

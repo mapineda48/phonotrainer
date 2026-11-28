@@ -41,7 +41,7 @@ abstract class VerifyReleaseApk : DefaultTask() {
   @get:Internal
   abstract val sdkDirectory: DirectoryProperty
 
-  /** The build tools the Android plugin builds with; zipalign falls back to the newest installed ones. */
+  /** The build tools the Android plugin builds with; zipalign falls back to the newest installed ones (35.0.0 on). */
   @get:Input
   @get:Optional
   abstract val buildToolsVersion: Property<String>
@@ -70,8 +70,7 @@ abstract class VerifyReleaseApk : DefaultTask() {
         "(sdkmanager \"cmdline-tools;latest\") to measure the release APK (NFR-03)",
     )
     val zipalign = ApkChecks.zipalign(sdk, buildToolsVersion.orNull, windows) ?: throw GradleException(
-      "zipalign is not installed under $sdk/build-tools: install build tools 35.0.0 or newer " +
-        "(sdkmanager \"build-tools;${buildToolsVersion.orNull ?: "36.0.0"}\") to check 16 KB alignment",
+      ApkChecks.missingZipalign(sdk, buildToolsVersion.orNull),
     )
 
     val fileBytes = bytes(apkanalyzer, "file-size", apk)

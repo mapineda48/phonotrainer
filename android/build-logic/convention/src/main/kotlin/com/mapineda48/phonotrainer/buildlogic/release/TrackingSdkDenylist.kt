@@ -49,8 +49,16 @@ object TrackingSdkDenylist {
     Rule("com.google.android.gms", Kind.ANALYTICS, "play-services-appset"),
     Rule("com.google.android.gms", Kind.ADVERTISING, "play-services-ads"),
     Rule("com.google.android.gms", Kind.CLOUD, "play-services-cloud-messaging"),
+    // The legacy cloud messaging modules, and Google's logging and experiment telemetry.
+    Rule("com.google.android.gms", Kind.CLOUD, "play-services-gcm"),
+    Rule("com.google.android.gms", Kind.CLOUD, "play-services-iid"),
+    Rule("com.google.android.gms", Kind.TELEMETRY, "play-services-clearcut"),
+    Rule("com.google.android.gms", Kind.TELEMETRY, "play-services-phenotype"),
     Rule("com.google.android.ump", Kind.ADVERTISING),
     Rule("com.google.cloud", Kind.CLOUD),
+    // Google's API clients (Drive, Sheets and the other google-api-services-* libraries).
+    Rule("com.google.api-client", Kind.CLOUD),
+    Rule("com.google.apis", Kind.CLOUD),
     // Crash and error reporting.
     Rule("com.crashlytics", Kind.CRASH),
     Rule("io.fabric", Kind.CRASH),

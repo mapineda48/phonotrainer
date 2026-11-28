@@ -20,6 +20,10 @@ import org.junit.Test
  * computer process restarts. All three are re-run once by themselves, in their original order, and no duplicate job
  * exists: each request has one job, which replaced its interrupted one. "By themselves" is what time does: the restart
  * closes the job channel, the phone checks again 5 s later (spec 7.5) and finds the computer; no "Sync now".
+ *
+ * The three jobs are made within one second, and the job channel's snapshot after the restart comes ordered by job id
+ * (server-contract 7), so their ids are pinned to sort against their acceptance ([ID_ENDINGS]): a phone that re-ran
+ * them in the snapshot's order would re-run the third first, whatever the fake computer's random stream gives.
  */
 @HiltAndroidTest
 class Qt12RestartWithALineTest : QueueTortureTest() {
@@ -28,11 +32,14 @@ class Qt12RestartWithALineTest : QueueTortureTest() {
     queue.allowNotifications()
     phono.launch()
     queue.pair()
+    queue.computer.nextJobIdEndings(*ID_ENDINGS)
     val ids = queue.shareVideos(FILES.mapIndexed { index, name -> name to QueueRobot.bytes(FILE_BYTES, salt = 12 + index) })
     val accepted = queue.awaitQueue("the three files accepted by the computer") { list ->
       list.size == FILES.size && list.all { it.jobId != null }
     }
     val first = ids.map { id -> accepted.single { it.id == id }.jobId!! }
+    assertWithMessage("the first jobs' ids, pinned to sort against their acceptance").that(first.map { it.value })
+      .isInStrictOrder(reverseOrder<String>())
 
     // The first analyzing, the other two in line behind it.
     queue.computer.progress(first[0], JobStage.TRANSCRIBE, ANALYZED_PERCENT)
@@ -87,6 +94,9 @@ class Qt12RestartWithALineTest : QueueTortureTest() {
 
   private companion object {
     val FILES = listOf("First in line.mp4", "Second in line.mp4", "Third in line.mp4")
+
+    /** The first job's id ends highest, the third's lowest: the snapshot's order is the reverse of acceptance. */
+    val ID_ENDINGS = arrayOf("ccc3", "bbb2", "aaa1")
     const val FILE_BYTES = 40 * 1024
     const val ANALYZED_PERCENT = 30
     const val CREATED = 201

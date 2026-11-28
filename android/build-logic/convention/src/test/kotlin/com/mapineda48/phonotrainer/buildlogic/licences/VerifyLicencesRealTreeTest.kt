@@ -17,6 +17,8 @@ import org.junit.rules.TemporaryFolder
  * `THIRD-PARTY-NOTICES.md`, `:core:designsystem`'s `assets/licenses/` and `res/font/`. It passes on them as they are,
  * and each planted fault of work-plan WP-19's proof (X-AC3) fails it: a library missing from 7.2, a 7.2 row with no
  * library, a font file missing from `bundled.json`, a wrong font SHA-256, a 7.3 row missing, a licence text missing.
+ * Each fault is planted on a component the copied `bundled.json` names, so a font added, renamed or updated in a
+ * consistent tree (WP-03) changes nothing here.
  *
  * The build-logic test task names the three paths (relative to its working directory, build-logic/convention). The
  * release report is the app's generated asset, which an included build cannot ask for; here it is made from the real
@@ -31,6 +33,9 @@ class VerifyLicencesRealTreeTest {
   private lateinit var fonts: File
   private lateinit var libraries: List<Map<String, String>>
 
+  /** The components of the copied `bundled.json`; each fault is planted on whatever the tree holds when it runs. */
+  private lateinit var bundled: List<LicenceCheck.Bundled>
+
   @Before
   fun copyTheRealTree() {
     val copy = temporary.newFolder("tree")
@@ -38,16 +43,19 @@ class VerifyLicencesRealTreeTest {
     licences = File(copy, "licenses").also { realPath("licences").copyRecursively(it) }
     fonts = File(copy, "font").also { realPath("fonts").copyRecursively(it) }
     libraries = LicenceCheck.table(LicenceCheck.section(notices.readText(), LicenceCheck.LIBRARIES_HEADING)!!)
+    bundled = LicenceCheck.parseBundled(File(licences, BUNDLED_JSON).readText())
   }
 
   @Test
   fun theRealTreePasses() {
     val result = verify(report(libraries))
 
-    // Not vacuous: the real 7.2 lists the app's runtime libraries, and bundled.json the three fonts and Lucide.
+    // Not vacuous: the real 7.2 lists the app's runtime libraries, and bundled.json at least one font with its files.
     assertThat(libraries.size).isAtLeast(100)
+    assertThat(fontComponents()).isNotEmpty()
     assertThat(result.readLines().first()).isEqualTo(
-      "Licence check passed: ${libraries.size} runtime libraries (notices 7.2), 4 bundled components (notices 7.3).",
+      "Licence check passed: ${libraries.size} runtime libraries (notices 7.2), ${bundled.size} bundled components " +
+        "(notices 7.3).",
     )
   }
 
@@ -69,39 +77,53 @@ class VerifyLicencesRealTreeTest {
 
   @Test
   fun aFontFileMissingFromBundledJsonFails() {
-    File(fonts, "charis_regular.ttf").copyTo(File(fonts, "charis_planted.ttf"))
+    val shipped = fontComponents().first().fonts.keys.first()
+    val planted = "planted_${shipped.substringBeforeLast('.')}.${shipped.substringAfterLast('.')}"
+    File(fonts, shipped).copyTo(File(fonts, planted))
 
     assertThat(failure(report(libraries)))
-      .contains("Font file charis_planted.ttf ships in res/font/ but bundled.json does not list it")
+      .contains("Font file $planted ships in res/font/ but bundled.json does not list it")
   }
 
   @Test
   fun aWrongFontSha256Fails() {
-    val font = File(fonts, "newsreader.ttf")
+    val component = fontComponents().last()
+    val name = component.fonts.keys.first()
+    val font = File(fonts, name)
     font.writeBytes(font.readBytes().also { it[it.size - 1] = (it[it.size - 1] + 1).toByte() })
 
-    assertThat(failure(report(libraries))).contains("The SHA-256 of newsreader.ttf differs from bundled.json (`Newsreader`)")
+    assertThat(failure(report(libraries)))
+      .contains("The SHA-256 of $name differs from bundled.json (`${component.name}`)")
   }
 
   @Test
   fun a73RowMissingFails() {
-    notices.writeText(notices.readLines().filterNot { it.startsWith("| Charis |") }.joinToString("\n"))
+    val component = bundled.first()
+    val row = LicenceCheck.section(notices.readText(), LicenceCheck.BUNDLED_HEADING)!!
+      .single { it.trim().removePrefix("|").substringBefore('|').trim() == component.name }
+    notices.writeText(notices.readLines().filterNot { it == row }.joinToString("\n"))
 
-    assertThat(failure(report(libraries))).contains("Notices 7.3 is missing `Charis` 7.000 (OFL-1.1)")
+    assertThat(failure(report(libraries)))
+      .contains("Notices 7.3 is missing `${component.name}` ${component.version} (${component.licence})")
   }
 
   @Test
   fun aLicenceTextMissingFails() {
-    assertThat(File(licences, "charis-OFL.txt").delete()).isTrue()
+    val component = bundled.first()
+    assertThat(File(licences, component.licenceFile).delete()).isTrue()
 
     assertThat(failure(report(libraries)))
-      .contains("The licence text charis-OFL.txt of `Charis` is missing from assets/licenses/")
+      .contains("The licence text ${component.licenceFile} of `${component.name}` is missing from assets/licenses/")
   }
 
   // -----------------------------------------------------------------------------------------------------------------
 
   private fun failure(report: File): String =
     assertThrows(GradleException::class.java) { verify(report) }.message.orEmpty()
+
+  /** The font families of `bundled.json` that list files, in its order. */
+  private fun fontComponents(): List<LicenceCheck.Bundled> =
+    bundled.filter { it.kind == "font" && it.fonts.isNotEmpty() }
 
   /** Runs the task's action on the copies, as `:app:verifyLicences` runs it on the tree; returns its result file. */
   private fun verify(report: File): File {
@@ -133,6 +155,10 @@ class VerifyLicencesRealTreeTest {
       },
     )
     return temporary.newFile().apply { writeText(JsonOutput.toJson(json)) }
+  }
+
+  private companion object {
+    const val BUNDLED_JSON = "bundled.json"
   }
 
   private fun realPath(name: String): File {

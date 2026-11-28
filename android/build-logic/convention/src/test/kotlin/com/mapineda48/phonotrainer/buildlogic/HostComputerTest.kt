@@ -28,8 +28,10 @@ class HostComputerTest {
     override val emulatorAddress = "10.0.2.2:41234"
     override val seededClip = "job-seeded"
     var jobs = 2
+    var phones = 1
     override fun newPairingCode(): String = codes.next()
     override fun jobCount(): Int = jobs
+    override fun phoneCount(): Int = phones
     override fun close() {
       closed = true
     }
@@ -56,6 +58,16 @@ class HostComputerTest {
       assertThat(harness.reply("jobs")).isEqualTo("ok 2")
       stand.jobs = 1
       assertThat(ask(harness.port, "jobs")).isEqualTo("ok 1")
+    }
+  }
+
+  @Test
+  fun phonesAnswersHowManyPhonesArePairedAndNotRevoked() {
+    val stand = Stand(emptyList<String>().iterator())
+    HostComputerHarness(log) { stand }.use { harness ->
+      assertThat(harness.reply("phones")).isEqualTo("ok 1")
+      stand.phones = 0                                  // the phone forgot the computer, which revoked it
+      assertThat(ask(harness.port, "phones")).isEqualTo("ok 0")
     }
   }
 
@@ -118,6 +130,9 @@ class HostComputerTest {
     assertThat(Announcement.jobs("jobs: 3 (done 2, error 1)")).isEqualTo(3)
     assertThat(Announcement.jobs("jobs: 0")).isEqualTo(0)
     assertThat(Announcement.jobs("ready")).isNull()
+    assertThat(Announcement.phones("phones: 2")).isEqualTo(2)
+    assertThat(Announcement.phones("jobs: 2")).isNull()
+    assertThat(Announcement.jobs("phones: 2")).isNull()
   }
 
   @Test
@@ -160,8 +175,12 @@ class HostComputerTest {
     assertThat(computer.emulatorAddress).isEqualTo("10.0.2.2:41234")
     assertThat(computer.seededClip).isEqualTo("job-seeded")
     assertThat(computer.newPairingCode()).isEqualTo("111111")
-    assertThat(computer.newPairingCode()).isEqualTo("222222")
     assertThat(computer.jobCount()).isEqualTo(2)
+    // Each `status` answers two lines, and both are read: the phone count is this answer's, never the last one's.
+    assertThat(computer.phoneCount()).isEqualTo(1)
+    assertThat(computer.jobCount()).isEqualTo(3)
+    assertThat(computer.newPairingCode()).isEqualTo("222222")
+    assertThat(computer.phoneCount()).isEqualTo(0)
     val quit = temporary.root.resolve("quit")
     computer.close()
     // The stand-in writes this file when `quit` reaches it, before it exits.
@@ -200,10 +219,16 @@ class HostComputerTest {
           System.out.flush();
           BufferedReader in = new BufferedReader(new InputStreamReader(System.in, "UTF-8"));
           String[] codes = {"111111", "222222"};
+          int[] jobs = {2, 2, 3, 3};
+          int[] phones = {5, 1, 7, 0};
           int next = 0;
+          int asked = 0;
           for (String line; (line = in.readLine()) != null; ) {
             if (line.equals("pair")) System.out.println("pairing code: " + codes[next++] + " (valid for 5 minutes)");
-            if (line.equals("status")) System.out.println("jobs: 2 (done 1, error 1)");
+            if (line.equals("status")) {
+              System.out.println("jobs: " + jobs[asked] + " (done 1, error 1)");
+              System.out.println("phones: " + phones[asked++]);
+            }
             if (line.equals("quit")) {
               Files.write(Paths.get("$quit"), new byte[0]);
               System.out.println("stopped: the throwaway directory was deleted");

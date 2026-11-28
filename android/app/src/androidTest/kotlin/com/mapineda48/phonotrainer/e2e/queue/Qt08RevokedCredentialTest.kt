@@ -1,6 +1,7 @@
 package com.mapineda48.phonotrainer.e2e.queue
 
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.mapineda48.phonotrainer.core.domain.model.ComputerStatus
 import com.mapineda48.phonotrainer.core.domain.model.RequestId
 import com.mapineda48.phonotrainer.core.domain.model.RequestState
@@ -14,7 +15,8 @@ import org.junit.Test
  * queue pause, and 8.5): the computer revokes this phone. When it answers with the credential-rejected code, the queue
  * pauses with "Connect again" and no request is lost or marked failed: the waiting one keeps waiting, the one the
  * computer already has keeps its place, and nothing reaches the computer. The phone hears it at a probe (the app comes
- * back on Wi-Fi), or from the computer's answer to a send while the job channel still proves the computer.
+ * back on Wi-Fi), or from the computer's answer to a link's send or to a file's upload while the job channel still
+ * proves the computer.
  */
 @HiltAndroidTest
 class Qt08RevokedCredentialTest : QueueTortureTest() {
@@ -69,6 +71,40 @@ class Qt08RevokedCredentialTest : QueueTortureTest() {
     assertPausedWithNothingLost(sent, waiting)
   }
 
+  @Test
+  fun aFileRefusedWithTheCredentialRejectedWhileTheChannelIsOpenPausesTheQueueWithConnectAgain() {
+    phono.launch()
+    queue.pair()
+    val sent = queue.addLink(SENT)
+    queue.awaitRequest(sent, "the first link accepted") { it.state == RequestState.IN_LINE }
+
+    // A shared file: the pass that its copy asks for lists the library, then schedules its upload. The computer revokes
+    // this phone as the upload is declared, while the job channel proves the computer, so the upload is the first
+    // call to get the code (a revocation before the share would be heard by that listing).
+    queue.listedPasses()
+    queue.computer.revokeDeviceOn(QueueRobot.UPLOADS_PATH, method = "POST")
+    val mark = queue.calls().size
+    val waiting = queue.shareVideos(listOf(FILE to QueueRobot.bytes(FILE_BYTES, salt = 8))).single()
+    queue.await("the computer answering the file's upload with the credential-rejected code") {
+      queue.calls().drop(mark).any {
+        it.method == "POST" && it.path == QueueRobot.UPLOADS_PATH && it.status == UNAUTHORIZED
+      }
+    }
+    val since = queue.calls().drop(mark)
+    val refused = since.indexOfFirst { it.status == UNAUTHORIZED }
+    assertWithMessage("the first call to meet the revocation").that(since[refused].let { "${it.method} ${it.path}" })
+      .isEqualTo("POST ${QueueRobot.UPLOADS_PATH}")
+    assertWithMessage("a listing answered before the upload").that(
+      since.take(refused).any { it.method == "GET" && it.path == QueueRobot.LIBRARY_PATH && it.status == OK },
+    ).isTrue()
+
+    queue.awaitStatus("Connect again once the computer rejected the file's upload") {
+      it == ComputerStatus.ConnectAgain
+    }
+    queue.openRequests()
+    assertPausedWithNothingLost(sent, waiting)
+  }
+
   /** "Connect again" in Requests, the sent request in its place, the waiting one waiting: nothing failed or lost. */
   private fun assertPausedWithNothingLost(sent: RequestId, waiting: RequestId) {
     queue.awaitLine(queue.words(R.string.requests_line_connect_again))
@@ -88,6 +124,9 @@ class Qt08RevokedCredentialTest : QueueTortureTest() {
   private companion object {
     const val SENT = "https://youtu.be/qt08sent000"
     const val WAITING = "https://youtu.be/qt08waiting"
+    const val FILE = "Refused upload.mp4"
+    const val FILE_BYTES = 40 * 1024
     const val UNAUTHORIZED = 401
+    const val OK = 200
   }
 }

@@ -213,7 +213,9 @@ On the phone: Settings > Your computer > "Forget this computer…".
   `-Pphonotrainer.python=<interpreter>`; `host_computer.py` finds `.venv` in this checkout or in the main checkout of
   its worktrees, or takes `PHONOTRAINER_PYTHON`). The tests ask a small harness on the host (`10.0.2.2:<another
   port>`, passed as the instrumentation argument `hostComputer`) for the address, for a fresh pairing code each (so
-  no code is ever written to a file or to the log) and for the fake computer's job count.
+  no code is ever written to a file or to the log), for the fake computer's job count (a deletion reaching it) and for
+  its count of paired phones (the forget's unpair reaching it). A fake computer whose build died without stopping it
+  stops by itself when its input pipe closes.
 - **Device QA** (`scripts/device-qa/`) drives an emulator or the test phone with `adb` for what automated tests cannot
   do; it touches only this app and restores every setting it changes.
 

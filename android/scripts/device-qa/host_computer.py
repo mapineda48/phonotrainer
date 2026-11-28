@@ -29,8 +29,12 @@ Standard output, one line each, for a harness (the pairing code goes nowhere els
     pairing code: 482913 (valid for 5 minutes, single use)
     ready
 
-Standard input: `pair` prints a new pairing code, `status` the jobs, `quit` stops (so do Ctrl-C, SIGTERM, Ctrl-Break
-on Windows and, on a terminal, Ctrl-D).
+Standard input: `pair` prints a new pairing code, `status` two lines, the jobs and the paired phones that are not
+revoked (`jobs: 3 (done 2, error 1)`, then `phones: 1`), `quit` stops. So do Ctrl-C, SIGTERM, Ctrl-Break on Windows,
+and the end of the input when it is a terminal (Ctrl-D) or a pipe: a harness that ends or is killed without `quit` (a
+Gradle daemon that dies) closes its end of the pipe, and the fake computer stops and deletes its throwaway directory
+instead of staying behind. A file or the null device as input is read to its end, and then it keeps serving until a
+signal (`host_computer.py < /dev/null &`).
 
 Usage: host_computer.py [--port 0] [--analysis-seconds 1] [--lan [--interface NAME]] [--parent DIR] [--python PATH]
        host_computer.py --self-check   starts one, runs a phone session against it over HTTP, stops it, checks cleanup
@@ -57,6 +61,7 @@ import secrets
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -405,7 +410,10 @@ class Console:
 
     def say(self, line: str) -> None:
         with self.lock:
-            print(line, file=self.stream or sys.stdout, flush=True)
+            try:
+                print(line, file=self.stream or sys.stdout, flush=True)
+            except (OSError, ValueError):
+                pass                                   # nobody reads it any more (a harness that ended)
 
 
 def wait_for_job(store, job_id: str, statuses: set[str], timeout: float) -> str:
@@ -425,6 +433,12 @@ def status_line(store) -> str:
         counts[job.status] = counts.get(job.status, 0) + 1
     detail = ", ".join(f"{name} {counts[name]}" for name in sorted(counts))
     return f"jobs: {len(jobs)}" + (f" ({detail})" if detail else "")
+
+
+def phones_line(registry) -> str:
+    """The second line of `status`: the paired phones that are not revoked. A phone that forgets this computer revokes
+    itself (`DELETE /api/phone/devices/self`), so a harness sees an unpair reach the computer when the count drops."""
+    return f"phones: {len(registry.devices())}"
 
 
 def bind_socket(host: str, port: int) -> socket.socket:
@@ -554,6 +568,22 @@ def new_code_line(registry) -> str:
     return f"pairing code: {registry.create_code().code} (valid for 5 minutes, single use)"
 
 
+TERMINAL, PIPE, OTHER = "terminal", "pipe", "other"
+
+
+def input_kind(stream) -> str:
+    """How the operator's input ends: a terminal (Ctrl-D), a pipe or socket (its writer closed it, as a harness's end
+    closes when the harness ends or is killed; on Windows too, where an anonymous pipe reads as a FIFO), or anything
+    else: a file or the null device, read to its end, or no descriptor at all."""
+    try:
+        if stream.isatty():
+            return TERMINAL
+        mode = os.fstat(stream.fileno()).st_mode
+    except (OSError, ValueError):
+        return OTHER
+    return PIPE if stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode) else OTHER
+
+
 def operator(server, store, registry, console: Console, stdin=None) -> None:
     """Announce readiness once the server listens, then follow the commands on standard input."""
     while not server.started and not server.should_exit:
@@ -563,16 +593,18 @@ def operator(server, store, registry, console: Console, stdin=None) -> None:
     console.say(new_code_line(registry))
     console.say("ready")
     stdin = stdin or sys.stdin
-    interactive = stdin.isatty()
+    kind = input_kind(stdin)
     while True:
         try:
             line = stdin.readline()
         except (OSError, ValueError):
-            return
+            line = ""                                  # an input that cannot be read ends like a closed one
         if not line:
-            if interactive:
-                server.should_exit = True              # Ctrl-D on a terminal
-            return                                     # a closed pipe: keep serving until a signal
+            if kind in (TERMINAL, PIPE):
+                # Ctrl-D on a terminal, or nobody writes to the pipe any more: a harness that ended without `quit`
+                # (a killed Gradle daemon closes its end) would otherwise leave this server and its directory behind.
+                server.should_exit = True
+            return                                     # a file or the null device: keep serving until a signal
         command = line.strip().lower()
         if command in ("quit", "exit", "q"):
             server.should_exit = True
@@ -581,6 +613,7 @@ def operator(server, store, registry, console: Console, stdin=None) -> None:
             console.say(new_code_line(registry))
         elif command == "status":
             console.say(status_line(store))
+            console.say(phones_line(registry))
         elif command:
             console.say("commands: pair, status, quit")
 
@@ -672,6 +705,9 @@ LINE_PATTERNS = {
     "seed": re.compile(r"^seeded clip: (?P<value>\S+)$"),
     "code": re.compile(r"^pairing code: (?P<value>[0-9]{6})\b"),
 }
+# The two lines `status` answers.
+STATUS_JOBS = re.compile(r"^jobs: (?P<count>[0-9]+)(?: \(.*\))?$")
+STATUS_PHONES = re.compile(r"^phones: (?P<count>[0-9]+)$")
 
 
 def read_announcement(lines, into: Announcement | None = None) -> Announcement:
@@ -754,11 +790,15 @@ class Running:
                     self.process.send_signal(signal.CTRL_BREAK_EVENT)
                 else:
                     self.process.send_signal(signum)
-            except (BrokenPipeError, OSError):
-                pass
+            except (OSError, ValueError):
+                pass                                   # its input is closed already: the wait below, then a kill
             try:
                 self.process.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
+                if WINDOWS:
+                    # Its children too: the interpreter it runs again as a child, and the one a virtual
+                    # environment's python.exe launcher starts; kill() would end only this process.
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.process.pid)], capture_output=True)
                 self.process.kill()
                 self.process.wait()
         for stream in (self.process.stdin, self.process.stdout, self.process.stderr):
@@ -767,6 +807,17 @@ class Running:
             except OSError:
                 pass
         return self.process.returncode
+
+    def status(self, timeout: float = 30.0) -> tuple[int, int]:
+        """`status` on its standard input: how many jobs it holds and how many paired phones are not revoked."""
+        self.send("status")
+        counts = []
+        for prefix, pattern in (("jobs:", STATUS_JOBS), ("phones:", STATUS_PHONES)):
+            line = self.expect_line(prefix, timeout)
+            match = pattern.match(line)
+            expect(match is not None, f"unexpected status line {line!r}")
+            counts.append(int(match["count"]))
+        return counts[0], counts[1]
 
     def tail(self) -> str:
         lines = (self.output + self.errors)[-20:]
@@ -820,6 +871,7 @@ def session(phone: Phone, info: Announcement, running: Running | None, report: C
     expect(unsigned.status == 401 and unsigned.json().get("code") == "credential_rejected",
            f"an unsigned health answered {unsigned.status}")
 
+    phones_before = running.status()[1] if running is not None else None
     paired = phone.pair(info.code)
     expect(paired["token"].startswith("pt1_") and paired["server_id"] == server["server_id"],
            "the pairing answer does not match hello")
@@ -830,6 +882,10 @@ def session(phone: Phone, info: Announcement, running: Running | None, report: C
                         hashlib.sha256).hexdigest()
     expect(proof == expected, "the identity proof of hello does not verify")
     report("paired with the printed code; the identity proof verifies")
+    if running is not None:
+        phones = running.status()[1]
+        expect(phones == phones_before + 1, f"`status` counts {phones} phones after pairing, {phones_before} before")
+        report(f"`status` counts the paired phone ({phones})")
 
     health = phone.request("GET", "/api/phone/health")
     expect(health.status == 200 and health.json()["device"]["device_id"] == phone.device_id,
@@ -881,9 +937,9 @@ def session(phone: Phone, info: Announcement, running: Running | None, report: C
         running.send("pair")
         line = running.expect_line("pairing code:", 30)
         expect(re.match(r"^pairing code: [0-9]{6} ", line), f"unexpected line {line!r}")
-        running.send("status")
-        running.expect_line("jobs:", 30)
-        report("operator commands: a new pairing code, the status line")
+        jobs, phones = running.status()
+        expect(phones == phones_before, f"`status` counts {phones} phones after unpairing, {phones_before} before")
+        report(f"operator commands: a new pairing code; `status` counts {jobs} jobs and the unpaired phone gone")
 
 
 def transfers(phone: Phone, report: Callable[[str], None]) -> None:

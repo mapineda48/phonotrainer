@@ -135,15 +135,29 @@ object ApkChecks {
   // -----------------------------------------------------------------------------------------------------------------
   // SDK tools
 
+  /** zipalign's `-P` (16 KB page alignment) came with build tools 35.0.0; an older zipalign prints its usage. */
+  const val MIN_ZIPALIGN_BUILD_TOOLS = "35.0.0"
+
   /**
    * `zipalign` of the build tools [preferred] (the version the Android plugin builds with) when that is installed,
-   * otherwise of the newest installed build tools; `-P` needs 35.0.0 or newer.
+   * otherwise of the newest installed build tools, never older than [MIN_ZIPALIGN_BUILD_TOOLS]; null when there is
+   * none, so that the task says to install them.
    */
   fun zipalign(sdk: File, preferred: String?, windows: Boolean): File? {
     val name = if (windows) "zipalign.exe" else "zipalign"
     val buildTools = File(sdk, "build-tools")
-    preferred?.let { File(buildTools, "$it/$name") }?.takeIf { it.isFile }?.let { return it }
-    return newest(buildTools.listFiles().orEmpty().filter { File(it, name).isFile })?.let { File(it, name) }
+    val usable = { version: String -> compareVersions(version, MIN_ZIPALIGN_BUILD_TOOLS) >= 0 }
+    preferred?.takeIf(usable)?.let { File(buildTools, "$it/$name") }?.takeIf { it.isFile }?.let { return it }
+    val installed = buildTools.listFiles().orEmpty().filter { usable(it.name) && File(it, name).isFile }
+    return newest(installed)?.let { File(it, name) }
+  }
+
+  /** What `verifyReleaseApk` says when [zipalign] found none: build tools older than 35.0.0 do not count. */
+  fun missingZipalign(sdk: File, preferred: String?): String {
+    val install = preferred?.takeIf { compareVersions(it, MIN_ZIPALIGN_BUILD_TOOLS) >= 0 } ?: "36.0.0"
+    return "No zipalign of build tools $MIN_ZIPALIGN_BUILD_TOOLS or newer under $sdk/build-tools (an older zipalign " +
+      "has no -P option): install build tools $MIN_ZIPALIGN_BUILD_TOOLS or newer " +
+      "(sdkmanager \"build-tools;$install\") to check 16 KB alignment"
   }
 
   /** `apkanalyzer` of the SDK Command-line Tools: `cmdline-tools/latest`, otherwise the newest installed version. */
@@ -155,10 +169,14 @@ object ApkChecks {
   }
 
   /** The directory with the highest dotted version name (`36.0.0` over `35.0.1`; a non-numeric part counts as 0). */
-  private fun newest(directories: List<File>): File? = directories.maxWithOrNull { a, b ->
-    val x = a.name.split('.', '-').map { it.toIntOrNull() ?: 0 }
-    val y = b.name.split('.', '-').map { it.toIntOrNull() ?: 0 }
-    (0 until maxOf(x.size, y.size)).map { x.getOrElse(it) { 0 }.compareTo(y.getOrElse(it) { 0 }) }
+  private fun newest(directories: List<File>): File? =
+    directories.maxWithOrNull { a, b -> compareVersions(a.name, b.name) }
+
+  /** Dotted version names compared part by part (`36.0.0` over `35.0.1`; a non-numeric part counts as 0). */
+  fun compareVersions(a: String, b: String): Int {
+    val x = a.split('.', '-').map { it.toIntOrNull() ?: 0 }
+    val y = b.split('.', '-').map { it.toIntOrNull() ?: 0 }
+    return (0 until maxOf(x.size, y.size)).map { x.getOrElse(it) { 0 }.compareTo(y.getOrElse(it) { 0 }) }
       .firstOrNull { it != 0 } ?: 0
   }
 }

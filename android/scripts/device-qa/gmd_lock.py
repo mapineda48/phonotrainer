@@ -25,20 +25,32 @@ the pieces with exactly one `=`: a list given to one run would run its first ite
 dropped. So a comma in any other runner argument (`notPackage`, `notClass`, ...), a value with `=`, and two lists in
 one command are refused before the lock is taken (exit 2). Each run writes the module's test reports afresh, so the
 reports left at the end are the last run's; the console has every run's results.
+
+Before each run, under the lock, a stale count of managed devices in use is reset (decisions I-26). The Android Gradle
+Plugin counts them in `<AVD home>/gradle-managed/active_gradle_devices` (`MDLockCount N`); a run killed while it holds
+the device leaves N behind, and every later run of every copy then waits 600 s and fails with "Could not acquire device
+lock". So when N > 0 while no emulator process runs on this computer (`tasklist` on Windows, `ps` elsewhere), the
+count is set to 0, under the plugin's own lock file when it exists, and a line on standard error says so. The AVD home
+is found as the plugin finds it: ANDROID_AVD_HOME, otherwise `avd` under ANDROID_USER_HOME, otherwise `.android/avd`
+under ANDROID_PREFS_ROOT, ANDROID_SDK_HOME or the user's home (USERPROFILE on Windows, HOME elsewhere). Nothing is
+changed when an emulator runs, when the process list cannot be read or when the plugin holds its lock.
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import errno
 import os
+import re
 import signal
 import subprocess
 import sys
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
+from typing import Callable
 
 ENV_VAR = "PHONOTRAINER_GMD_LOCK"
 EX_TEMPFAIL = 75
@@ -69,6 +81,9 @@ if WINDOWS:
         # Windows does not say when it releases the lock of a closed handle, so it is released first.
         os.lseek(fd, 0, os.SEEK_SET)
         msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+    # Java's FileChannel.lock() is LockFileEx over the whole file, which the lock of its first byte overlaps.
+    _try_record_lock, _record_unlock = _try_lock, _unlock
 else:
     import fcntl
 
@@ -84,6 +99,19 @@ else:
 
     def _unlock(fd: int) -> None:
         pass  # closing the descriptor releases the lock
+
+    def _try_record_lock(fd: int) -> bool:
+        """A POSIX record lock, the kind Java's FileChannel.lock() takes (flock(2) locks are a separate kind)."""
+        try:
+            fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError as error:
+            if error.errno in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK):
+                return False
+            raise
+
+    def _record_unlock(fd: int) -> None:
+        fcntl.lockf(fd, fcntl.LOCK_UN)
 
 
 def default_lock_file(environ=None) -> Path:
@@ -142,6 +170,124 @@ def is_free(path: Path) -> bool:
         return False
     finally:
         _release(fd, locked)
+
+
+# --- the Android Gradle Plugin's count of managed devices in use ------------------------------------------------------
+
+DEVICE_COUNT_FILE = PurePosixPath("gradle-managed", "active_gradle_devices")
+DEVICE_COUNT = re.compile(r"(MDLockCount[ \t]*[=: \t][ \t]*)([0-9]+)")
+AGP_LOCK_WAIT = 5.0
+
+
+def avd_home(environ=None, windows: bool = WINDOWS) -> PurePath:
+    """The AVD home, as the Android Gradle Plugin's AndroidLocationsProvider finds it (see the module's notes)."""
+    env = os.environ if environ is None else environ
+    pure = PureWindowsPath if windows else PurePosixPath
+    if env.get("ANDROID_AVD_HOME"):
+        return pure(env["ANDROID_AVD_HOME"])
+    if env.get("ANDROID_USER_HOME"):
+        return pure(env["ANDROID_USER_HOME"], "avd")
+    root = (env.get("ANDROID_PREFS_ROOT") or env.get("ANDROID_SDK_HOME")
+            or env.get("USERPROFILE" if windows else "HOME") or str(Path.home()))
+    return pure(root, ".android", "avd")
+
+
+def device_count_file(environ=None, windows: bool = WINDOWS) -> PurePath:
+    return avd_home(environ, windows) / DEVICE_COUNT_FILE
+
+
+def is_emulator(process: str) -> bool:
+    """An Android emulator's process: `qemu-system-…` (the virtual machine, `-headless` too) or the `emulator`
+    launcher, given as a name or a path, with `.exe` or without (Linux's `comm` cuts names at 15 characters)."""
+    name = re.split(r"[\\/]", process.strip())[-1].lower()
+    name = name[:-4] if name.endswith(".exe") else name
+    return name.startswith("qemu-system") or name == "emulator"
+
+
+def process_names(listing: str, windows: bool = WINDOWS) -> list[str]:
+    """The image names of `tasklist /FO CSV /NH` (Windows) or the commands of `ps -A -o comm=` (elsewhere)."""
+    if windows:
+        return [row[0] for row in csv.reader(listing.splitlines()) if row]
+    return [line.strip() for line in listing.splitlines() if line.strip()]
+
+
+def emulator_running(windows: bool = WINDOWS, run=subprocess.run) -> bool | None:
+    """Whether an emulator process runs on this computer; None when the process list cannot be read."""
+    command = ["tasklist", "/FO", "CSV", "/NH"] if windows else ["ps", "-A", "-o", "comm="]
+    try:
+        listed = run(command, capture_output=True, text=True, errors="replace", timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if listed.returncode != 0:
+        return None
+    return any(is_emulator(name) for name in process_names(listed.stdout, windows))
+
+
+@contextmanager
+def _agp_lock(path: Path, wait: float | None = None, poll: float = 0.1):
+    """Holds the plugin's own lock file of the count ([path] with `.lock`) when it exists; yields False when another
+    process holds it for longer than [wait] seconds (AGP_LOCK_WAIT)."""
+    wait = AGP_LOCK_WAIT if wait is None else wait
+    lock = path.with_name(path.name + ".lock")
+    try:
+        fd = os.open(lock, os.O_RDWR | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOINHERIT", 0))
+    except OSError:
+        fd = None                                      # no lock file: the plugin has not made one here
+    if fd is None:
+        yield True
+        return
+    locked = False
+    try:
+        deadline = time.monotonic() + wait
+        while not (locked := _try_record_lock(fd)) and time.monotonic() < deadline:
+            time.sleep(poll)
+        yield locked
+    finally:
+        try:
+            if locked:
+                _record_unlock(fd)
+        except OSError:
+            pass
+        os.close(fd)
+
+
+def reset_stale_device_count(path: Path | None = None, emulators: Callable[[], bool | None] | None = None,
+                             say: Callable[[str], None] | None = None) -> bool:
+    """Resets the plugin's count of managed devices in use to 0 when it is above 0 while no emulator runs (see the
+    module's notes); True when it did. Called only while this script holds the GMD lock."""
+    path = Path(path or device_count_file())
+    say = say or (lambda line: print(line, file=sys.stderr, flush=True))
+    try:
+        if not DEVICE_COUNT.search(path.read_bytes().decode("latin-1")):
+            return False
+    except OSError:
+        return False                                   # no managed device ever ran here (or it cannot be read)
+    with _agp_lock(path) as locked:
+        try:
+            text = path.read_bytes().decode("latin-1")   # byte for byte, as the plugin wrote it
+        except OSError:
+            return False
+        match = DEVICE_COUNT.search(text)
+        if match is None or int(match[2]) == 0:
+            return False
+        count = int(match[2])
+        if not locked:
+            say(f"gmd_lock: {path} says MDLockCount {count} while the Android Gradle Plugin holds its lock; left as is")
+            return False
+        running = (emulators or emulator_running)()
+        if running is None:
+            say(f"gmd_lock: {path} says MDLockCount {count}, and the process list could not be read; left as is")
+            return False
+        if running:
+            return False                               # a device is in use: the plugin's count may be right
+        try:
+            path.write_bytes((text[:match.start(2)] + "0" + text[match.end(2):]).encode("latin-1"))
+        except OSError as error:
+            say(f"gmd_lock: {path} says MDLockCount {count} with no emulator running, but could not be reset: {error}")
+            return False
+    say(f"gmd_lock: {path} said MDLockCount {count} with no emulator running, left by a managed-device run that was "
+        f"killed; reset it to 0")
+    return True
 
 
 def _program_path(program: str, windows: bool) -> Path:
@@ -273,6 +419,7 @@ def _run_all(runs: list[Run]) -> int:
                 break
             if run.label:
                 print(f"gmd_lock: run {number} of {len(runs)}: {run.label}", flush=True)
+            reset_stale_device_count()
             child = subprocess.Popen(windows_command(run.command), close_fds=True)
             statuses.append((run, child.wait()))
             child = None
