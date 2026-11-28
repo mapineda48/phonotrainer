@@ -13,7 +13,7 @@ import org.gradle.kotlin.dsl.dependencies
 /**
  * `phonotrainer.android.baselineprofile` (architecture 21.6): `:baselineprofile`, the black box of
  * `phonotrainer.android.test` (applied here) that is also the producer of the `androidx.baselineprofile` plugin. The
- * plugin derives two build types from `qa`, in this module and in `:app` (whose plugin `phonotrainer.android.application`
+ * plugin derives two build types from `qa`, in this module and in `:app` (where `phonotrainer.android.application`
  * applies the consumer side):
  * - `nonMinifiedQa`: `qa` without R8, profileable; `BaselineProfileGenerator` records the profile on it, with the
  *   classes' real names, which R8 then rewrites for the minified builds;
@@ -21,7 +21,8 @@ import org.gradle.kotlin.dsl.dependencies
  *
  * Only those two variants exist. Both run on the managed device (`pixel9Api36`), never on a connected phone:
  * `./gradlew :app:generateBaselineProfile` writes `app/src/main/generated/baselineProfiles/`, and
- * `./gradlew :baselineprofile:allDevicesBenchmarkQaAndroidTest` measures start-up and the feed (`baselineprofile/README.md`).
+ * `./gradlew :baselineprofile:allDevicesBenchmarkQaAndroidTest` measures start-up and the feed
+ * (`baselineprofile/README.md`).
  */
 class AndroidBaselineProfileConventionPlugin : Plugin<Project> {
   override fun apply(target: Project) {
@@ -42,6 +43,13 @@ class AndroidBaselineProfileConventionPlugin : Plugin<Project> {
       // Registered after phonotrainer.android.test's filter (which keeps `qa` only), so this one decides.
       extensions.configure<TestAndroidComponentsExtension> {
         beforeVariants { variant -> variant.enable = variant.buildType in BaselineProfileBuildTypes.FROM_QA }
+        // Each variant runs its own package: the plugin's rule filter would skip the other one's tests by assumption,
+        // which the managed device reports as failures.
+        onVariants { variant ->
+          BaselineProfileBuildTypes.testPackage(variant.buildType)?.let { suffix ->
+            variant.instrumentationRunnerArguments.put("package", variant.namespace.map { "$it.$suffix" })
+          }
+        }
       }
 
       dependencies {

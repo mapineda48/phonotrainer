@@ -74,7 +74,11 @@ internal class Screen(val device: UiDevice) {
   /** Puts [text] into the field tagged [tag] (the tag may sit on the field's frame, the editable node inside it). */
   fun type(list: String, tag: String, text: String) {
     val node = scrollTo(list, tag)
-    val field = if (node.className == EditText::class.java.name) node else node.findObject(By.clazz(EditText::class.java)) ?: node
+    val field = if (node.className == EditText::class.java.name) {
+      node
+    } else {
+      node.findObject(By.clazz(EditText::class.java)) ?: node
+    }
     field.text = text
     device.waitForIdle()
   }

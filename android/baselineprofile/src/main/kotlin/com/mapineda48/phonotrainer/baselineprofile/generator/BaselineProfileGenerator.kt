@@ -1,19 +1,27 @@
-package com.mapineda48.phonotrainer.baselineprofile
+package com.mapineda48.phonotrainer.baselineprofile.generator
 
 import androidx.benchmark.macro.junit4.BaselineProfileRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.mapineda48.phonotrainer.baselineprofile.AppTags
+import com.mapineda48.phonotrainer.baselineprofile.StudyLibrary
 import com.mapineda48.phonotrainer.baselineprofile.StudyLibrary.afterInstall
+import com.mapineda48.phonotrainer.baselineprofile.awaitHome
+import com.mapineda48.phonotrainer.baselineprofile.backToHome
+import com.mapineda48.phonotrainer.baselineprofile.launchIntent
+import com.mapineda48.phonotrainer.baselineprofile.openLessonAndBack
+import com.mapineda48.phonotrainer.baselineprofile.openTodaysSet
+import com.mapineda48.phonotrainer.baselineprofile.swipeShorts
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
  * Records the app's Baseline Profile (architecture 16.5 and 21.6, Android review M9: a sideloaded APK gets no cloud
- * profile) on the `nonMinifiedQa` build: the first launch with pairing and the first sync (after Macrobenchmark's
- * reinstall, [StudyLibrary]), then cold start to Home with twenty clips, the feed opened from Today's set, twenty swipes and a
- * lesson opened from a short. `./gradlew :app:generateBaselineProfile` (through `with_fake_computer.py`, under the GMD
- * lock) writes the result to `app/src/main/generated/baselineProfiles/`, which is committed; `androidx.profileinstaller`
- * installs it with the APK.
+ * profile) on the `nonMinifiedQa` build, which runs this package only: the first launch with pairing and the first sync
+ * (after Macrobenchmark's reinstall, [StudyLibrary]), then cold start to Home with twenty clips, the feed opened from
+ * Today's set, a lesson opened from a short and twenty swipes. `./gradlew :app:generateBaselineProfile` (through
+ * `with_fake_computer.py`, under the GMD lock) writes the result to `app/src/main/generated/baselineProfiles/`, which
+ * is committed; `androidx.profileinstaller` installs it with the APK.
  *
  * No start-up profile is recorded (`includeInStartupProfile`): R8's DEX layout optimization stays off, so the release
  * build's R8 output changes only by the profile.

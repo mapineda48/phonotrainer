@@ -23,6 +23,13 @@ internal object BaselineProfileBuildTypes {
 
   /** Whether a variant of [buildType] stays: every build type of the build's own, and the two derived from `qa`. */
   fun keeps(buildType: String?): Boolean = !isDerived(buildType) || buildType in FROM_QA
+
+  /** The producer's sub-package that a variant of [buildType] runs: the generator, or the benchmarks. */
+  fun testPackage(buildType: String?): String? = when (buildType) {
+    NON_MINIFIED_QA -> "generator"
+    BENCHMARK_QA -> "benchmark"
+    else -> null
+  }
 }
 
 /** The black-box module that records the profile and runs the benchmarks (architecture 21.6). */

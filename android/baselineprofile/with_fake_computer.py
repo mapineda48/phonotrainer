@@ -170,7 +170,8 @@ class FakeComputer:
         if more <= 0:
             return
         seed_dir = self.announcement.throwaway / "seed" if self.announcement.throwaway else None
-        media = [p for p in (seed_dir.iterdir() if seed_dir and seed_dir.is_dir() else []) if p.suffix in MEDIA_SUFFIXES]
+        found = seed_dir.iterdir() if seed_dir and seed_dir.is_dir() else []
+        media = [path for path in found if path.suffix in MEDIA_SUFFIXES]
         if not media:
             raise RuntimeError("the fake computer's seed media was not found")
         source = media[0]

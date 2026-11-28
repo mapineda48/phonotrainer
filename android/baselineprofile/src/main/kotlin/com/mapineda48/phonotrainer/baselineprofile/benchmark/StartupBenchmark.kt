@@ -1,9 +1,12 @@
-package com.mapineda48.phonotrainer.baselineprofile
+package com.mapineda48.phonotrainer.baselineprofile.benchmark
 
 import androidx.benchmark.macro.StartupMode
 import androidx.benchmark.macro.StartupTimingMetric
 import androidx.benchmark.macro.junit4.MacrobenchmarkRule
+import com.mapineda48.phonotrainer.baselineprofile.AppTags
 import com.mapineda48.phonotrainer.baselineprofile.StudyLibrary.afterInstall
+import com.mapineda48.phonotrainer.baselineprofile.awaitHome
+import com.mapineda48.phonotrainer.baselineprofile.launchIntent
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -12,9 +15,10 @@ import org.junit.runners.Parameterized
 /**
  * NFR-02's cold start to an interactive Home with twenty clips, on the `benchmarkQa` build (`qa` as it ships, R8 on),
  * without and with the Baseline Profile ([Compilation]): `timeToInitialDisplayMs` is the first frame after the splash
- * (which stays until the settings are read, architecture 16.5), `timeToFullDisplayMs` the app's `reportFullyDrawn`.
- * Each iteration kills the process after its setup, so it is a cold start; the measure block ends when the "Your clips"
- * shelf is on screen. Run: `./gradlew :baselineprofile:allDevicesBenchmarkQaAndroidTest` (README.md in this folder).
+ * (which stays until the settings are read, architecture 16.5), `timeToFullDisplayMs` the app's `reportFullyDrawn`
+ * when Home reports one. Each iteration kills the process after its setup, so it is a cold start; the measure block
+ * ends when the "Your clips" shelf is on screen. Run: `./gradlew :baselineprofile:allDevicesBenchmarkQaAndroidTest`
+ * (`baselineprofile/README.md`).
  */
 @RunWith(Parameterized::class)
 class StartupBenchmark(private val compilation: Compilation) {
@@ -38,7 +42,7 @@ class StartupBenchmark(private val compilation: Compilation) {
   }
 
   companion object {
-    /** Enough cold starts for a median that moves by less than the difference it shows (decisions.md). */
+    /** Twenty cold starts: on the emulator the two medians stand far further apart than either one's spread. */
     const val ITERATIONS = 20
 
     @JvmStatic

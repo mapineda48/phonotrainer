@@ -37,7 +37,9 @@ internal fun MacrobenchmarkScope.openTodaysSet() {
   dismissCoachMarks(screen)
   screen.find(AppTags.FEED_POSITION)
   // "Continue" resumes where the learner stopped, which may be one of the set's questions: back to its shorts.
-  while (screen.has(AppTags.QUESTION)) moved(screen, "back from a question") { screen.find(AppTags.FEED_PREVIOUS).click() }
+  while (screen.has(AppTags.QUESTION)) {
+    moved(screen, "back from a question") { screen.find(AppTags.FEED_PREVIOUS).click() }
+  }
 }
 
 /**
@@ -112,8 +114,10 @@ private fun dismissCoachMarks(screen: Screen) {
 /** The launcher's intent for the app, as a learner starts it. */
 internal fun launchIntent(): Intent {
   val context = InstrumentationRegistry.getInstrumentation().context
-  return checkNotNull(context.packageManager.getLaunchIntentForPackage(AppTags.APP)) { "${AppTags.APP} has no launcher activity" }
-    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+  val launch = checkNotNull(context.packageManager.getLaunchIntentForPackage(AppTags.APP)) {
+    "${AppTags.APP} has no launcher activity"
+  }
+  return launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
 }
 
 /** About 50 ms of finger travel: a deliberate swipe, not a fling across several shorts. */
