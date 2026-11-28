@@ -8,6 +8,8 @@ started without phone access: it answers `hello` (`phone_access: false`) and
 from __future__ import annotations
 
 import errno
+import hashlib
+import hmac
 import re
 import time
 from pathlib import Path
@@ -20,9 +22,10 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_
 from .. import __version__
 from ..jobs import (CANCELLED, DONE, ERROR, MEDIA_SUFFIXES, PHONE_ORIGIN, QUEUED, RUNNING,
                     JobError, JobNotFound, NotRerunnable, SourceGone)
-from . import MIN_APP_VERSION, MIN_FREE_BYTES
+from . import MIN_APP_VERSION, MIN_FREE_BYTES, audit
 from .artifacts import ARTIFACTS
-from .auth import current_device
+from .auth import current_device, rejected
+from .bodies import parse_body, read_bounded
 from .errors import NoStoreJSONResponse, PhoneError, error_response
 from .events import phone_events
 from .identity import clean_text
@@ -594,6 +597,89 @@ def abandon_upload(key: str, request: Request, device: Device = Depends(current_
     if normalized:
         _phone(request).uploads.remove(device.device_id, normalized)
     return Response(status_code=204)
+
+
+# --- signed bodies (4.3, from API 7) -----------------------------------------------------------
+
+BODY_HASH_RE = re.compile(r"^[0-9a-f]{64}$")
+SERVER_ID_RE = re.compile(r"^srv_[a-z0-9]{1,64}$")
+LIBRARY_ID_RE = re.compile(r"^lib_[a-z0-9]{1,64}$")
+
+
+def _one_query(request: Request, name: str) -> str | None:
+    """A query parameter given once; None when absent, 400 when repeated."""
+    values = request.query_params.getlist(name)
+    if len(values) > 1:
+        raise PhoneError(400, "invalid_request", f"{name} is given more than once.")
+    return values[0] if values else None
+
+
+async def _signed_body(request: Request) -> bytes:
+    """The body of a CR-01 route, which the signature covers through its
+    SHA-256 in the signed query (`body_sha256`). A missing, malformed or
+    different hash is `401 credential_rejected`, before the body is parsed."""
+    values = request.query_params.getlist("body_sha256")
+    if len(values) != 1 or not BODY_HASH_RE.match(values[0]):
+        raise rejected()
+    raw = await read_bounded(request)
+    if not hmac.compare_digest(hashlib.sha256(raw).hexdigest(), values[0]):
+        raise rejected()
+    return raw
+
+
+# --- deleting a finished analysis (6.11, S-25) ---------------------------------------------------
+
+class DeleteFinishedBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    client_request_id: str = Field(pattern=KEY_PATTERN)
+
+
+NOT_FINISHED = "Only a finished analysis can be deleted from a phone."
+
+
+def _delete_finished(request: Request, job_id: str) -> tuple[str, bool | None]:
+    """("deleted" | "removed from the list" | "already gone", imported)."""
+    store = request.app.state.store
+    with _phone(request).deletion_lock:
+        try:
+            job = store.get(job_id)
+        except JobNotFound:
+            return "already gone", None
+        if job.status != DONE:
+            raise PhoneError(409, "not_finished", NOT_FINISHED)
+        imported = source_kind(job) == "import"
+        try:
+            store.delete(job_id)          # what the browser's DELETE /api/jobs/{id} does
+        except JobNotFound:
+            return "already gone", None   # deleted by someone else in between
+    return ("removed from the list" if imported else "deleted"), imported
+
+
+@router.post("/jobs/{job_id}/delete-finished")
+async def delete_finished(job_id: str, request: Request,
+                          device: Device = Depends(current_device)) -> dict:
+    """Delete one finished analysis, whoever created it (spec D-54). The job id
+    is in the path and the server id and library id in the query, so the
+    signature covers the target; a job already gone is a success."""
+    phone = _phone(request)
+    retry = phone.deletion_limiter.hit(device.device_id)
+    if retry is not None:
+        raise PhoneError(429, "rate_limited", headers={"Retry-After": str(retry)})
+    raw = await _signed_body(request)
+    _, body = parse_body(raw, DeleteFinishedBody)
+    server_id, library_id = _one_query(request, "server_id"), _one_query(request, "library_id")
+    if (not JOB_ID_RE.match(job_id) or server_id is None or not SERVER_ID_RE.match(server_id)
+            or library_id is None or not LIBRARY_ID_RE.match(library_id)):
+        raise PhoneError(400, "invalid_request")
+    if server_id != phone.identity.server_id:
+        raise PhoneError(409, "different_computer")
+    if library_id != phone.library_id:
+        raise PhoneError(409, "library_changed", library_id=phone.library_id)
+    outcome, imported = await anyio.to_thread.run_sync(_delete_finished, request, job_id)
+    audit.deletion(job_id, outcome, device.name, device.device_id,
+                   body.client_request_id.lower())
+    return {"job_id": job_id, "already_gone": imported is None, "imported": imported}
 
 
 # --- the job channel (7) --------------------------------------------------------------------

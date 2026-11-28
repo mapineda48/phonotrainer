@@ -47,6 +47,12 @@ DETAILS = {
     "length_mismatch": "The body length differs from the declared size.",
     "checksum_mismatch": "The file arrived damaged; send it again.",
     "upload_busy": "Another upload from this phone is still receiving bytes.",
+    # API 7 (CR-01)
+    "not_finished": "Only a finished analysis can be deleted from a phone.",
+    "library_changed": "This computer is using another library now.",
+    "different_computer": "This request was meant for a different computer.",
+    "store_unavailable": "This computer cannot read its shared progress right now.",
+    "cross_origin": "Only pages served by this computer may use this route.",
 }
 
 

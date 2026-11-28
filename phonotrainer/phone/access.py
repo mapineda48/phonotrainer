@@ -44,6 +44,10 @@ JSON_ROUTES = (
     ("POST", re.compile(r"^/api/phone/jobs/link$")),
     ("POST", re.compile(r"^/api/phone/uploads$")),
     ("POST", re.compile(r"^/api/phone/jobs/[^/]+/rerun$")),
+    # API 7 (CR-01): their bodies are signed too (`body_sha256`, 4.3)
+    ("POST", re.compile(r"^/api/phone/jobs/[^/]+/delete-finished$")),
+    ("POST", re.compile(r"^/api/phone/progress/practice$")),
+    ("POST", re.compile(r"^/api/phone/progress/saved$")),
 )
 # Phone routes that stream a file body (bounded by their own rules).
 FILE_BODY_ROUTES = (

@@ -16,6 +16,7 @@ from typing import Callable, Iterable
 import click
 
 from . import PAIRING_MAX_WRONG
+from .audit import short_id
 from .config import ConfigDir, ConfigError, runtime_info
 from .identity import (MAX_NAME_CHARS, ServerIdentity, active_addresses, public_note,
                        skipped_public)
@@ -28,7 +29,6 @@ POLL_S = 0.5
 UI_COMMAND = "phonotrainer ui --phone-access"
 PAIR_COMMAND = "phonotrainer phone pair"
 RENAME_LINE = 'Rename this computer for your phone with: phonotrainer phone name "…"'
-SHORT_ID_CHARS = 12                       # "dev_" and the first 8 characters
 
 
 def _open_identity(config: ConfigDir) -> ServerIdentity:
@@ -247,7 +247,8 @@ def wait_for_pairing(registry: DeviceRegistry, expires_at: float,
 # --- paired phones ----------------------------------------------------------------------
 
 def _short_id(device_id: str) -> str:
-    return device_id[:SHORT_ID_CHARS]
+    """The form the audit lines print too (`audit.short_id`)."""
+    return short_id(device_id)
 
 
 def _local_time(text: str | None) -> str:

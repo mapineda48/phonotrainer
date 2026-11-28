@@ -48,6 +48,7 @@ from . import __version__, ipa_maps, learner_audio, metrics as metrics_mod, phen
 from . import review as review_mod, separation
 from .db import DEFAULT_DB, Corpus
 from .jobs import DOWNLOAD_DIR, MEDIA_SUFFIXES, MEDIA_TYPES, JobError, JobNotFound, JobStore
+from .phone import audit as phone_audit
 from .phone.access import LoopbackHostGuard, PhoneAccessMiddleware, is_file_body, is_phone_path
 from .phone.errors import PhoneError, error_response
 from .phone.settings import PhoneSettings
@@ -209,6 +210,8 @@ def create_app(workspace: str | Path = DEFAULT_WORKSPACE,
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        # The terminal lines of deletions from phones and of resets (every mode).
+        phone_audit.install()
         if app.state.phone is not None:
             app.state.phone.start()
         try:
@@ -220,6 +223,7 @@ def create_app(workspace: str | Path = DEFAULT_WORKSPACE,
             app.state.store.shutdown()
             if app.state.store.corpus is not None:
                 app.state.store.corpus.close()
+            phone_audit.uninstall()
 
     app = FastAPI(title="PhonoTrainer", version=__version__, docs_url="/api/docs",
                   openapi_url="/api/openapi.json", lifespan=lifespan)

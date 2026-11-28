@@ -51,6 +51,8 @@ NETWORK_CHECK_S = 30.0
 MONITOR_INTERVAL_S = 1.0
 HELLO_LIMIT_PER_SOURCE = 20          # hello with a challenge, per minute
 HELLO_LIMIT_TOTAL = 120
+DELETION_LIMIT_PER_DEVICE = 20       # deletions of finished analyses per phone…
+DELETION_WINDOW_S = 600              # …in any 10 minutes
 
 ON, SUSPENDED, OFF = "on", "suspended", "off"
 
@@ -84,6 +86,12 @@ class PhoneRuntime:
         self._monitor_stop = threading.Event()
         self.hello_limiter = RateLimiter(HELLO_LIMIT_PER_SOURCE, HELLO_LIMIT_TOTAL, 60,
                                          self.clock)
+        # Deletions of finished analyses (6.11): per device, whatever the others do.
+        # Every paired phone may delete any of them and a deletion cannot be undone,
+        # so a lost phone or a client bug in a loop cannot wipe a library at speed.
+        self.deletion_limiter = RateLimiter(DELETION_LIMIT_PER_DEVICE, math.inf,
+                                            DELETION_WINDOW_S, self.clock)
+        self.deletion_lock = threading.Lock()
         self._lock = threading.RLock()
         self._active: list[Interface] = []
         self._identity_checked_at = float("-inf")
