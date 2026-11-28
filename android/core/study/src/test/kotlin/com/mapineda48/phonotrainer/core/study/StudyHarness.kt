@@ -79,6 +79,10 @@ internal class StudyHarness(
   lateinit var removal: StudyRemovalHook
     private set
 
+  /** What [sets] builds from, so a test can ask [com.mapineda48.phonotrainer.core.study.sets.SetBuilder] directly. */
+  lateinit var catalog: StudyCatalog
+    private set
+
   init {
     restart()
   }
@@ -87,7 +91,7 @@ internal class StudyHarness(
   fun restart() {
     val day = StudyDay(clock)
     val spotlights = SpotlightChanges(db.progressDao(), db.setDao(), db.savedDao(), db.practiceDao(), shorts, content)
-    val catalog = StudyCatalog(clips, shorts, db.progressDao(), db.savedDao(), settings, day)
+    catalog = StudyCatalog(clips, shorts, db.progressDao(), db.savedDao(), settings, day)
     progress = RoomProgressRepository(db.progressDao(), db.setDao(), db.savedDao(), db.practiceDao(), shorts, clips, spotlights, day)
     sets = RoomSetRepository(db.setDao(), catalog, shorts, occurrences, content, reference, day, Dispatchers.Unconfined)
     practice = RoomPracticeRepository(db.practiceDao(), occurrences, content, reference, day, Dispatchers.Unconfined)
