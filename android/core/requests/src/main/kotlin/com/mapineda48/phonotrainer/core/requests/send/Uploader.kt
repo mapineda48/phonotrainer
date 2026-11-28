@@ -145,10 +145,14 @@ internal class Uploader @Inject constructor(
       return Next.CONTINUE
     }
     val sha256 = row.fileSha256 ?: return Next.CONTINUE.also { core.apply(id, QueueEvent.CopyMissing) }
-    foreground.starting(progress(row, 0))
     val result = try {
       coroutineScope {
-        val sending = async { send(row, copy, bytes, sha256) }
+        val sending = async {
+          // The row is SENDING since Pick, and entering the foreground suspends while Android starts the service: as
+          // part of the upload, a stopped worker, "Stop sending" and "Remove" reach it there as they do mid-body.
+          foreground.starting(progress(row, 0))
+          send(row, copy, bytes, sha256)
+        }
         active.register(id, sending)
         // The visible transfer's line, at most about once a second (Android drops faster updates).
         val ticker = launch {
