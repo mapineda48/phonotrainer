@@ -50,7 +50,9 @@ from .db import DEFAULT_DB, Corpus
 from .jobs import DOWNLOAD_DIR, MEDIA_SUFFIXES, MEDIA_TYPES, JobError, JobNotFound, JobStore
 from .phone import audit as phone_audit
 from .phone.access import LoopbackHostGuard, PhoneAccessMiddleware, is_file_body, is_phone_path
+from .phone.config import config_dir
 from .phone.errors import PhoneError, error_response
+from .phone.progress import SharedProgressSettings
 from .phone.settings import PhoneSettings
 from .phones_real import ENGINE_ALIASES
 
@@ -196,7 +198,8 @@ def create_app(workspace: str | Path = DEFAULT_WORKSPACE,
                allowed_roots: list[str | Path] | None = None,
                db_path: str | Path = DEFAULT_DB,
                download_dir: str | Path = DOWNLOAD_DIR,
-               phone: PhoneSettings | None = None) -> FastAPI:
+               phone: PhoneSettings | None = None,
+               shared_progress: SharedProgressSettings | None = None) -> FastAPI:
     """The app. `allowed_roots` bounds which part of the disk can be touched
     from the browser (browsing, analyzing, importing): by default $HOME and the
     working directory. The CLI does not go through here and has no such
@@ -206,12 +209,21 @@ def create_app(workspace: str | Path = DEFAULT_WORKSPACE,
     `phonotrainer/phone/`). Without it the app never touches the phone
     configuration directory and every route behaves as before; only
     `/api/phone/hello` exists, saying phone access is off.
+
+    `shared_progress` gives the app the shared practice history and Saved list
+    (`phone/progress.py`) and the browser's loopback-only
+    `GET`/`POST /api/progress/practice`; with `phone` and without it, it is
+    derived from the phone settings. Without either the app has no such
+    route and touches no configuration directory; with it, no file is created
+    before the first write.
     """
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         # The terminal lines of deletions from phones and of resets (every mode).
         phone_audit.install()
+        if app.state.progress is not None:
+            app.state.progress.start()        # a deleted job's Saved entries go with it
         if app.state.phone is not None:
             app.state.phone.start()
         try:
@@ -219,6 +231,8 @@ def create_app(workspace: str | Path = DEFAULT_WORKSPACE,
         finally:
             if app.state.phone is not None:
                 app.state.phone.stop()
+            if app.state.progress is not None:
+                app.state.progress.stop()
             # Ctrl-C: flag the cancellation and let go of the (daemon) worker thread.
             app.state.store.shutdown()
             if app.state.store.corpus is not None:
@@ -245,6 +259,13 @@ def create_app(workspace: str | Path = DEFAULT_WORKSPACE,
 
         app.state.phone = PhoneRuntime(phone, app.state.store, api_version=API_VERSION,
                                        reference=build_reference)
+    if shared_progress is None and phone is not None:
+        shared_progress = SharedProgressSettings(config_dir=phone.config_dir, clock=phone.clock)
+    app.state.progress = None
+    if shared_progress is not None:
+        from .phone.progress import SharedProgress
+
+        app.state.progress = SharedProgress(shared_progress, app.state.store)
 
     @app.middleware("http")
     async def same_origin_only(request: Request, call_next):
@@ -765,6 +786,10 @@ def create_app(workspace: str | Path = DEFAULT_WORKSPACE,
     from .phone import routes as phone_routes
 
     app.include_router(phone_routes.router if phone is not None else phone_routes.off_router)
+    if app.state.progress is not None:
+        from .phone.progress import browser_router
+
+        app.include_router(browser_router)    # loopback only, in every mode (6.13)
 
     # Outermost last: the phone rules wrap the loopback Host rule, which wraps
     # same_origin_only. LoopbackHostGuard is there in every mode (DNS rebinding).
@@ -874,9 +899,15 @@ def serve(workspace: str | Path = DEFAULT_WORKSPACE, host: str | None = None,
     os.environ["PHONOTRAINER_WORKSPACE"] = str(workspace)
     if allowed_roots:
         os.environ["PHONOTRAINER_ROOTS"] = os.pathsep.join(str(r) for r in allowed_roots)
+    # The shared practice history, in every phone-access mode: the browser can
+    # share it even with phone access off (nothing is created before a write).
+    shared = SharedProgressSettings(
+        config_dir=phone.config_dir if phone is not None and phone.config_dir is not None
+        else config_dir())
     if phone is None:
         uvicorn.run("phonotrainer.server:app_from_env" if reload
-                    else create_app(workspace, allowed_roots=allowed_roots),
+                    else create_app(workspace, allowed_roots=allowed_roots,
+                                    shared_progress=shared),
                     host=host, port=port, reload=reload, factory=reload,
                     proxy_headers=False)
         return
@@ -893,7 +924,8 @@ def serve(workspace: str | Path = DEFAULT_WORKSPACE, host: str | None = None,
     if phone.config_dir is not None:
         os.environ["PHONOTRAINER_CONFIG_DIR"] = str(phone.config_dir)
     uvicorn.run("phonotrainer.server:app_from_env" if reload
-                else create_app(workspace, allowed_roots=allowed_roots, phone=phone),
+                else create_app(workspace, allowed_roots=allowed_roots, phone=phone,
+                                shared_progress=shared),
                 host=host, port=port, reload=reload, factory=reload,
                 proxy_headers=False, access_log=False, http=protocol_path())
 
@@ -908,4 +940,4 @@ def app_from_env() -> FastAPI:
                               host=os.environ.get("PHONOTRAINER_HOST") or None)
     return create_app(os.environ.get("PHONOTRAINER_WORKSPACE", DEFAULT_WORKSPACE),
                       allowed_roots=roots.split(os.pathsep) if roots else None,
-                      phone=phone)
+                      phone=phone, shared_progress=SharedProgressSettings(config_dir=config_dir()))

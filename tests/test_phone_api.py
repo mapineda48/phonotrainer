@@ -264,11 +264,12 @@ def test_health_shape(paired, phone_app, fake_clock, fake_disk):
     caps = body["capabilities"]
     assert set(caps) == {"link_downloads", "downloader", "dialogue_separation", "discovery",
                          "renditions", "phone_video", "resumable_uploads", "record_compare",
-                         "delete_finished", "max_upload_bytes", "max_chunk_bytes",
-                         "max_link_duration_s", "free_bytes"}
+                         "delete_finished", "shared_progress", "max_upload_bytes",
+                         "max_chunk_bytes", "max_link_duration_s", "free_bytes"}
     assert caps["renditions"] is caps["phone_video"] is caps["resumable_uploads"] \
         is caps["record_compare"] is False
-    assert caps["delete_finished"] is True                 # API 7, milestone A (6.11)
+    # API 7, milestone A (6.11, 6.12)
+    assert caps["delete_finished"] is caps["shared_progress"] is True
     assert caps["max_upload_bytes"] == 2 * 1024 ** 3
     assert caps["max_chunk_bytes"] == 8 * 1024 ** 2
     assert caps["max_link_duration_s"] == 3600

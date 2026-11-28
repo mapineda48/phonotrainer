@@ -147,6 +147,22 @@ def test_both_channels_send_deleted(phone_app, paired, phone_store, media, fake_
         assert receive_until(phone, lambda f: f["type"] == "deleted")[-1] == deleted
 
 
+def test_the_jobs_saved_entries_are_dropped(phone_app, paired, phone_store, media):
+    """The Saved list loses the job's entries (6.12 rule 5), and they are never
+    accepted again (spec F-09-AC6)."""
+    from test_progress import change, exchange
+
+    signing, _, _ = paired
+    job_id = finished_job(phone_store, media)
+    kept = finished_job(phone_store, media)
+    saved = exchange(signing, phone_app, [change(job_id), change(kept)])
+    assert len(saved.json()["items"]) == 2
+    assert delete_finished(signing, phone_app, job_id).status_code == 200
+    assert [i["job_id"] for i in exchange(signing, phone_app).json()["items"]] == [kept]
+    again = exchange(signing, phone_app, [change(job_id, word=1)])
+    assert again.json()["dropped"] == [change(job_id, word=1)]
+
+
 # --- already gone ----------------------------------------------------------------------------
 
 def test_already_gone_is_a_success(phone_app, paired, phone_store, media):

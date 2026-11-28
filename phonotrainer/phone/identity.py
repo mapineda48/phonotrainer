@@ -427,6 +427,7 @@ class Capabilities:
             "resumable_uploads": False,
             "record_compare": False,
             "delete_finished": True,          # API 7: POST /api/phone/jobs/{id}/delete-finished
+            "shared_progress": True,          # API 7: POST /api/phone/progress/practice|saved
             "max_upload_bytes": self.identity.max_upload_bytes,
             "max_chunk_bytes": MAX_CHUNK_BYTES,
             "max_link_duration_s": self.identity.max_link_duration_s,

@@ -29,6 +29,7 @@ from .bodies import parse_body, read_bounded
 from .errors import NoStoreJSONResponse, PhoneError, error_response
 from .events import phone_events
 from .identity import clean_text
+from .progress import MIN_AT, PracticeBody, SavedBody, SharedProgress, StoreUnavailable
 from .registry import MAX_DEVICE_NAME_CHARS, Device, PairingError, hello_proof
 from .runtime import PhoneRuntime
 from .shape import phone_job
@@ -680,6 +681,67 @@ async def delete_finished(job_id: str, request: Request,
     audit.deletion(job_id, outcome, device.name, device.device_id,
                    body.client_request_id.lower())
     return {"job_id": job_id, "already_gone": imported is None, "imported": imported}
+
+
+# --- shared progress (6.12, S-24) -------------------------------------------------------------
+
+RESET_AT_RE = re.compile(r"^[0-9]{1,15}$")
+UUID_RE = re.compile(KEY_PATTERN)
+
+
+def _progress(request: Request) -> SharedProgress:
+    return request.app.state.progress
+
+
+def _query_reset(request: Request) -> tuple[str, int] | None:
+    """A phone's reset, from the signed query: `reset_id` and `reset_at`
+    together, or neither."""
+    reset_id, reset_at = _one_query(request, "reset_id"), _one_query(request, "reset_at")
+    if reset_id is None and reset_at is None:
+        return None
+    if (reset_id is None or reset_at is None or not UUID_RE.match(reset_id)
+            or not RESET_AT_RE.match(reset_at) or int(reset_at) < MIN_AT):
+        raise PhoneError(400, "invalid_request",
+                         "reset_id and reset_at go together, as a UUID and a time.")
+    return reset_id, int(reset_at)
+
+
+@router.post("/progress/practice")
+async def progress_practice(request: Request, device: Device = Depends(current_device)) -> dict:
+    """Answers, a baseline and a reset in; this computer's totals out. The
+    reset travels in the signed query: it clears the history on every device."""
+    raw = await _signed_body(request)
+    reset = _query_reset(request)
+    data, body = parse_body(raw, PracticeBody)
+    if "reset" in data:
+        raise PhoneError(400, "invalid_request", "A phone's reset goes in the query.")
+    practice = _progress(request).practice
+    try:
+        result = await anyio.to_thread.run_sync(practice.apply, reset, body.baseline,
+                                                body.answers or [])
+    except StoreUnavailable:
+        raise PhoneError(503, "store_unavailable") from None
+    if result.reset_applied:
+        audit.reset_by_phone(device.name, device.device_id)
+    return result.as_dict()
+
+
+@router.post("/progress/saved")
+async def progress_saved(request: Request, device: Device = Depends(current_device)) -> dict:
+    """This library's Saved list: the phone's changes in, every change after
+    its cursor out (or the whole list)."""
+    raw = await _signed_body(request)
+    _, body = parse_body(raw, SavedBody)
+    phone = _phone(request)
+    if body.library_id != phone.library_id:
+        raise PhoneError(409, "library_changed", library_id=phone.library_id)
+    saved = _progress(request).saved
+    try:
+        result = await anyio.to_thread.run_sync(saved.exchange, body.cursor,
+                                                body.changes or [])
+    except StoreUnavailable:
+        raise PhoneError(503, "store_unavailable") from None
+    return {"library_id": phone.library_id, **result}
 
 
 # --- the job channel (7) --------------------------------------------------------------------
