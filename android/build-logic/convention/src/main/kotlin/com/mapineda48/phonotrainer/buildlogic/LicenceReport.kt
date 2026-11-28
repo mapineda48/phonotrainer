@@ -52,8 +52,10 @@ internal fun Project.configureLicenceReport() {
   }
   tasks.named("check") {
     dependsOn(verify)
-    // The licence check's own tests (every planted fault of work-plan WP-19's proof) run with the app's check.
+    // The build logic's own tests (every planted fault of work-plan WP-19's proof, the release checks) and the
+    // validation of its plugins and task types run with the app's check.
     dependsOn(gradle.includedBuild("build-logic").task(":convention:test"))
+    dependsOn(gradle.includedBuild("build-logic").task(":convention:validatePlugins"))
   }
 }
 
