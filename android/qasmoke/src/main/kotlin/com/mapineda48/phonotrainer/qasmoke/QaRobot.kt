@@ -141,6 +141,9 @@ internal class QaRobot {
 
   fun has(tag: String): Boolean = device.hasObject(By.res(tag))
 
+  /** Whether a node whose tag starts with [prefix] is on screen. */
+  fun hasPrefixed(prefix: String): Boolean = device.hasObject(By.res(Pattern.compile(Pattern.quote(prefix) + ".+")))
+
   /**
    * Scrolls the list tagged [list] (the app's first scrollable node when null) until the node tagged [tag] is on
    * screen, down then up again, until [timeoutMs]: the list may still be filling in (a sync, a check).
@@ -164,16 +167,49 @@ internal class QaRobot {
     fail("$tag was not on screen within ${timeoutMs / 1000} s" + if (reason.isNotEmpty()) " ($reason)" else "")
   }
 
-  /** Scrolls to [tag] and taps it. */
+  /**
+   * Scrolls to [tag] and taps it. A node redrawn between being found and being tapped (a status card whose counts
+   * change) is found again: UiAutomator refuses the stale node before it sends any tap.
+   */
   fun tap(list: String?, tag: String, timeoutMs: Long = UI_TIMEOUT_MS) {
-    scrollTo(list, tag, timeoutMs).click()
+    val deadline = SystemClock.uptimeMillis() + timeoutMs
+    while (true) {
+      try {
+        scrollTo(list, tag, (deadline - SystemClock.uptimeMillis()).coerceAtLeast(POLL_MS)).click()
+        break
+      } catch (changed: StaleObjectException) {
+        if (SystemClock.uptimeMillis() >= deadline) fail("$tag kept changing for ${timeoutMs / 1000} s")
+      }
+    }
     device.waitForIdle()
   }
 
-  /** Scrolls to [tag], waits until it is enabled and taps it. */
-  fun tapWhenEnabled(list: String?, tag: String, timeoutMs: Long = UI_TIMEOUT_MS) {
-    waitUntil("$tag enabled", timeoutMs) { scrollTo(list, tag, timeoutMs).isEnabled }
+  /** Scrolls to [tag], waits until it is enabled and taps it; [why] says what was on screen when it never came. */
+  fun tapWhenEnabled(list: String?, tag: String, timeoutMs: Long = UI_TIMEOUT_MS, why: () -> String = { "" }) {
+    waitUntil("$tag enabled", timeoutMs) { scrollTo(list, tag, timeoutMs, why).isEnabled }
     tap(list, tag)
+  }
+
+  /**
+   * Taps [confirm] in the dialog that shows [anchor], a text only that dialog shows (its title, its body, or [confirm]
+   * itself), and waits until it is gone. A dialog is a window of its own, whose test tags the app does not expose as
+   * resource ids; the page under it may have a button with the same words ("Remove"), so the button is looked for
+   * only inside the dialog.
+   */
+  fun confirmDialog(confirm: String, anchor: String = confirm) {
+    val dialog = find(By.hasDescendant(By.text(anchor)), "a dialog with \"$anchor\"", UI_TIMEOUT_MS)
+    val button = dialog.findObject(By.text(confirm)) ?: fail("the dialog with \"$anchor\" has no \"$confirm\"")
+    button.click()
+    if (!device.wait(Until.gone(By.text(anchor)), UI_TIMEOUT_MS)) fail("the dialog with \"$anchor\" stayed open")
+  }
+
+  /** Presses Back until the node tagged [tag] is on screen (a destination further down the back stack). */
+  fun backTo(tag: String) {
+    repeat(MAX_BACKS) {
+      if (device.wait(Until.hasObject(By.res(tag)), POLL_MS)) return
+      device.pressBack()
+    }
+    find(tag)
   }
 
   /** Puts [text] into the field tagged [tag] (the tag may sit on the field's frame, the editable node inside it). */
@@ -297,5 +333,6 @@ internal class QaRobot {
     /** A node counts as on screen when this much of it shows (a line of text, a third of a 48 dp target). */
     private const val MIN_VISIBLE_DP = 16
     private const val COACH_MARKS = 4
+    private const val MAX_BACKS = 6
   }
 }

@@ -22,6 +22,8 @@ internal object AppTags {
   const val ADD_CLIP = "destination.addClip"
   const val REQUESTS = "destination.requests"
   const val REQUEST_DETAIL = "destination.requestDetail"
+  const val SETTINGS = "destination.settings"
+  const val YOUR_COMPUTER = "destination.yourComputer"
 
   // ConnectTags
   const val CONNECT_PAGE = "connect.connect.page"
@@ -40,6 +42,7 @@ internal object AppTags {
   const val HOME_PAGE = "home.home.page"
   const val HOME_LIBRARY = "home.home.library"
   const val HOME_ADD_PASTE = "home.home.add.paste"
+  const val HOME_SETTINGS = "home.home.settings"
 
   // LibraryTags and ClipCardTags (:core:ui)
   const val LIBRARY_LIST = "library.list.list"
@@ -64,6 +67,7 @@ internal object AppTags {
   const val ADD_DONE = "requests.add.done"
   const val ADD_SEE_REQUESTS = "requests.add.done.requests"
   const val REQUESTS_LIST = "requests.requests.list"
+  const val REQUESTS_EMPTY = "requests.requests.empty"
 
   /** The prefix of `RequestsTags.request(id)`: the card of a request. */
   const val REQUEST_CARD_PREFIX = "requests.requests.request."
@@ -72,6 +76,21 @@ internal object AppTags {
   const val DETAIL_CARD = "requests.detail.card"
   const val REQUEST_STATE = "ui.request.state"
   const val REQUEST_BODY = "ui.request.body"
+
+  /** `RequestRowTags.action(action)`: the button of a request's action ("CANCEL", "TRY_AGAIN", "REMOVE"). */
+  fun requestAction(action: String) = "ui.request.action.$action"
+
+  // SettingsTags, and ConnectionTags (:core:ui)
+  const val SETTINGS_PAGE = "settings.settings.page"
+  const val SETTINGS_COMPUTER = "settings.settings.computer"
+  const val COMPUTER_LIST = "settings.computer.list"
+  const val COMPUTER_FORGET = "settings.computer.forget"
+  const val COMPUTER_FORGOTTEN = "settings.computer.forgotten"
+  const val COMPUTER_NONE = "settings.computer.none"
+  const val CONNECTION_STATUS = "ui.connection.status"
+
+  /** `ConnectionTags.action(SEE_REQUESTS)`: the status card's request counts, which open Requests. */
+  const val SEE_REQUESTS = "ui.connection.action.SEE_REQUESTS"
 
   // ShareTags
   const val SHARE_SHEET = "share.sheet.sheet"

@@ -37,6 +37,9 @@ internal object HostComputer {
     check(code.length == CODE_DIGITS && code.all(Char::isDigit)) { "the harness gave no pairing code" }
   }
 
+  /** How many jobs the fake computer holds now, of every status; a test reads it to see its deletion reach it. */
+  fun jobs(): Int = ask("jobs").toInt()
+
   private fun ask(command: String): String {
     val harness = checkNotNull(InstrumentationRegistry.getArguments().getString(ARGUMENT)) {
       "No \"$ARGUMENT\" instrumentation argument: run these tests with ./gradlew :qasmoke:pixel9Api36QaAndroidTest, " +
