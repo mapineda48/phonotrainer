@@ -212,6 +212,25 @@ class HomeScreenTest {
   }
 
   @Test
+  fun aShelfCardOfAClipDeletedOnTheComputerOffersOnlyItsPage() {
+    // CR-FOLLOWUP-LIB-4: while another screen holds a clip deleted on the computer, the feed has already left its
+    // shorts out (spec F-06 States), so neither the card's TalkBack actions nor its menu offer "Watch".
+    val deleted = HomeSamples.coffee.copy(deletedOnComputer = true)
+    val state = HomeSamples.populated.copy(
+      shelf = HomeSamples.populated.shelf.map { card -> if (card.clip.id == deleted.id) card.copy(clip = deleted) else card },
+    )
+    screen.setContent { HomeScreen(state, actions) }
+    val card = compose.onNode(hasTestTag(ClipCardTags.OPEN) and hasAnyAncestor(hasTestTag(HomeTags.shelfCard(deleted.id))))
+    assertThat(card.fetchSemanticsNode().config[SemanticsActions.CustomActions].map { it.label }).doesNotContain("Watch")
+    card.performSemanticsAction(SemanticsActions.OnLongClick)
+    compose.onNodeWithTag(HomeTags.SHELF_MENU_OPEN).assertIsDisplayed()
+    assertThat(exists(HomeTags.SHELF_MENU_WATCH)).isFalse()
+    compose.onNodeWithTag(HomeTags.SHELF_MENU_OPEN).performClick()
+    assertThat(exists(HomeTags.SHELF_MENU_OPEN)).isFalse()
+    assertThat(asked).containsExactly("open:${deleted.id.value}")
+  }
+
+  @Test
   fun theFirstRunTeachesAndTheEmptyStateAndTheErrorOfferTheirActions() {
     var state by mutableStateOf(HomeSamples.firstRun)
     screen.setContent { HomeScreen(state, actions) }
