@@ -385,10 +385,21 @@ class ShortCardScreenTest {
       ),
     )
     compose.onNodeWithText("Tap any underlined word to see how it was really said.").assertExists()
+    // Over the picture, the one thing design 9.5 lets over it, clear of the slip and the captions it points at.
+    val mark = boundsOf(WatchTags.COACH)
+    val picture = boundsOf(WatchTags.MEDIA)
+    assertThat(mark.left).isAtLeast(picture.left)
+    assertThat(mark.top).isAtLeast(picture.top)
+    assertThat(mark.right).isAtMost(picture.right)
+    assertThat(mark.bottom).isAtMost(picture.bottom)
+    assertThat(mark.overlaps(boundsOf(WatchTags.SLIP))).isFalse()
+    assertThat(mark.overlaps(boundsOf(WatchTags.CAPTIONS))).isFalse()
+    screen.audit()
     compose.onNodeWithTag(com.mapineda48.phonotrainer.core.ui.UiTags.COACH_GOT_IT).performClick()
     assertThat(dismissed).containsExactly(WatchCoachMark.TAP_WORD)
-    screen.audit()
   }
+
+  private fun boundsOf(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
 
   @Test
   fun captionsOffCollapseToOneLineWithShow() {

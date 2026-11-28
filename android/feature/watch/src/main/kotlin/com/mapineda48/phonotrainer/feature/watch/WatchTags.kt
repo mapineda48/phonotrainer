@@ -37,6 +37,9 @@ object WatchTags {
   const val CONTRACTION = "watch.card.contraction"
   const val SAVED_TAG = "watch.card.savedTag"
   const val CAPTIONS = "watch.card.captions"
+
+  /** A portrait video's caption slip, the opaque sheet over the picture that holds the slip and the captions (9.5). */
+  const val CAPTION_SLIP = "watch.card.captionSlip"
   const val CAPTION_CURRENT = "watch.card.captionCurrent"
   const val CAPTION_PREVIOUS = "watch.card.captionPrevious"
   const val CAPTION_NEXT = "watch.card.captionNext"

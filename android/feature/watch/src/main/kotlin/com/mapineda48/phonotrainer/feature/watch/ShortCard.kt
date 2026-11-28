@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.mapineda48.phonotrainer.core.designsystem.component.CoachMarkSlip
 import com.mapineda48.phonotrainer.core.designsystem.component.CoachPointer
 import com.mapineda48.phonotrainer.core.designsystem.component.Notice
 import com.mapineda48.phonotrainer.core.designsystem.component.NoticeKind
@@ -46,9 +48,11 @@ import com.mapineda48.phonotrainer.core.domain.model.CaptionMode
 import com.mapineda48.phonotrainer.core.domain.model.FeedPlaybackState
 import com.mapineda48.phonotrainer.core.domain.model.WordRef
 import com.mapineda48.phonotrainer.core.ui.CoachMark
-import com.mapineda48.phonotrainer.core.ui.CoachMarkHost
 import com.mapineda48.phonotrainer.core.ui.LoadingGate
+import com.mapineda48.phonotrainer.core.ui.R as UiR
+import com.mapineda48.phonotrainer.core.ui.UiTags
 import com.mapineda48.phonotrainer.core.ui.a11y.shortSemantics
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** What a short card can ask for; every gesture has one of these as its button or accessibility action. */
@@ -136,51 +140,96 @@ internal fun ShortCard(
     },
   )
   val talk = CardTalk(summary, a11yActions)
-  Box(modifier.fillMaxSize()) {
-    val cardModifier = Modifier.fillMaxSize()
-    if (look == MediaLook.PORTRAIT_VIDEO && !failed) {
-      PortraitCard(page, state, current, content, playhead, playback, look, largeText, actions, volumeMuted, surface, callbacks, talk, cardModifier)
-    } else {
-      StandardCard(page, state, current, content, playhead, playback, look, failed, largeText, actions, volumeMuted, surface, callbacks, talk, cardModifier)
+  // The mark explains what the card shows: it waits for the card's words, like the captions it points at.
+  val coach = state.coachMark.takeIf { current && content != null }?.let { mark ->
+    CardCoach(mark, onDismiss = { callbacks.onDismissCoach(mark) })
+  }
+  val cardModifier = modifier.fillMaxSize()
+  if (look == MediaLook.PORTRAIT_VIDEO && !failed) {
+    PortraitCard(page, state, current, content, playhead, playback, look, largeText, actions, volumeMuted, surface, callbacks, talk, coach, cardModifier)
+  } else {
+    StandardCard(page, state, current, content, playhead, playback, look, failed, largeText, actions, volumeMuted, surface, callbacks, talk, coach, cardModifier)
+  }
+}
+
+/** The Watch coach mark a card shows (spec F-01 item 4, design 9.23) and what its "Got it" does. */
+private class CardCoach(val mark: WatchCoachMark, val onDismiss: () -> Unit)
+
+/**
+ * The Watch coach mark's slip (design 9.23) inside [padding]: one at a time, never pausing, never on a timer. It floats
+ * over the picture, the one thing design 9.5 lets over it, where each card type places it ([PictureCoachMark],
+ * [SlipWithCoachMark]); its pointer points down at the words (the mark about the picture itself, "Press and hold", has
+ * none). So it is on screen (F-01-AC4) and "Got it" takes a touch whatever the captions show while the short plays:
+ * they follow the word being said (design 9.4), and a mark inside their scrolling area stayed below their fold.
+ *
+ * A touch on the slip stops there, so tapping its words never pauses or slows the short under it; [padding] takes none,
+ * so the picture beside and around the slip still plays, pauses and slows down (F-07-AC4).
+ */
+@Composable
+private fun CoachSlip(coach: CardCoach, padding: PaddingValues) {
+  val mark = coachMarkOf(coach.mark)
+  CoachMarkSlip(
+    title = mark.title,
+    body = mark.body,
+    gotItLabel = stringResource(UiR.string.ui_coach_got_it),
+    onGotIt = coach.onDismiss,
+    icon = mark.icon ?: PhonoIcons.Tip,
+    pointer = if (coach.mark == WatchCoachMark.HOLD_SLOW) CoachPointer.NONE else CoachPointer.BOTTOM,
+    gotItModifier = Modifier.testTag(UiTags.COACH_GOT_IT),
+    // An input node that takes every touch on the slip, inside the padding: the picture under it never gets one.
+    modifier = Modifier.padding(padding).pointerInput(Unit) {}.testTag(WatchTags.COACH),
+  )
+}
+
+/**
+ * [StandardCard]'s coach mark: its foot on the picture's lower edge, pointing down at the slip and the captions. The
+ * picture is the 16:9 footprint at the top of the card ([MEDIA_RATIO], as [StandardCard] lays out the media), or the
+ * whole card when the card is wider than that (a phone on its side). Where the mark is taller than the picture (large
+ * text), it starts at the card's top and covers the start of the slip until "Got it"; it never leaves the card.
+ */
+@Composable
+private fun PictureCoachMark(coach: CardCoach) {
+  Layout(
+    content = { CoachSlip(coach, PaddingValues(PhonoSpacing.gutter)) },
+    modifier = Modifier.fillMaxSize(),
+  ) { measurables, constraints ->
+    val mark = measurables.single().measure(constraints.copy(minWidth = 0, minHeight = 0))
+    val picture = min((constraints.maxWidth / MEDIA_RATIO).roundToInt(), constraints.maxHeight)
+    layout(constraints.maxWidth, constraints.maxHeight) {
+      mark.place(0, footOn(picture, mark.height, constraints.maxHeight))
     }
-    // The mark explains what the card shows: it waits for the card's words, like the captions it points at.
-    val mark = state.coachMark.takeIf { current && content != null }
-    if (mark != null) CardCoachMark(mark, onDismiss = { callbacks.onDismissCoach(mark) })
   }
 }
 
 /**
- * The Watch coach mark on the card on screen (spec F-01 item 4, design 9.23): one at a time, never pausing, never on a
- * timer. It floats over the picture, the one thing design 9.5 lets over it, its foot on the picture's lower edge and
- * pointing down at the words below (the mark about the picture itself, "Press and hold", has no pointer); at large text,
- * where it is taller than the picture, it starts at the card's top and covers the start of the slip.
- *
- * So the mark is on screen (F-01-AC4) and "Got it" takes a touch whatever the captions show while the short plays: they
- * follow the word being said (design 9.4), and a mark inside their scrolling area stayed below their fold. It takes no
- * room from the captions either: under them, outside their area, it left the phrase no height on a phone. A touch on the
- * mark stops there, so tapping it never pauses or slows the short under it.
+ * [PortraitCard]'s caption slip ([slip], one layout) at the bottom of the picture and, while one shows, the coach mark
+ * standing on it: its foot on the slip's top edge, pointing down at the slip's words, inside [markPadding] (as wide as
+ * the slip, so it stays clear of the rail capsule beside it). Where the room above the slip is shorter than the mark
+ * (large text, a short card), it starts at the picture's top and covers the start of the slip until "Got it".
  */
 @Composable
-private fun CardCoachMark(mark: WatchCoachMark, onDismiss: () -> Unit) {
+private fun SlipWithCoachMark(coach: CardCoach?, markPadding: PaddingValues, slip: @Composable () -> Unit) {
   Layout(
     content = {
-      CoachMarkHost(
-        mark = coachMarkOf(mark),
-        onDismiss = onDismiss,
-        pointer = if (mark == WatchCoachMark.HOLD_SLOW) CoachPointer.NONE else CoachPointer.BOTTOM,
-        // An input node that takes every touch on the mark: what lies under it (the picture) never gets one.
-        modifier = Modifier.pointerInput(Unit) {}.testTag(WatchTags.COACH),
-      ) { }
+      slip()
+      if (coach != null) CoachSlip(coach, markPadding)
     },
     modifier = Modifier.fillMaxSize(),
   ) { measurables, constraints ->
-    val slip = measurables.single().measure(constraints.copy(minWidth = 0, minHeight = 0))
-    val picture = (constraints.maxWidth / MEDIA_RATIO).roundToInt()
+    val loose = constraints.copy(minWidth = 0, minHeight = 0)
+    val words = measurables.first().measure(loose)
+    val mark = measurables.getOrNull(1)?.measure(loose)
     layout(constraints.maxWidth, constraints.maxHeight) {
-      slip.place(0, (picture - slip.height).coerceAtLeast(0))
+      val wordsTop = constraints.maxHeight - words.height
+      words.place(0, wordsTop)
+      mark?.place(0, footOn(wordsTop, mark.height, constraints.maxHeight))
     }
   }
 }
+
+/** The top of a mark [height] tall whose foot sits on [anchor] in a space [space] tall, never out of that space. */
+private fun footOn(anchor: Int, height: Int, space: Int): Int =
+  (anchor - height).coerceIn(0, (space - height).coerceAtLeast(0))
 
 @Composable
 private fun StandardCard(
@@ -198,62 +247,66 @@ private fun StandardCard(
   surface: @Composable (Modifier, ContentScale) -> Unit,
   callbacks: CardCallbacks,
   talk: CardTalk,
+  coach: CardCoach?,
   modifier: Modifier,
 ) {
-  Column(modifier) {
-    if (failed) {
-      Box(
-        Modifier
-          .fillMaxWidth()
-          .aspectRatio(MEDIA_RATIO)
-          .background(PhonoTheme.colors.page)
-          .shortSemantics(talk.summary, talk.actions),
-        contentAlignment = Alignment.Center,
-      ) {
-        Notice(
-          body = stringResource(R.string.watch_short_failed),
-          kind = NoticeKind.CAUTION,
-          live = true,
-          modifier = Modifier.padding(PhonoSpacing.feedGutter).testTag(WatchTags.ERROR),
+  Box(modifier) {
+    Column(Modifier.fillMaxSize()) {
+      if (failed) {
+        Box(
+          Modifier
+            .fillMaxWidth()
+            .aspectRatio(MEDIA_RATIO)
+            .background(PhonoTheme.colors.page)
+            .shortSemantics(talk.summary, talk.actions),
+          contentAlignment = Alignment.Center,
+        ) {
+          Notice(
+            body = stringResource(R.string.watch_short_failed),
+            kind = NoticeKind.CAUTION,
+            live = true,
+            modifier = Modifier.padding(PhonoSpacing.feedGutter).testTag(WatchTags.ERROR),
+          )
+        }
+      } else {
+        MediaArea(
+          page = page,
+          look = look,
+          content = content,
+          playhead = playhead,
+          current = current,
+          playback = playback,
+          awaitingSound = state.awaitingSound,
+          surface = surface,
+          onTogglePlay = callbacks.onTogglePlay,
+          onReplay = callbacks.onReplay,
+          onHold = callbacks.onHold,
+          modifier = Modifier.fillMaxWidth().aspectRatio(MEDIA_RATIO),
+          summary = talk.summary,
+          summaryActions = talk.actions,
         )
       }
-    } else {
-      MediaArea(
-        page = page,
-        look = look,
-        content = content,
-        playhead = playhead,
-        current = current,
-        playback = playback,
-        awaitingSound = state.awaitingSound,
-        surface = surface,
-        onTogglePlay = callbacks.onTogglePlay,
-        onReplay = callbacks.onReplay,
-        onHold = callbacks.onHold,
-        modifier = Modifier.fillMaxWidth().aspectRatio(MEDIA_RATIO),
-        summary = talk.summary,
-        summaryActions = talk.actions,
-      )
-    }
-    Row(Modifier.weight(1f).fillMaxWidth()) {
-      BoxWithConstraints(
-        Modifier.weight(1f).padding(start = PhonoSpacing.feedGutter, end = PhonoSpacing.s4, top = PhonoSpacing.s10),
-      ) {
-        val room = maxHeight
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(PhonoSpacing.s8)) {
-          TextBlock(page, state, current, content, playhead, largeText, volumeMuted, callbacks, Modifier.weight(1f), room)
+      Row(Modifier.weight(1f).fillMaxWidth()) {
+        BoxWithConstraints(
+          Modifier.weight(1f).padding(start = PhonoSpacing.feedGutter, end = PhonoSpacing.s4, top = PhonoSpacing.s10),
+        ) {
+          val room = maxHeight
+          Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(PhonoSpacing.s8)) {
+            TextBlock(page, state, current, content, playhead, largeText, volumeMuted, callbacks, Modifier.weight(1f), room)
+          }
         }
+        if (!largeText) ActionRail(actions, Modifier.padding(top = PhonoSpacing.s8, end = PhonoSpacing.s4))
       }
-      if (!largeText) ActionRail(actions, Modifier.padding(top = PhonoSpacing.s8, end = PhonoSpacing.s4))
+      Column(
+        Modifier.padding(horizontal = PhonoSpacing.feedGutter, vertical = PhonoSpacing.s4),
+        verticalArrangement = Arrangement.spacedBy(PhonoSpacing.s4),
+      ) {
+        ProgressRow(content, playhead, playback.playing, callbacks.onTogglePlay, callbacks.onSeek)
+        if (largeText) ActionBar(actions)
+        ClipLine(page, content?.clipTitle, playback.trackFallback.takeIf { current }, callbacks.onOpenClip)
+      }
     }
-    Column(
-      Modifier.padding(horizontal = PhonoSpacing.feedGutter, vertical = PhonoSpacing.s4),
-      verticalArrangement = Arrangement.spacedBy(PhonoSpacing.s4),
-    ) {
-      ProgressRow(content, playhead, playback.playing, callbacks.onTogglePlay, callbacks.onSeek)
-      if (largeText) ActionBar(actions)
-      ClipLine(page, content?.clipTitle, playback.trackFallback.takeIf { current }, callbacks.onOpenClip)
-    }
+    if (coach != null) PictureCoachMark(coach)
   }
 }
 
@@ -272,9 +325,12 @@ private fun PortraitCard(
   surface: @Composable (Modifier, ContentScale) -> Unit,
   callbacks: CardCallbacks,
   talk: CardTalk,
+  coach: CardCoach?,
   modifier: Modifier,
 ) {
   val colors = PhonoTheme.colors
+  // The slip, and the coach mark standing on it, end clear of the rail capsule; at large text the rail is the bar.
+  val slipEnd = if (largeText) PhonoSpacing.s8 else RAIL_CLEARANCE
   Column(modifier) {
     Box(Modifier.weight(1f).fillMaxWidth()) {
       MediaArea(
@@ -293,18 +349,26 @@ private fun PortraitCard(
         summary = talk.summary,
         summaryActions = talk.actions,
       )
-      // The caption slip: an opaque sheet at the bottom left, so captions stay legible over any picture.
-      Column(
-        Modifier
-          .align(Alignment.BottomStart)
-          .padding(start = PhonoSpacing.s8, bottom = PhonoSpacing.s8, end = if (largeText) PhonoSpacing.s8 else 84.dp)
-          .clip(RoundedCornerShape(topEnd = PhonoRadius.large))
-          .background(colors.sheet)
-          .padding(PhonoSpacing.s10)
-          .fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(PhonoSpacing.s6),
-      ) {
-        TextBlock(page, state, current, content, playhead, largeText = true, volumeMuted, callbacks, Modifier)
+      val markPadding = PaddingValues(
+        start = PhonoSpacing.s8,
+        top = PhonoSpacing.s8,
+        end = slipEnd,
+        bottom = PhonoSpacing.s8,
+      )
+      SlipWithCoachMark(coach, markPadding) {
+        // The caption slip: an opaque sheet at the bottom left, so captions stay legible over any picture.
+        Column(
+          Modifier
+            .padding(start = PhonoSpacing.s8, bottom = PhonoSpacing.s8, end = slipEnd)
+            .clip(RoundedCornerShape(topEnd = PhonoRadius.large))
+            .background(colors.sheet)
+            .testTag(WatchTags.CAPTION_SLIP)
+            .padding(PhonoSpacing.s10)
+            .fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(PhonoSpacing.s6),
+        ) {
+          TextBlock(page, state, current, content, playhead, largeText = true, volumeMuted, callbacks, Modifier)
+        }
       }
       if (!largeText) {
         ActionRail(
@@ -435,6 +499,9 @@ private val CAPTION_ROOM = 160.dp
 
 /** A phrase this long drops the dimmed phrases first (design 9.4 overflow). */
 private const val LONG_PHRASE_WORDS = 14
+
+/** What a portrait card's caption slip leaves at its end for the rail capsule: its 72 dp, its 4 dp inset and a gap. */
+private val RAIL_CLEARANCE = 84.dp
 
 /** The media footprint of a landscape video and of the drum (design 7.3, 9.5). */
 private const val MEDIA_RATIO = 16f / 9f
