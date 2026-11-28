@@ -315,7 +315,8 @@ module build files are a few lines that apply one or two of them and list module
 | `phonotrainer.android.library` | AGP library with the same SDK/Java/lint settings, unit-test options (`isIncludeAndroidResources = true`, Robolectric on sdk 35, section 21.2, `maxParallelForks = 2`, test heap 1 GB), consumer R8 rules file |
 | `phonotrainer.android.library.instrumented` | adds the Gradle Managed Device `pixel9Api36` and the instrumented test stack to a library; applied only by `:core:player`, `:core:requests` and `:core:sync`, whose real codecs, `MediaMuxer` and WorkManager scheduling cannot run on Robolectric (delivery review D-11) |
 | `phonotrainer.android.test` | AGP `com.android.test` for the black-box modules `:qasmoke` and `:baselineprofile` (target `:app`, variant `qa`), UiAutomator, the managed device |
-| `phonotrainer.android.test.hostcomputer` | `phonotrainer.android.test` plus the host-side fake computer: a build service (build-logic `HostComputer.kt`) that starts `scripts/device-qa/host_computer.py` from the device test task, serves a harness on this computer's loopback, which the emulator reaches at `10.0.2.2`, and passes its address as the instrumentation argument `hostComputer`; applied only by `:qasmoke` (decisions I-36) |
+| `phonotrainer.android.test.hostcomputer` | `phonotrainer.android.test` plus the host-side fake computer: a build service (build-logic `HostComputer.kt`) that starts `scripts/device-qa/host_computer.py` from the device test task, serves a harness on this computer's loopback, which the emulator reaches at `10.0.2.2`, and passes its address as the instrumentation argument `hostComputer` and how long a test waits for an answer as `hostComputerTimeoutMs`; the fake computer starts while the emulator boots; applied only by `:qasmoke` (decisions I-36), while `phonotrainer.android.baselineprofile` sets up the same build service itself (`useHostComputer`) with twenty clips |
+| `phonotrainer.android.baselineprofile` | `phonotrainer.android.test` plus the producer side of the `androidx.baselineprofile` plugin, for `:baselineprofile` (21.6): only the variants `nonMinifiedQa` and `benchmarkQa` (derived from `qa`), each running its own test package; its managed device keeps animations on; the host-side fake computer of build-logic `HostComputer.kt`, as `phonotrainer.android.test.hostcomputer` has it, with twenty finished clips and 0.2 s analyses (`HostComputerSetup.BASELINE_PROFILE`). `phonotrainer.android.application` applies the consumer side to `:app` (decisions I-39) |
 | `phonotrainer.android.compose` | Compose compiler plugin, Compose BOM, tooling (debug), preview |
 | `phonotrainer.android.feature` | library + compose + hilt + the dependencies every feature needs (domain, navigation, designsystem, ui, content, lifecycle, hilt-viewmodel-compose) and the test stack (JUnit, Truth, Turbine, Robolectric, compose ui-test, `:core:testing`) |
 | `phonotrainer.android.hilt` | Hilt plugin, KSP, hilt-android, hilt-compiler |
@@ -586,6 +587,7 @@ data class ClipSummary(val id: JobId, val title: String, val durationS: Double?,
   val changeCount: Int?, val source: ClipSource, val availability: ClipAvailability, val video: VideoAvailability,
   val kept: Boolean, val origin: ClipOrigin /* ACTIVE, FORGOTTEN_COMPUTER, OTHER_LIBRARY */,
   val olderRules: Boolean, val shortsSeen: Int, val shortsTotal: Int, val addedAt: Instant)
+data class SyncedListing(val serverId: ServerId, val at: Instant)  // a complete listing reconciled: its computer, when
 
 data class Request(val id: RequestId, val kind: RequestKind, val state: RequestState, val title: String,
   val site: Site?, val link: String?, val fileName: String?, val fileBytes: Long?, val createdAt: Instant,
@@ -641,6 +643,7 @@ interface SyncController {
   val state: StateFlow<SyncState>
   fun syncNow(reason: SyncReason)
   val lastSynced: Flow<Instant?>                               // last completed listing (F-21); default flowOf(null)
+  val lastListing: Flow<SyncedListing?>                        // lastSynced with its server id; default flowOf(null)
 }
 interface ClipRepository {
   fun clips(query: ClipQuery): Flow<List<ClipSummary>>
@@ -773,9 +776,14 @@ interface Notifier {
 The Android-specific interfaces (`Notifier.transferNotification`, the media surface) live in an `android`
 sub-package of the owning module rather than in `:core:domain`, so that `:core:domain` stays a JVM module.
 
-`PairedComputer.lastSync` (the paired computer's "Last synced") is `SyncController.lastSynced`, the time of the last
-completed listing, dropped when it is older than the current pairing's `pairedAt`, so a listing of an earlier pairing
-never reads as this one's (CR-WP08-1).
+`PairedComputer.lastSync` (the paired computer's "Last synced") is the time of the last completed listing of the paired
+computer (CR-WP08-1). `SyncController.lastListing` names the server id of each listing (`sync_meta`'s
+`listing_server_id`, written in one statement with its library id and time). A listing counts when its server id is the
+paired one, however old ("Connect again", or pairing again with the same computer, keeps its time), and never when it is
+another computer's, however recent (a pass for a computer forgotten since). A `SyncController` that gives only
+`lastSynced` is read with the earlier rule: the time counts only when it is not older than the current pairing's
+`pairedAt`. The listing's library id is not compared: a listing of the paired computer from a new library is still that
+computer's last sync (decisions I-34).
 
 Revision 2: the freeze also covers the remote model, the core-to-core SPIs, `FeedPlayer`, `ShadowingRunner` and the
 computer-client API (now the JVM module `:core:network-api`); their shapes are in work-plan 4.2 and 4.3 and are as
@@ -1253,10 +1261,11 @@ to `AppTooOld`.
 
 "Forget this computer": if the status is `Connected`, the phone sends `DELETE /api/phone/devices/self` at once (5 s
 limit, best effort); it is **never queued**, because the key is deleted right after and a queued unpair could never be
-signed (delivery review D-32). Then it removes the pairing store, cancels every unique work and the periodic sync
-(7.2), tags the clips `FORGOTTEN_COMPUTER`, removes requests that computer had accepted (after the F-22 confirmation)
-and keeps waiting requests with `target_server_id = NULL`. A phone forgotten while away stays listed on the computer
-until the operator revokes it there.
+signed (delivery review D-32). Then it removes the pairing store, cancels every unique work and the periodic sync (7.2),
+tags the clips `FORGOTTEN_COMPUTER`, removes requests that computer had accepted (after the F-22 confirmation) and keeps
+waiting requests with `target_server_id = NULL`. Pairing again with the same computer (same server id) gives it its
+clips back at its first listing (7.3). A phone forgotten while away stays listed on the computer until the operator
+revokes it there.
 
 v1-complete (CR-01) adds one call to this flow. Waiting deletions of finished analyses (8.8) are bound to the device
 id they were made with: after "Forget this computer" the pairing store is gone, and pairing again (with the same
@@ -1355,9 +1364,17 @@ For a listing from the paired server id:
 - Upsert every job into `clip` (status, stage, percent, queue position, title, error, summary, media facts, revision);
   upsert its artifacts' remote fields. A changed revision on a clip-data or audio artifact marks a new download
   (7.4); positions and history stay (anchored to job + segment + word).
+- Pairing again with a computer this phone forgot (spec 7.4: the same server id keeps everything): its first listing
+  sets the clips of that server id tagged `FORGOTTEN_COMPUTER` back to `ACTIVE`, before the library check below, as if
+  it had never been forgotten. From then on its listings update them, tag those of an earlier library `OTHER_LIBRARY`,
+  and delete them as any of its clips (7.7). Clips of any other server id stay `FORGOTTEN_COMPUTER` and are never
+  touched by a listing. The pairing is read again inside the listing's transaction. "Forget this computer" clears the
+  pairing before it tags the clips (6.3), so a listing reconciled after the forget is ignored entirely (nothing added,
+  given back or recorded), and one reconciled before it is tagged with the rest (decisions I-44).
 - A job in the listing with `library_id` different from the stored `sync_meta.library_id` → tag the existing `ACTIVE`
   clips of the old library `OTHER_LIBRARY`, post the library notice, store the new library id (QT-14). Clips tagged
-  `OTHER_LIBRARY` or `FORGOTTEN_COMPUTER` are never touched by a listing again.
+  `OTHER_LIBRARY` are never touched by another library's listings; a clip of that library is `ACTIVE` again when the
+  computer lists it from that library again.
 - A listing from another server id is ignored entirely (QT-11).
 - Deletions: section 7.7.
 - "New on this phone": `first_seen_at` for the "New on this phone" card and the `clipReady` notification.
@@ -1695,17 +1712,20 @@ this rule.
   → every 15 min while connected; no maximum; after 3 failed attempts the row reads "Couldn't send yet: will try
   again" with the last reason.
 - **Blocking failures**: `credential_rejected` pauses the whole queue (derived state) and nothing is marked failed
-  (QT-8); `too old` likewise; `no_space` (507) pauses uploads only. `clock_skew` is never blocking: the offset is
-  updated and the send retried once (5.3).
+  (QT-8); `too old` likewise; the sync pass after a blocked send and the uploader after a blocked file run the status
+  probe at once, so the status shows the pause while the job channel is open; `no_space` (507) pauses uploads only,
+  with no probe. `clock_skew` is never blocking: the offset is updated and the send retried once (5.3).
 
 ### 8.6 Re-runs
 
 `RERUN` ops call `POST /api/phone/jobs/{id}/rerun` with the op's UUID and `audio_only` (links only; a file's re-run
-always sends null, server-contract 6.7). The computer's
-new job replaces the failed one (its `deleted` event and the new job arrive together); the request keeps one row with
-the new job id. `410 source_gone` → `NEEDS_ATTENTION` "Your computer no longer has this file. Share it again." with
-"Remove". The automatic re-run after `interrupted` uses the same op, once per request (`auto_rerun_used`), in the
-original acceptance order (QT-5, QT-12).
+always sends null, server-contract 6.7). The computer's new job replaces the failed one (its `deleted` event and the new
+job arrive together); the request keeps one row with the new job id. A re-run whose answer was lost is recognised by a
+listing or job-channel report of a job whose `client_request_id` is the operation's id, and moves the request only while
+the request is still on the job that operation re-ran; a report of a job a later re-run replaced changes nothing.
+`410 source_gone` → `NEEDS_ATTENTION` "Your computer no longer has this file. Share it again." with "Remove". The
+automatic re-run after `interrupted` uses the same op, once per request (`auto_rerun_used`), in the original acceptance
+order (QT-5, QT-12).
 
 ### 8.7 Browser jobs
 
@@ -1799,7 +1819,7 @@ needing attention include no failed request, the inline action is the oldest ref
 | Already deleted on the computer (browser, CLI, another phone) | `already_gone: true` is done; if a `deleted` event or the listing removed the clip first, `RequestReconciler.onJobDeleted` fulfils the row and posts its message once (7.7); never an error (QT-16) |
 | Lost answer | the retry carries the same key; `already_gone` either way; the clip is removed once (QT-16); meanwhile the row is `maybe_sent`, offers no "Undo" and shows spec D-65's line |
 | A different library | sent only while the computer uses the row's library; the server checks it too (`library_changed`); clips of another library are never offered (QT-17) |
-| A forgotten computer | dropped by the device-id binding (6.3); clips "From a computer you forgot" are never offered (QT-18); a deletion already in flight is answered and applied before the unpair (`SyncController.exclusive`, 6.3; QT-18's variant in WP-28) |
+| A forgotten computer | dropped by the device-id binding (6.3); clips "From a computer you forgot" are never offered; once the phone is paired again with that same computer they are its clips again (7.3) and are offered as any (QT-18); a deletion already in flight is answered and applied before the unpair (`SyncController.exclusive`, 6.3; QT-18's variant in WP-28) |
 | A computer without the route (downgraded after the deletion was stored) | refused (spec D-62): `404 unknown_route`, or the connected computer's `health` without `delete_finished` before anything is sent, makes the row `FAILED` with F-05 item 6's "not offered" sentence, "Try again" and "Keep the clip"; never read as "already gone" |
 | A different computer at the address | nothing is sent there without a valid proof (5.3); the row waits (QT-20); an answer `409 different_computer` also waits, with "A different computer answered" and "Undo" (spec D-62) |
 | A revoked phone | the queue pauses; the row is kept, and sent after "Connect again" with the same computer (same device id) (QT-19). One rare exception fails safe (spec D-63): if this phone's own credential key was lost (20.3: "Connect again" then pairs as a new device), the new device id drops the row as after "Forget", so the deletion is never sent and the clip stays on both sides, offered again, with no message |
@@ -2806,8 +2826,20 @@ integrator's full runs (delivery review D-04).
   server.
 - **Baseline Profile and startup** (Android review M9): `:baselineprofile` (`com.android.test` with the
   `androidx.baselineprofile` plugin, Macrobenchmark on the managed device) generates the profile for cold start to
-  Home, Watch with 20 swipes and opening a lesson; `androidx.profileinstaller` installs it on a sideloaded APK. WP-19
-  records NFR-02 timings with and without it in `decisions.md`.
+  Home, Watch with 20 swipes and opening a lesson; the swipes run in one change across the twenty clips, opened from a
+  short's slip through the change's page in Learn (Home makes the day's set as soon as one clip is on the phone,
+  F-08-AC3, so the set may hold one short). `androidx.profileinstaller` installs it on a sideloaded APK. WP-19 records
+  NFR-02 timings with and without it in `decisions.md` (I-39, I-40). The measurement points:
+  - Home reports itself fully drawn once its catalogue is read and its shelf has its cards (`HomeRules.fullyDrawn`,
+    which waits for nothing else: Keep watching, New on this phone and the change counts may still arrive), the end of
+    the time to full display. The start-up benchmark waits for that report in the device log (ActivityTaskManager's
+    "Fully drawn" line) before it looks at Home's screen, so none of its gestures falls inside the time
+    (`waitScrollBeforeFullDisplayCount`).
+  - SC-08 and SC-09 come from marks the feed player writes to the trace while it is recorded, since a black box cannot
+    see when a sound starts: `:core:player`'s `FeedTrace`, with the async section `PhonoSwipeToSound` (its cookies
+    numbered across the process) and the counter `PhonoCaptionLagMs`. `:baselineprofile` copies their names, and an
+    iteration whose trace lacks either fails. The feed benchmark reads the sections with SQL, open ones included, and
+    counts apart a last swipe still waiting for its sound when the trace ends (`swipesUnheardAtTraceEndCount`).
 - **Size and alignment**: WP-19 asserts the release APK size with `apkanalyzer` (NFR-03, ≤ 40 MB) and its 16 KB
   alignment with `zipalign -c -P 16 -v 4` (2.5).
 
@@ -2822,9 +2854,9 @@ integrator's full runs (delivery review D-04).
 | `ui.py`, `shot.py`, `a11y.py` | as in Artemi (layout tree, tap by selector, screenshots to `android/artifacts/qa-evidence/`, unlabelled clickables and targets under 48 dp) |
 | `db.py` | debug builds on an emulator only: dumps `request`, `request_op`, `clip`, `artifact` (never the pairing store) |
 | `settings_guard.py` | records, changes and restores font scale, animator scales and TalkBack through `adb`, writing the restore table into the QA log (X-AC10). The TalkBack component is read from the device (`pm list packages` and the current `enabled_accessibility_services`), never hard-coded, because Samsung ships its own TalkBack build under another component name; the exact previous value is restored (Android review L7) |
-| `host_computer.py` | the host-side fake computer of server-contract 12: the real server code with a synthetic analysis writer and a refusing downloader, on throwaway workspace, configuration and working directories; `--lan` serves the test phone on the host's approved Wi-Fi address; prints the pairing code to stdout for the harness (never to a file) |
+| `host_computer.py` | the host-side fake computer of server-contract 12: the real server code with a synthetic analysis writer and a refusing downloader, on throwaway workspace, configuration and working directories; `--lan` serves the test phone on the host's approved Wi-Fi address; prints the pairing code to stdout for the harness (never to a file); `status` answers its job count and its paired phones that are not revoked; it stops at `quit`, at a signal, or at the end of a terminal or pipe input (a harness that died), and deletes its throwaway directory |
 | `computer.py` | the real computer for WP-25's real-computer pass only: `phonotrainer ui --phone-access` with a throwaway workspace, configuration directory **and working directory** (so `data/` and `downloads/` never land in the repository), toggling phone access, printing the pairing code to the operator |
-| `gmd_lock.py` | the GMD lock of 21.5 |
+| `gmd_lock.py` | the GMD lock of 21.5; before each run it resets the Android Gradle Plugin's stale count of managed devices in use when no emulator runs (decisions I-26) |
 | `decoders.py` | records the phone's video decoders, sizes and hardware or software (NFR-14) |
 | `torture.py` | the [emulator] steps of 7.12 against `host_computer.py`: reboot (QT-1), Wi-Fi drop (QT-4), process kill mid-copy (QT-13), airplane mode (F-06-AC3), clock past midnight (F-08-AC4); plus the platform stop paths: `am compat enable FGS_INTRODUCE_TIME_LIMITS` with a short `data_sync_fgs_timeout_duration`, and `am set-standby-bucket … rare` and `restricted`, asserting that transfers stop cleanly and resume (Android review M12) |
 | `capture.py` | starts the emulator with `-tcpdump` for one [emulator] run and checks that every packet goes to the host-side fake computer (X-AC1 "all traffic captured"; an OkHttp `EventListener` sees only OkHttp, Android review L9) |
@@ -2906,7 +2938,9 @@ disturb; this one never runs web tasks):
   wrapper validation (`gradle/actions/wrapper-validation`, SHA-pinned; the wrapper also pins
   `distributionSha256Sum`, 2.1; security review L-14). It repeats what the local hooks already enforced (20.7).
 - Job `build` (30 min): Temurin 21 (Gradle runs on it; compilation uses the 17 toolchain), Node 22 (drift check),
-  `./gradlew check lintDebug assembleDebug assembleRelease verifyDidacticContent`, reports uploaded.
+  `./gradlew check lintDebug assembleDebug assembleRelease verifyDidacticContent` and, in the same command,
+  `:baselineprofile:assembleNonMinifiedQa :baselineprofile:assembleBenchmarkQa` (`:baselineprofile` has neither a debug
+  nor a release variant, so nothing else compiles it), reports uploaded.
 - Job `instrumented` (45 min): KVM udev rule, `./gradlew pixel9Api36DebugAndroidTest` with
   `-Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect` (the committed `swangle_indirect` is 2.4's
   default, chosen on the Linux computer the project started on, and is untested on GitHub runners; delivery review

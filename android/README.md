@@ -106,7 +106,7 @@ Three checks keep the release build what the spec says it is; each failure names
 
 | Check | Runs with | Fails when |
 |---|---|---|
-| `verifyReleaseDependencies` | `./gradlew check` | the release runtime classpath holds an analytics, crash-reporting, advertising, telemetry-export or cloud SDK (X-AC1): Firebase, the measuring and advertising parts of Play services, Sentry, Bugsnag, Crashlytics, Amplitude, Mixpanel, Segment, AppsFlyer, Adjust, New Relic, the OpenTelemetry exporters, the AWS and Azure SDKs and more (the denylist is `build-logic/.../release/TrackingSdkDenylist.kt`); the failure names the chain of libraries that brought it in |
+| `verifyReleaseDependencies` | `./gradlew check` | the release runtime classpath holds an analytics, crash-reporting, advertising, telemetry-export or cloud SDK (X-AC1): Firebase, the measuring, advertising, messaging and telemetry parts of Play services, Google's API clients, Sentry, Bugsnag, Crashlytics, Amplitude, Mixpanel, Segment, AppsFlyer, Adjust, New Relic, the OpenTelemetry exporters, the AWS and Azure SDKs and more (the denylist is `build-logic/.../release/TrackingSdkDenylist.kt`); the failure names the chain of libraries that brought it in. It also fails when part of that classpath does not resolve, naming what it could not check |
 | `verifyLicences` | `./gradlew check` | the libraries, fonts and icons and `THIRD-PARTY-NOTICES.md` section 7 disagree ("Licences" below; X-AC3) |
 | `verifyReleaseApk` | every `assembleRelease` (it finalizes it) | the release APK is over 40 MB (NFR-03: file size, and download size as `apkanalyzer` estimates it), `zipalign -c -P 16 -v 4` refuses it, or a 64-bit native library has a loadable segment aligned to less than 16 KB (Android's 16 KB page sizes) |
 

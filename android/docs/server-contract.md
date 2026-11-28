@@ -1845,8 +1845,9 @@ host_fake_computer (complete).
     the test phone in WP-25, on the host's approved Wi-Fi address with `--lan`), with `<tmp>` a fresh temporary
     directory that is also its working directory and is deleted at exit;
   - the synthetic analysis writer produces an `analysis.json` shaped like `tests/conftest.py`'s `mk_analysis` and a
-    silent `audio.wav` (the uploaded file stays the job's original); it takes about a second and emits the pipeline's
-    progress strings, so cancellation is prompt;
+    silent `audio.wav` (the uploaded file stays the job's original); it takes about a second by default
+    (`--analysis-seconds`; `:qasmoke`'s harness asks for 30 s, so a test can cancel a running upload, and
+    `:baselineprofile`'s for 0.2 s) and emits the pipeline's progress strings over that time, so cancellation is prompt;
   - the download function raises `DownloadError("downloads are disabled on the fake computer")`, so no link can ever
     reach a site (spec D-36), whatever a test does;
   - it seeds one finished synthetic clip (imported through the store, not through HTTP) and prints a pairing code to
