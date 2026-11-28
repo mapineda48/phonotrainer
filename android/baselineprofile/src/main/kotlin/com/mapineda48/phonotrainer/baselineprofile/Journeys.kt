@@ -72,33 +72,6 @@ internal fun MacrobenchmarkScope.swipeShorts(count: Int): Int {
 }
 
 /**
- * Returns once the current short is heard: its progress bar moved on twice in a row, which it does only while its
- * sound plays. One move could be the card's first read of its position replacing what it showed before it was the
- * current card; the second is the sound. The screen is read without UiAutomator's wait for an idle screen
- * ([Screen.withoutIdleWait]): with it, each read of a playing short waits out the idle timeout, and the short is over
- * before the second read. A swipe's SC-08 section ends at its short's sound, so a measure block that ends here holds
- * its last swipe's section whole, however late that sound comes: a slow last swipe is measured, never counted as one
- * that did not sound.
- */
-internal fun MacrobenchmarkScope.awaitSound() {
-  val screen = screen()
-  screen.withoutIdleWait {
-    var last = screen.rangeNow(AppTags.FEED_PROGRESS) ?: screen.fail("the current short's progress is not on screen")
-    var moves = 0
-    screen.waitUntil("the current short heard, its progress moving on", seen = { "progress at $last" }) {
-      val now = screen.rangeNow(AppTags.FEED_PROGRESS) ?: return@waitUntil false
-      moves = when {
-        now > last -> moves + 1
-        now < last -> 0
-        else -> moves
-      }
-      last = now
-      moves >= SOUND_MOVES
-    }
-  }
-}
-
-/**
  * One swipe on the pager (up: the next short), returning when the header's position changed. Under load the emulator
  * sometimes drops a gesture (the pager never sees it), so a swipe that moved nothing within a few seconds is made again,
  * unless the position changed in the meantime (a gesture taken late): a second swipe would then move the feed twice.
@@ -261,9 +234,6 @@ internal fun launchIntent(): Intent {
 /** About 50 ms of finger travel: a deliberate swipe, not a fling across several shorts. */
 private const val SWIPE_STEPS = 10
 private const val SWIPE_ATTEMPTS = 3
-
-/** The progress bar's moves forward that tell a short is heard ([awaitSound]). */
-private const val SOUND_MOVES = 2
 
 /** A swipe that the pager took has settled on its new short well within this (the feed's snap is 300 ms). */
 private const val SWIPE_MOVE_MS = 5_000L

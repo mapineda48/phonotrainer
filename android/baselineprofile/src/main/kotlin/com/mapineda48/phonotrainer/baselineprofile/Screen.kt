@@ -167,22 +167,6 @@ internal class Screen(val device: UiDevice) {
   }
 
   /**
-   * Runs [block] with UiAutomator's wait for an idle screen before each read turned off. A playing short changes the
-   * screen all the time, so each read would first wait out the idle timeout (10 s), and a short of a few seconds
-   * would be over between two reads.
-   */
-  fun <T> withoutIdleWait(block: () -> T): T {
-    val configurator = Configurator.getInstance()
-    val idleTimeout = configurator.waitForIdleTimeout
-    configurator.waitForIdleTimeout = 0
-    try {
-      return block()
-    } finally {
-      configurator.waitForIdleTimeout = idleTimeout
-    }
-  }
-
-  /**
    * Scrolls to [tag] and taps it once it stands still ([settled]), until [timeoutMs]. A page that is still filling in
    * (Home during the first sync, its status card growing and its blocks arriving) moves the node, and may move it out
    * of sight: then it is scrolled to again.
@@ -214,19 +198,6 @@ internal class Screen(val device: UiDevice) {
     }
     field.text = text
     device.waitForIdle()
-  }
-
-  /**
-   * The current value of the range (a progress bar's or a slider's) of the node tagged [tag] that shows on screen, or
-   * null when none does: a page next to the current one may be composed with its own node, out of sight.
-   */
-  fun rangeNow(tag: String): Float? = try {
-    device.findObjects(By.res(tag))
-      .filter { it.visibleBounds.height() >= minVisiblePx }
-      .maxByOrNull { it.visibleBounds.height() }
-      ?.accessibilityNodeInfo?.rangeInfo?.current
-  } catch (changed: StaleObjectException) {
-    null
   }
 
   /** The text of the node tagged [tag], or null when it is not on screen. */
