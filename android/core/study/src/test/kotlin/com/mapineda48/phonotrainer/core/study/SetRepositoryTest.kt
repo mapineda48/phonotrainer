@@ -246,13 +246,12 @@ class SetRepositoryTest {
   fun replayTheMixIsNullOnlyWhenNoShortIsEligible() = runTest {
     assertThat(h.sets.replayMix()).isNull()
 
-    // Nothing seen yet (clips arrived while the end card was showing): exactly the set that is due. On these clips it
-    // is not what a replay's order (newest clip first, then timeline order) would take: the newer clip's "Safe to
-    // produce" spotlights come first, it gets only its share of six, and the older clip fills the set.
+    // Nothing seen yet (clips arrived while the end card was showing): exactly the set that is due, as SetBuilder
+    // builds it. The clips are chosen so that it is not what a replay's order (newest clip first, then timeline order)
+    // would take, so a fallback that replays the shorts as if seen cannot pass.
     val older = h.addClip("a", ten, addedAt = h.clock.now().minus(Duration.ofDays(1)))
     val newer = h.addClip("b", ten, advice = { if (it < 4) Advice.UNDERSTAND else Advice.PRODUCE })
     val due = SetBuilder.build(h.catalog.setInput(before = emptyList())).map { it.id }
-    assertThat(due).containsExactlyElementsIn((newer.drop(4) + older.take(2)).map { it.id })
     assertThat(due.toSet()).isNotEqualTo((newer + older).take(8).map { it.id }.toSet())
 
     val replay = h.sets.replayMix()!!
