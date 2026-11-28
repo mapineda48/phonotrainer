@@ -86,6 +86,9 @@ class Workflow(unittest.TestCase):
         self.assertIn("python3 -m unittest discover -s scripts", self.text)
         self.assertRegex(self.text, r"gradle/actions/wrapper-validation@[0-9a-f]{40}")
         self.assertIn("./gradlew check lintDebug assembleDebug assembleRelease verifyDidacticContent", self.text)
+        # Nothing else compiles :baselineprofile (it has no debug or release variant).
+        self.assertRegex(self.text, r"verifyDidacticContent\s+:baselineprofile:assembleNonMinifiedQa "
+                                    r":baselineprofile:assembleBenchmarkQa\n")
         self.assertIn("-Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect", self.text)
         self.assertRegex(self.text, r"java-version: 21")
         self.assertRegex(self.text, r"node-version: 22")
