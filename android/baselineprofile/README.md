@@ -34,7 +34,7 @@ What each benchmark reports (`*-benchmarkData.json`), without (`NONE`) and with 
 
 | Benchmark | Metrics |
 | --- | --- |
-| `StartupBenchmark` | `timeToInitialDisplayMs`; `timeToFullDisplayMs`, once Home reports itself fully drawn (its catalogue read and its shelf's cards there, nothing else); `waitScrollCount` and `waitScrollMs`, the test's own scrolls inside that time (the wait stands still while Home loads, but for the scroll that brings the shelf's block near the top) |
+| `StartupBenchmark` | `timeToInitialDisplayMs`; `timeToFullDisplayMs`, once Home reports itself fully drawn (its catalogue read and its shelf's cards there, nothing else); `waitScrollCount`, `waitScrollBeforeFullDisplayCount` and `waitScrollBeforeFullDisplayMs`: the test's own scroll gestures while it waits, and those that began before the report, inside that time (the wait stands still while Home loads, but for the scroll that brings the shelf's block near the top) |
 | `FeedBenchmark` | `gfxFrameJankPercent`, `gfxFrameTime50thPercentileMs` … `99th` (from `dumpsys gfxinfo`); `swipeToSoundMs` (SC-08, sampled: P50 … P99 over every swipe) and `swipesWithoutSoundCount` (left before their sound: each iteration ends once its last short is heard); `captionLagAbsMs` (SC-09's player side, sampled over every read of the captions' clock), `captionLagMaxAbsMs`, `captionLagMeanMs` |
 | `LessonBenchmark` | `lessonOpenFirstMs` (the first lesson of a process), `lessonOpenAgainFirstMs`: tap on the slip to the lesson's word |
 

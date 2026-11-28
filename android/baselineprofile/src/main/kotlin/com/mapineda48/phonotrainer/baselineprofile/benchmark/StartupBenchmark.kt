@@ -22,8 +22,8 @@ import org.junit.runners.Parameterized
  * (which stays until the settings are read, architecture 16.5), `timeToFullDisplayMs` the app's `reportFullyDrawn`,
  * which Home reports once its catalogue is read and its shelf's cards are there (and waits for nothing else). Each
  * iteration kills the process after its setup, so it is a cold start; the measure block ends when the shelf's cards are
- * on screen, after that report. It waits without scrolling while Home loads, but for the scrolls that bring the
- * shelf's block into view, which [WaitScrollMetric] counts. Run: `./gradlew
+ * on screen, after that report. It waits without scrolling while Home loads, but for the scroll that brings the
+ * shelf's block near the top, and [WaitScrollMetric] says whether that gesture fell inside the time. Run: `./gradlew
  * :baselineprofile:allDevicesBenchmarkQaAndroidTest` (`baselineprofile/README.md`).
  */
 @OptIn(ExperimentalMetricApi::class)
@@ -59,20 +59,28 @@ class StartupBenchmark(private val compilation: Compilation) {
 }
 
 /**
- * The test's own scrolling while it waited for Home's cards, each scroll traced in the test's process as
- * [Screen.WAIT_SCROLL_SECTION]: how many times it scrolled (`waitScrollCount`) and for how long in all
- * (`waitScrollMs`). Those gestures fall inside the time to full display and compete with the load it measures, so the
- * timings come with them.
+ * The test's own scroll gestures while it waited for Home's cards, each traced in the test's process as
+ * [Screen.WAIT_SCROLL_SECTION] (the gesture and UiAutomator's wait for it to settle): how many it made
+ * (`waitScrollCount`), how many of them began before Home reported itself fully drawn
+ * (`waitScrollBeforeFullDisplayCount`), and how long they ran before that report (`waitScrollBeforeFullDisplayMs`).
+ * Only those fall inside the time to full display, where they would compete with the load it measures.
  */
 @OptIn(ExperimentalMetricApi::class)
 internal class WaitScrollMetric : TraceMetric() {
   override fun getMeasurements(captureInfo: CaptureInfo, traceSession: TraceProcessor.Session): List<Measurement> {
     val scrolls = traceSession.querySlices(Screen.WAIT_SCROLL_SECTION, packageName = null)
+    val drawn = traceSession.querySlices(FULLY_DRAWN, packageName = captureInfo.targetPackageName).minOfOrNull { it.ts }
+      ?: error("no \"$FULLY_DRAWN\" slice in the iteration's trace: Home did not report itself fully drawn")
+    val before = scrolls.filter { it.ts < drawn }
     return listOf(
       Measurement("waitScrollCount", scrolls.size.toDouble()),
-      Measurement("waitScrollMs", scrolls.sumOf { it.dur.coerceAtLeast(0) } / NS_PER_MS),
+      Measurement("waitScrollBeforeFullDisplayCount", before.size.toDouble()),
+      Measurement("waitScrollBeforeFullDisplayMs", before.sumOf { minOf(it.endTs, drawn) - it.ts } / NS_PER_MS),
     )
   }
 }
+
+/** The app's slice of `Activity.reportFullyDrawn` (the platform's name, which `StartupTimingMetric` reads too). */
+private const val FULLY_DRAWN = "reportFullyDrawn() for %"
 
 private const val NS_PER_MS = 1_000_000.0

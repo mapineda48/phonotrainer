@@ -102,9 +102,9 @@ internal class Screen(val device: UiDevice) {
    * list, [makeRoom]), then the screen is only read until [tag] appears; it is scrolled again only when [holder] has
    * lost that room (a block above it grew and pushed it down). A time measured to the moment [tag] shows (a cold
    * start's time to full display) then holds as few of the test's own gestures as it can, each of them traced as
-   * [WAIT_SCROLL_SECTION]: [scrollTo] runs down the whole list and back up at every look, and those flings would
-   * compete with the load being measured. Once [tag] is there, any scroll it takes to see it whole comes after that
-   * moment.
+   * [WAIT_SCROLL_SECTION] so a benchmark can tell whether one fell inside that time: [scrollTo] runs down the whole
+   * list and back up at every look, and those flings would compete with the load being measured. Once [tag] is there,
+   * any scroll it takes to see it whole comes after that moment.
    */
   fun awaitInside(list: String, holder: String, tag: String, timeoutMs: Long = UI_TIMEOUT_MS): UiObject2 {
     val deadline = SystemClock.uptimeMillis() + timeoutMs
@@ -118,14 +118,7 @@ internal class Screen(val device: UiDevice) {
         if (found != null) {
           return if (found.visibleBounds.height() >= minVisiblePx) found else scrollTo(list, tag, left)
         }
-        if (!hasRoom(list, holder, atEnd)) {
-          Trace.beginSection(WAIT_SCROLL_SECTION)
-          try {
-            atEnd = !makeRoom(list, holder, left)
-          } finally {
-            Trace.endSection()
-          }
-        }
+        if (!hasRoom(list, holder, atEnd)) atEnd = !makeRoom(list, holder, left)
       } catch (changed: StaleObjectException) {
         // The page changed while it was read: look again.
       }
@@ -150,14 +143,27 @@ internal class Screen(val device: UiDevice) {
    * is while the blocks above it grow. False when the list ended before [holder]'s top got into the list's upper half.
    */
   private fun makeRoom(list: String, holder: String, timeoutMs: Long): Boolean {
-    scrollTo(list, holder, timeoutMs)
+    if (shown(device, holder) == null) gesture { scrollTo(list, holder, timeoutMs) }
     val page = device.findObject(By.res(list)) ?: return false
     val bounds = page.visibleBounds
     val top = shown(device, holder)?.visibleBounds?.top ?: return false
     val distance = top - (bounds.top + bounds.height() / ROOM_FROM_TOP)
     // UiObject2.scroll moves the content by a share of its bounds less the default gesture margins (10 % each side).
-    if (distance > 0) page.scroll(Direction.DOWN, distance / (bounds.height() * SCROLL_SHARE))
+    if (distance > 0) gesture { page.scroll(Direction.DOWN, distance / (bounds.height() * SCROLL_SHARE)) }
     return hasRoom(list, holder, atEnd = false)
+  }
+
+  /**
+   * Runs the gesture [block] traced as [WAIT_SCROLL_SECTION] in this test's process: the gesture and UiAutomator's
+   * wait for it to settle (up to a second), while the screen reads around it stay out of the section.
+   */
+  private fun <T> gesture(block: () -> T): T {
+    Trace.beginSection(WAIT_SCROLL_SECTION)
+    try {
+      return block()
+    } finally {
+      Trace.endSection()
+    }
   }
 
   /**
@@ -345,7 +351,7 @@ internal class Screen(val device: UiDevice) {
     const val LIBRARY_TIMEOUT_MS = 240_000L
     const val POLL_MS = 1_000L
 
-    /** The trace section of each scroll [awaitInside] makes before its node appears (in the test's process). */
+    /** The trace section of each scroll gesture [awaitInside] makes before its node appears (test's process). */
     const val WAIT_SCROLL_SECTION = "testScrollWhileWaiting"
 
     /** [makeRoom] brings a node's top to this fraction of the list's height from its top (1 / 10). */
