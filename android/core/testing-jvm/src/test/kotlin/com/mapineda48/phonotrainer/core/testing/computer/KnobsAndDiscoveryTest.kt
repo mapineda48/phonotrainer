@@ -191,6 +191,28 @@ class KnobsAndDiscoveryTest {
   }
 
   @Test
+  fun pinnedIdEndingsOrderJobsOfOneSecondAgainstTheirAcceptance() {
+    computer.nextJobIdEndings("ccc3", "bbb2", "aaa1")
+
+    val accepted = List(4) { computer.addJob() }
+
+    // One second on the frozen clock: the endings decide the id order, and the job store (the snapshot's order)
+    // follows it.
+    val pinned = accepted.take(3)
+    assertThat(pinned.map { it.value.substringAfterLast('-') }).containsExactly("ccc3", "bbb2", "aaa1").inOrder()
+    assertThat(accepted.map { it.value.substringBeforeLast('-') }.toSet()).hasSize(1)
+    assertThat(computer.jobs.map { it.id }.filter { it in pinned }).containsExactlyElementsIn(pinned.reversed())
+      .inOrder()
+    // Once the pinned endings are used up, ids are random again; an ending that is not four hex digits is refused.
+    assertThat(accepted[3].value).matches("\\d{8}-\\d{6}-[0-9a-f]{4}")
+    assertThrows(IllegalArgumentException::class.java) { computer.nextJobIdEndings("XYZ1") }
+    // A pinned id that a job of the same second already has is a test's mistake, never a second job with that id.
+    computer.nextJobIdEndings("aaa1")
+    assertThrows(IllegalStateException::class.java) { computer.addJob() }
+    assertThat(computer.jobs).hasSize(accepted.size)
+  }
+
+  @Test
   fun revokingEveryDeviceRejectsThemAll() {
     val other = TestPhone(computer, computer.pairDevice("Other"))
 
