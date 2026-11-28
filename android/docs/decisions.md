@@ -7,6 +7,110 @@ they fix.
 
 ## App shell
 
+### I-43 The Watch coach marks float over the picture, anchored by each card type; the intonation badges wrap (2026-11-28, WP-17; follow-up of the accessibility sweep)
+
+The Watch coach marks (spec F-01 item 4) were the captions' footer, inside their scrolling area. 5459f4c had put them
+there because, under the captions and outside their area, the spotlight slip and the mark together left the phrase no
+height on the managed device. While a short plays, the captions follow the word being said (design 9.4), so the mark
+stayed below their fold. The accessibility sweep found "Got it" with empty bounds on the managed device: a touch could
+not reach it without scrolling captions that scroll back at the next line. Measured with Robolectric native graphics in
+a 412 × 760 dp window (the design phone under the shell's bars, Mix header), the captions' area is 126 dp tall at font
+scale 1.0 and the mark 192 dp (295 dp at 2.0), so "Got it" was off screen at both scales.
+
+The mark now floats over the picture (design 9.5 allows the one-time coach mark over a landscape picture), and each card
+type anchors it from its own layout:
+- Over a landscape picture, the drum or a poster, its foot sits on the picture's lower edge and its pointer points down
+  at the words. On a card wider than tall (a phone on its side), it never goes below the card.
+- Over a portrait video it stands on the caption slip and is as wide as the slip. Below font scale 1.3 it therefore ends
+  84 dp from the edge, clear of the rail capsule; from 1.3 on, the rail is the action bar and the slip ends 8 dp from
+  the edge. Its pointer points down at the slip's words.
+- "Press and hold the picture to slow down" has no pointer.
+- Where the mark is taller than its room (large text, a short card), it starts at the top of the card or picture and
+  covers the start of the slip until "Got it".
+
+The mark takes no room from the captions. It shows once the card's words are there, and never on a short that failed to
+play, whose caution notice it would hide; the next short shows it. A touch on the mark's slip stops there: a tap on its
+words would otherwise reach the picture and pause the short. Its margins take no touch, so the picture beside it still
+plays, pauses and slows down. The captions' footer keeps only the volume notice, which holds no control.
+
+`CoachMarkReachTest` (`:feature:watch`, native graphics) fails without each part:
+- "Got it" off screen on the old footer;
+- the mark over a portrait short's Replay when it was anchored at width / (16:9);
+- no press and hold beside a mark whose guard took its margins;
+- "Got it" under the card in an 830 × 400 dp window.
+
+`ShortCardScreenTest.aFailedShortKeepsItsNoticeInViewAndLeavesTheCoachMarkForTheNextShort` fails without the
+failed-short rule. `WatchAreaTest.eachCoachMarkIsInViewWhileTheShortPlaysAndGotItTakesATouch` touches all four marks on
+the managed device and, after the first "Got it", checks that the short plays on past the picture's double-tap window.
+
+The intonation badge that closes a phrase is a `FlowRow`. In one row, the uptalk's "What's this?" was laid out 0 dp wide
+on the design phone at every font scale (native graphics). `IntonationChipLayoutTest` fails without it.
+
+Design 9.4, 9.8 and the grafts table now say where the mark is. Open, for DESIGN:
+- Renders `04` (its light, dark and grayscale files) and `06` still draw the earlier placements: `04` the hint line
+  under the captions, `06` the hold tip high on the picture with an upward pointer. Design 9.23's "a 14 dp pointer
+  toward its anchor" does not allow for the hold tip, whose mark has none.
+- The placement of "Press and hold the picture to slow down" waits for DESIGN's confirmation. On a 412 dp landscape card
+  at font scale 1.0 its slip covers 110 of the 232 dp picture, and the gesture still works above and beside it.
+
+Open, not decided here: does the 48 × 48 dp rule of the screen audits (SC-12) measure a control's laid-out size or
+Compose's touch bounds?
+- `A11yAudit` (`problemOf`, and `Walk.look` for `assertCleanScrolling`), `WatchAudit`, `LearnAudit` and `LessonAudit`
+  measure `touchBoundsInRoot`, which Compose grows to the 48 dp minimum touch target. So a control laid out 60 × 26 dp
+  passes as 60 × 48. Only `assertCleanScrolling` reports a clickable node laid out at 0 dp (I-26), so the rail's More at
+  60 × 0 passes `WatchAudit`.
+- In a scratch run of `WatchAudit` measuring `boundsInRoot` instead, 8 of 132 Watch tests failed: the rail's Save (60 ×
+  26) and More (60 × 0) in a 412 × 760 dp window at font scale 1.0, the slip's change chip (103 × 32), the picker rows
+  (about 30 × 32), the More sheet's segmented options (42 dp, the shared `SegmentedControl` defect) and the clip title
+  (32 × 48, a legacy-graphics artefact).
+- The chips rely on Compose's touch-target expansion by design. So the choice is between accepting the expansion where
+  no neighbour competes for the area and requiring 48 dp layouts.
+- The coach tests and `WatchRobot.touchGotIt` already use clipped layout bounds for "Got it".
+
+### I-42 A notice takes the height its content lays out, a sheet draws its own handle with the focus ring, and the Clip page's tabs keep their row (2026-11-28, WP-03, WP-15, WP-16; round 2's follow-ups)
+
+`Notice` fixed its row at its content's minimum intrinsic height (`height(IntrinsicSize.Min)`) so a caution's 3 dp bar
+could fill it. This is the pattern I-30 removed from `PaperCard`, and an action that wraps lost its last lines the same
+way: at font scale 2.0, a `FlowRow` of chips in a notice's action left "Lexical contraction · 6" at 0 × 0 dp. The notice
+now takes the height its content measures, and the caution bar is drawn along it at the start (`drawBehind`, RTL-aware)
+with a 3 dp start padding. The preview goldens are unchanged. A plain `FlowRow` is now safe in a notice's action as
+well, which replaces I-30's sentence that it is not. `NoticeLayoutTest` (`:core:designsystem`) fails without the change.
+
+Material 3 1.4.0 wraps a modal sheet's drag handle slot in a clickable box of its own (`DragHandleWithTooltip`), and
+that box takes the keyboard focus. So `PhonoSheet`'s labelled handle (I-30) was a focus stop that drew no ring (A-13),
+inside a node no test tag reached. `PhonoSheet` now passes `dragHandle = null` and draws its own handle control at the
+top of the sheet. It has the app's focus ring, the tag `ui.sheet.handle`, the label "Drag handle" and a button role. Its
+behaviour is Material's, driven by the sheet's state: a tap opens a half-open sheet whole and dismisses an open one, and
+TalkBack offers Dismiss and Expand or Collapse, with Material's words. Dragging works anywhere on the sheet, as before.
+The ring takes 2 dp around the 48 dp target, so sheet content starts 4 dp lower than with I-30's handle, and Material's
+long-press tooltip on the handle is gone. `PhonoSheetA11yTest` (`:core:ui`) fails without the change.
+
+On the managed device, with a sheet keyboard test the lane ran but did not commit, Tab reached the handle of the IPA
+chart's symbol sheet, and the focus colour showed on 504 of 504 edge positions around it. Two things differ from a
+page's walk. First, the activity's window keeps its own focused node while the sheet's window has the keys. Second,
+Compose's `captureToImage` of a node in the sheet captures the activity's window, because a modal sheet carries no
+dialog semantics. `PixelCopy` of the sheet's window answers `ERROR_SOURCE_NO_DATA` on the emulator; drawing the sheet's
+root view in software works.
+
+A Home shelf card's menu offers "Watch" only for a clip the computer still has (CR-FOLLOWUP-LIB-4, I-31), as its
+TalkBack actions and the Library row already did. `ClipTranscriptTab.onOpenShort` is null for a clip deleted on the
+computer, so WP-31's transcript draws its phrase times as text, not as controls that do nothing (CR-UI2-1, applied by
+the integrator in 11b4f12).
+
+The Clip page's tab row: measured with native graphics, 43644fc's focus ring made the row 55 dp instead of 49 dp at font
+scale 1.0, and moved the words 3 dp down. At font scale 2.0 it was 66 dp before and after. The ring took 2 dp on each
+side of a 48 dp box, and the bar left the tab. A tab is again one selectable column of its words and its 3 dp bar, and
+its ring is drawn 2 dp around it without taking room. The row is 49 dp again, and each tab is at least 48 dp.
+`ClipTabsLayoutTest` (`:feature:library`) fails on 43644fc's row.
+
+`LibraryDeletionTest` counts every hello of the test against the computer's 20 a minute, not only the wait's: the
+computer's clock is frozen (I-05), so the seeding's and the pairing's hellos fall in the same minute. The whole test
+sends 4 hellos on the managed device (3 with an identity proof).
+
+Device runs on wp/FOLLOWUP-UI-2 before its merge (2026-11-28, pixel9Api36): e2e.home 5/5, e2e.library 11/11, e2e.a11y
+52/52 (UnpairedSweepTest 30/30 with the Mix sheet), e2e.learn 6/6, e2e.settings 8/8, e2e.watch 9/9, e2e.lesson 9/9. On
+the merged tree e2e.watch has 10 tests (I-43 added one).
+
 ### I-30 A card takes the height its content lays out; a sheet's drag handle is a labelled 48 dp control (2026-11-27, WP-03; CR-A11Y-1, CR-A11Y-3)
 
 CR-A11Y-3: `PaperCard` fixed its height at its content's minimum intrinsic height (`height(IntrinsicSize.Min)`) so the
@@ -20,15 +124,17 @@ managed device, on the first run, "Linking", "H-dropping", "Lexical contraction"
 
 The card is now a `Column` as tall as its content measures, and the alert bar is drawn along it at the start
 (`drawBehind`, RTL-aware) with a 4 dp start padding. The `CardsPreview` and `ControlsPreview` goldens are unchanged. A
-plain `FlowRow` is now safe in a card, and `IntrinsicFlowRow` keeps working. `Notice` keeps the same pattern for its
-caution bar, so a `FlowRow` in a notice's action is still unsafe. `CardLayoutTest` (`:core:designsystem`) and
-`HomeChangesLayoutTest` (`:feature:home`) fail without the change.
+plain `FlowRow` is now safe in a card, and `IntrinsicFlowRow` keeps working. `Notice` kept the same pattern for its
+caution bar until I-42 (2026-11-28) changed it the same way, so a `FlowRow` in a notice's action is now safe too.
+`CardLayoutTest` (`:core:designsystem`) and `HomeChangesLayoutTest` (`:feature:home`) fail without the change.
 
 CR-A11Y-1: Material 3 1.4.0 makes a modal sheet's drag handle a control (a click that expands or dismisses the sheet,
 plus Dismiss, Expand and Collapse). `PhonoSheet` filled it with the wordless `SheetHandle` (32 × 24 dp). `PhonoSheet`'s
 handle now sits in a 48 × 48 dp box with Material's own label, "Drag handle" (`ui_sheet_handle`), which Material merges
 into its control. Material's default handle is also 48 dp tall (22 dp around a 4 dp bar), so sheet content starts 24 dp
 lower. `SheetHandle` stays decorative for the share sheet. `PhonoSheetA11yTest` (`:core:ui`) fails without the change.
+I-42 (2026-11-28) replaces this handle: Material's own handle box took the keyboard focus and drew no ring, so
+`PhonoSheet` now draws its own handle control with the focus ring, the tag `ui.sheet.handle` and the same label.
 
 Device proof with both `KnownDefects` entries removed (I-26): `SeededSweepTest` 11/11, `UnpairedSweepTest` 29/30, and
 the Home keyboard walk passes. `UnpairedSweepTest.settings` failed before its Mix sheet with or without these changes:
@@ -165,7 +271,59 @@ features replace their stubs, `DestinationStub` (WP-03's) starts under the statu
 
 ## Data and the frozen contract
 
-### I-34 "Last synced" compares server ids once the sync engine names the listing's computer (2026-11-27, WP-07 follow-up; pending)
+### I-44 Pairing again with a forgotten computer gives it its clips back (2026-11-28, WP-08; CR-SYNC-LISTING)
+
+Spec 7.4 says re-pairing with the same computer (same server id) keeps everything. Architecture 7.3 had a listing never
+touch a `FORGOTTEN_COMPUTER` clip again. So after "Forget this computer" and pairing again with that computer, its clips
+kept "From a computer you forgot", were never updated by its listings, and were never removed when it deleted them
+(`ForgetRepairFlowTest` asserted that). The product rule: the clips of the server id this phone pairs with again are
+that computer's clips again (`ACTIVE`, listed, deletable from there); clips of another computer stay forgotten. A clip
+row keeps the server id it came from (`clip.server_id`), so no schema change was needed.
+
+`CatalogueReconciler` now gives the clips back at the paired computer's first listing (`ClipDao.restoreForgotten`,
+before the library tag), as if the computer had never been forgotten. An earlier library's clips become
+`OTHER_LIBRARY`, with the library notice. A clip deleted on the computer meanwhile goes after two complete listings,
+mass-deletion guard included. Nothing already on the phone is downloaded again.
+
+A listing must not give the clips back to a computer forgotten while it was on its way. `forget()` clears the pairing
+before `ForgetCleanup` tags the clips, so the reconcile reads the pairing again inside its own transaction. It ignores a
+listing whose computer is no longer paired (`ListingOutcome.NoLongerPaired`; the pass ends `NotPaired`), and the
+listing's record moved into that transaction. Before this, such a late listing also added the forgotten computer's new
+jobs as `ACTIVE` clips and recorded its time. The check stays correct once v1-complete runs `forget()` inside
+`SyncController.exclusive` (architecture 6.3).
+
+Tests: `CatalogueTest` (the restore, the earlier library, another computer's clips, the late listing) and `ClipDaoTest`.
+On the device, `ForgetRepairFlowTest` (the Library tags both clips forgotten after the forget, and neither after
+pairing again) passed. Spec 7.4 and QT-18 (v1-complete) and architecture 6.3, 7.3 and 8.8 now say this: with the same
+computer a forgotten clip is that computer's clip again, offered for deletion as any; with another computer it stays
+"From a computer you forgot".
+
+### I-41 An upload's foreground start is part of the upload, and a lost re-run answer counts only on the job it re-ran (2026-11-28, WP-09; round-2 review of FOLLOWUP-TRANSFERS)
+
+Three queue defects found by the round-2 review. Each has a regression test that fails on the previous code.
+- Since round 2, the uploader announces each file as its upload starts (`UploadForeground.starting`), and WorkManager's
+  `setForeground` suspends there. That call ran after `Pick` had marked the row SENDING, before the upload was
+  registered in `ActiveUploads`, and outside the block that puts a stopped upload back to waiting. So a stopped worker
+  left the request SENDING with nothing sending. "Stop sending" and "Remove" tapped there stopped nothing, and the held
+  file was sent anyway. Fix: `starting` is now the first step of the registered upload (`Uploader.upload`'s `async`).
+  Tests (`UploaderTest`): `aWorkerStoppedWhileItsFileEntersTheForegroundLeavesTheFileWaiting`,
+  `stopSendingWhileTheFileEntersTheForegroundHoldsItAndNothingIsSent`.
+- `QueueReconciler`'s lost-answer path took any RERUN operation found by the job's `client_request_id`, whatever had
+  happened since. Take a request re-run twice. A late report of the job that the second re-run replaced moved the
+  request back to it and applied that job's failure, with a notification. That job's `deleted` event then ended the
+  request while the newest job ran. Fix: a report counts as a lost re-run answer only while the request is still on the
+  job that operation re-ran (`op.job_id == request.job_id`; architecture 8.6). Tests (`QueueFlowsTest`):
+  `aLateReportOfAJobTwoReRunsAgoNeitherTakesTheRequestBackNorEndsIt`;
+  `aReRunWhoseAnswerWasLostIsFoundInTheListingByItsKey` keeps the real lost-answer path working.
+- This is I-24's QT-8 defect on the upload path. A file refused for the whole queue (`credential_rejected`,
+  `phone_access_off`, `app_too_old`, `lan_forbidden`, or the client's own blocking errors such as a different computer:
+  `Outcome.Blocking`) stopped the upload run with no probe. While the job channel was open, the status stayed
+  "Connected". Fix: the uploader now runs `ComputerStatusRepository.checkNow()` there, the same way
+  `SyncOrchestrator.sendBlocked` does (architecture 8.5). `no_space` pauses uploads only and does not probe. Test
+  (`UploaderTest`): `aFileRefusedForTheWholeQueueWaitsAndTheProbeSaysWhy`; QT-8's third end-to-end test (I-24) fails
+  without it.
+
+### I-34 "Last synced" compares server ids, which the sync engine now names (2026-11-27, WP-07 follow-up; 2026-11-28, CR-SYNC-LISTING)
 
 `PairedComputer.lastSync` (F-21, F-22) counts the sync engine's last complete listing (`SyncController.lastSynced`,
 CR-WP08-1) only when it is not older than the pairing. So a pass still running for a computer the learner forgot can end
@@ -178,23 +336,27 @@ The rule is in place in `:core:connectivity` (`DefaultComputerStatusRepository`)
 never when it is another computer's, however recent; one that names none counts only from the pairing on, as before.
 `LastSyncTest` covers both rules; its server-id test fails with the time rule alone.
 
-Pending: the server ids arrive only once the sync engine names the listing's computer. Until then the one source,
-`SyncController.listings()`, maps `lastSynced` with no server id, so nothing changes yet. The change requests that bring
-them are FOLLOWUP-CONN-TOOLING's 3 to 6: `SyncedListing` and `SyncController.lastListing` in `:core:domain` (frozen
-contract, additive), `SyncMeta.observeLastListing` with one write of the listing's keys (`:core:sync`, `SyncMetaDao`,
-WP-08), the fake's `lastListingFlow` (`:core:testing-jvm`), and `listings()` read from `lastListing` (WP-07).
-Architecture 3.4's note on `PairedComputer.lastSync` changes with them. Open with them: whether the listing's library
-id, which `sync_meta` also keeps, should be compared too, so that a computer whose library was replaced does not show
-the old library's time.
+Since CR-SYNC-LISTING (2026-11-28; FOLLOWUP-CONN-TOOLING's change requests 3 to 6), the server ids arrive:
+- `SyncedListing` and `SyncController.lastListing` (`:core:domain`, additive with a default body);
+- `SyncMeta.observeLastListing`, over one write of the listing's server id, library id and time (`SyncMetaDao.putAll`)
+  and one query (`observeMany`);
+- the fake's `lastListingFlow` (`:core:testing-jvm`);
+- `listings()`, read from `lastListing` with `lastSynced` as the fallback (WP-07).
 
-### I-31 A clip deleted on the computer offers nothing that leads to the feed, on its rows too (2026-11-27, WP-16; CR-FOLLOWUP-LIB-1, CR-A11Y-2)
+`LastSyncTest`'s harness tests (forget A, pair B, A's late listing gives no time; "Connect again" with A keeps A's
+earlier time) fail with the time-only source. The library id is not compared: "Last synced" is the computer's (F-21),
+and a listing of the paired computer from a new library is still its last sync. Architecture 3.4 says this now.
+
+### I-31 A clip deleted on the computer offers nothing that leads to the feed, on its rows too (2026-11-27, WP-16; CR-FOLLOWUP-LIB-1, CR-A11Y-2; 2026-11-28, CR-FOLLOWUP-LIB-4, CR-UI2-1)
 
 `ClipSummary.deletedOnComputer` (CR-FOLLOWUP-LIB-1, `:core:domain`, additive), which `ClipMapping.summary` fills
 (CR-FOLLOWUP-LIB-2, WP-08), lets the Library row's menu offer only "Open clip page" for a clip the computer deleted
-while another screen holds it. `ClipRow` and `ClipCard` drop their "Watch" TalkBack action for it, and the Clip page's
-Transcript slot gets a phrase opener that does nothing, like the page's other feed openers. Home's shelf card loses that
-TalkBack action with `ClipCard`, but its menu still offers "Watch": hiding it is WP-15's change request
-CR-FOLLOWUP-LIB-4, pending. The corpus never indexes such a clip (`ClipDao.needingIndex`), so one rule,
+while another screen holds it. `ClipRow` and `ClipCard` drop their "Watch" TalkBack action for it. The Clip page's
+Transcript slot first got a phrase opener that did nothing; since CR-UI2-1 (2026-11-28) it gets none
+(`ClipTranscriptTab.onOpenShort` is null), as the page's Shorts and change rows get none, so WP-31's transcript draws
+its phrase times as text. Home's shelf card loses that TalkBack action with `ClipCard`, and since WP-15's
+CR-FOLLOWUP-LIB-4, merged through FOLLOWUP-UI-2 (2026-11-28, I-42), its menu offers only "Open clip page" for such a
+clip too. The corpus never indexes such a clip (`ClipDao.needingIndex`), so one rule,
 `ClipRules.nothingStored`, decides both the "On this phone" block's "Nothing of this clip is on this phone." and the
 Shorts tab's note. Otherwise the tab says "This clip's shorts aren't on this phone.". Product-spec F-05 States records
 the behaviour.
@@ -205,8 +367,8 @@ wp/WP-19-a11y's `KeyboardTraversalTest`, with `KnownDefects.drawsNoFocusRing` re
 `pixel9Api36` (Home, Clip page, Settings, Shift+Tab and D-pad). That exemption has since been removed (I-26).
 
 `LibraryDeletionTest` waits as `TestSeeder` does (I-23): it never releases the periodic sync, and it asks for the next
-sync pass only after the computer has answered the last pass's listing. It asserts that the wait said hello fewer than
-20 times.
+sync pass only after the computer has answered the last pass's listing. It asserted that the wait said hello fewer than
+20 times; since 2026-11-28 every hello of the test counts against that limit (I-42).
 
 ### I-27 A request keeps its job's last separation note (2026-11-27, WP-09; CR-WP22-3)
 
@@ -352,6 +514,155 @@ player, behind the same `FeedPlayer` (architecture 11.2). Proof: `:core:player` 
 
 ## Build and test infrastructure
 
+### I-39 The Baseline Profile is recorded on `nonMinifiedQa` against the host-side fake computer, drawing and animating (2026-11-28, WP-19)
+
+`:baselineprofile` (architecture 21.6) applies `phonotrainer.android.baselineprofile`, a twelfth convention plugin
+(architecture 2.3 lists it now). It applies `phonotrainer.android.test` and the producer side of
+`androidx.baselineprofile` 1.5.0, and sets up the host-side fake computer of I-36 with build-logic's `useHostComputer`,
+as `phonotrainer.android.test.hostcomputer` does; `phonotrainer.android.application` applies the consumer side to
+`:app`.
+
+Build types:
+- The plugin derives `nonMinified<X>` and `benchmark<X>` from every build type that is not debuggable. Only the two
+  derived from `qa` stay, in both modules (`BaselineProfileBuildTypes`); those derived from `release` would record and
+  measure the same code a second time.
+- `nonMinifiedQa` records the profile with the classes' real names, which R8 rewrites for the minified builds.
+  `benchmarkQa` (R8 and resource shrinking as `qa`, profileable, debug key) runs the benchmarks.
+- Each variant gets its own test package (`generator`, `benchmark`) as an instrumentation argument. Without it, the
+  plugin's rule filter skips the other variant's tests through an assumption, and the managed device reports those skips
+  as failures.
+- The consumer merges into `app/src/main/generated/baselineProfiles/` (`mergeIntoMain`), so release and `qa` compile the
+  one committed file. Only `qa` has a producer, and no ordinary build generates it
+  (`automaticGenerationDuringBuild = false`). No start-up profile is recorded, so R8's DEX layout optimization stays
+  off.
+- Nothing in `check`, `lintDebug`, `assembleDebug` or `assembleRelease` compiles the module (it has neither variant), so
+  `make android-check` and CI's build job also run `:baselineprofile:assembleNonMinifiedQa` and
+  `:baselineprofile:assembleBenchmarkQa`.
+
+The journeys (`Journeys.kt`): the first launch (Welcome, Connect with the address typed and a pairing code, the first
+sync); cold start to Home with twenty clips, until the shelf shows their cards; Today's set, with the first short's
+lesson opened until it shows its word and closed; one change across the clips, opened from that short's slip as a
+learner opens it (the change chip, its page in Learn, "Watch examples"), and twenty swipes there; Home again, from its
+tab. The swipes run in the change, not in Today's set: Home makes the day's set as soon as one clip is on the phone
+(F-08-AC3), so during the first sync the set held a single short in one run and four in another, while the change has
+one short in each of the twenty identical clips, the same every run, and no questions. The mode picker's sheet has no
+resource ids, so the journeys reach the change through Learn.
+
+The fake computer is I-36's, from the same build logic (one build service per module): the device test tasks start
+`scripts/device-qa/host_computer.py` as soon as they read the harness's address, while the emulator boots, with
+`HostComputerSetup.BASELINE_PROFILE`: after "ready", nineteen copies of the seeded clip's media go to its web API
+(`POST /api/jobs`, analyses of 0.2 s), and the first `computer` answer waits until `status` counts twenty clips done.
+Round 2's wrapper around the Gradle command (`baselineprofile/with_fake_computer.py`) did the same from Python; it is
+gone, so one harness serves both modules. Every command drops the fake computer's lines already followed before it
+writes (a pairing code that came after its caller stopped waiting is never handed out), closing the harness ends a start
+still running at once, and the tests' answer timeout is the instrumentation argument `hostComputerTimeoutMs`: the
+setup's longest start (ready 180 s, the extra clips 300 s, the command 30 s) plus 60 s, 570 s here and 270 s for
+`:qasmoke`. The tests wait in the Library, filtered to "On this phone", until all twenty clips are there.
+
+Every wait is for an effect the test can see (on screen, or in the device log), never a fixed delay:
+- The start-up benchmark waits for Home's report in the device log before it looks at Home: ActivityTaskManager's "Fully
+  drawn com.mapineda48.phonotrainer/…" line, with the main and system buffers cleared in the setup. So none of the
+  test's gestures or screen reads falls inside the time to full display. It then scrolls to the shelf's cards, the
+  visible effect. `StartupBenchmark` reports the test's scroll gestures and those that began before the report
+  (`waitScrollCount`, `waitScrollBeforeFullDisplayCount`, `waitScrollBeforeFullDisplayMs`; I-40 says why).
+- Elsewhere, the wait for Home's cards stands still while Home loads (`Screen.awaitInside`). The shelf's block is there
+  from Home's first frame: a `scrollTo` brings it on screen when it is not, and one slow scroll puts it a tenth of the
+  way down the page, where Home's scroll anchoring keeps it. The page is then only read until the cards' row appears.
+- The feed's measure block ends when the tenth swipe settles. A black box cannot see a short's sound: the short's
+  progress bar read 0.0 through accessibility while it played. `SwipeToSoundMetric` therefore reads the swipe sections
+  with SQL, open ones included, and counts the last one still open at the trace's end apart
+  (`swipesUnheardAtTraceEndCount`). `TraceProcessor.Session.querySlices` drops every slice that has not ended, so the
+  first version's `swipesWithoutSoundCount` (round 3, 344633e) was 0 by construction.
+- A tap waits for its target to stand still (the same bounds on two reads in a row). With animations on, a chip found
+  while the slip changed its form was tapped where it no longer was.
+- Coach marks are read once the current short's captions show (a mark comes in the same state), and a mark counts as
+  dismissed when its words gave way on two reads in a row.
+- A swipe the emulator dropped (the position unchanged 5 s later) is made again, up to twice (three swipes in all),
+  unless the position changed in the meantime. A feed that still moved twice is brought back from the set's questions
+  before its position is read.
+
+The managed device is set up as a phone draws and animates:
+- The ATD image turns HWUI's drawing off (`debug.hwui.drawing_enabled`). Start-up then skipped its drawing cost (TTID
+  650 ms with the profile, against 773 ms drawing), and `dumpsys gfxinfo` counted no frame. The journeys set it to 1 and
+  restart the app.
+- `testOptions.animationsDisabled` has `am instrument --no-window-animation` set the window, transition and animator
+  scales to 0 (AOSP `Instrument.java` sets indices 0, 1 and 2). Compose's animations, the feed's snap and the lesson
+  sheet's slide among them, then end in one frame. `phonotrainer.android.baselineprofile` turns the setting off for this
+  module only, and a scale found at 0 is set to 1.
+- SurfaceFlinger records no frame timeline on this emulator ("Observed no expect/actual slices"), so the feed reads
+  `dumpsys gfxinfo` (`FrameTimingGfxInfoMetric`).
+
+What the emulator taught:
+- On API 34 and later without a root adb session, Macrobenchmark resets compilation by uninstalling and reinstalling the
+  app, which clears its data. So the library is made inside the measured scope whenever the package's install times
+  changed (`StudyLibrary.afterInstall`).
+- On Windows, the profile file's default name made its path under a worktree's
+  `build/outputs/managed_device_android_test_additional_output/` pass the 260-character limit. adb's pull failed ("Not a
+  directory") and the plugin reported no rules, so the generator writes `app-baseline-prof-<time>.txt`.
+
+The trace marks' names are copied in `:baselineprofile`'s `FeedTraceNames`: a black box has no compile link to
+`:core:player`'s `FeedTrace`. So an iteration whose trace has no `PhonoSwipeToSound` section or no `PhonoCaptionLagMs`
+value fails, rather than reading as no swipe without sound and a lag of 0. The swipe sections' cookies are numbered
+across the process (one counter for every pool's tracer), since the trace pairs an async section's end with its
+beginning by name and cookie.
+
+The hygiene check reads the generated profile as what it is (WP-06): its mangled Kotlin names are no long tokens, and
+the package path in a JVM descriptor (`HSPLcom/<handle>/…`, `(Lcom/<handle>/…`, `;JLcom/<handle>/…`) is one of the
+public handle's allowed forms; every other rule still applies there.
+
+The committed profile (45,971 rules, e8d95bb) was recorded on 2026-11-28 on the lane's tree with the round-2 baseline
+17b9b1a merged in, with the documented command and no class filter, drawing and animating, in 21 min 8 s. The `qa` APK
+of that tree carries it as `assets/dexopt/baseline.prof` (14,589 B; 14,618 B in the `benchmarkQa` APK that I-40
+measured). On the lane, the app's code then changed only in `FeedTracer`'s cookie counter and in comments, and the
+journeys only in their waits, so it was not recorded again there. The other round-3 lanes, merged before this one
+(0f73d44), changed code on the journeys' path (the Watch coach marks, I-43; the sheets' drag handle and Home's shelf
+menu, I-42; the sync engine's listing, I-44). Open: the profile has not been recorded on the merged tree; the integrator
+records it again when the start-up path changes (AGENTS.md section 4).
+
+To record it again, under the GMD lock from `android/`:
+`python scripts/device-qa/gmd_lock.py -- ./gradlew :app:generateBaselineProfile`. To measure: the same with
+`:baselineprofile:allDevicesBenchmarkQaAndroidTest` (one benchmark with
+`-Pandroid.testInstrumentationRunnerArguments.class=…`).
+
+### I-38 Every end-to-end test starts with notifications never allowed (2026-11-28, WP-19)
+
+The system, not the app's process, keeps a runtime permission, so a grant of Android 13's `POST_NOTIFICATIONS` outlived
+the test that made it. The queue's `F23ReadyNotificationTest`, `Qt05ComputerRestartTest` and `Qt12RestartWithALineTest`
+(`QueueRobot.allowNotifications`) and the smoke's `NotificationSummaryTest` and `NotificationTapTest` allow
+notifications so they can see real ones. Every later class of the same instrumentation process then found them allowed,
+so whether the F-23 question was asked depended on the order of the classes. In the integrator's whole `:app` run of the
+round-2b baseline, `e2e.share`, which runs after `e2e.queue`, failed four tests that pass when the area runs alone (21
+of 21). `ShareAutoCloseTest`'s three failed through its assumption, which the managed device reports as a failure
+(I-25). In `ShareFilesTest.twoVideosAndAnAmrAddTwoRequestsAndNameTheThird`, with no question to hold it, the sheet
+closed by itself 2 s after storing, before the robot's 3 s wait for the question ended. `UnpairedSweepTest`'s two
+question audits would have skipped the same way after a grant.
+
+- `PerTestIsolation.testStarted` takes such a grant back before every test (`e2e/support/TestNotifications.takeBack`).
+  It calls `PermissionManager.revokePostNotificationPermissionWithoutKillForTest(packageName, userId)` by reflection,
+  under the shell's `REVOKE_POST_NOTIFICATIONS_WITHOUT_KILL` and `REVOKE_RUNTIME_PERMISSIONS`. That method is a test API
+  of Android 13 and later, written for an instrumentation in the app's own process; CTS's `LightBarTests` calls it the
+  same way. The public revoke (`UiAutomation.revokeRuntimePermission`, `pm revoke`) ends the app's process, which runs
+  the tests.
+- A failure is recorded, never thrown, because a `RunListener` that throws leaves the run (I-25). The tests that need
+  notifications never allowed check it with `TestNotifications.assertNeverAllowed`, which names the failure.
+  `ShareAutoCloseTest` and `UnpairedSweepTest`'s two question audits now fail, saying why, instead of skipping.
+- `NotificationIsolationTest` (`e2e.smoke`, in name order) proves it. One test allows notifications. The next, in the
+  same process, starts with them never allowed, `Notifier.permissionState` NOT_ASKED and the question offered. Without
+  the take-back the second test fails.
+- `ShareRobot.awaitPastTheQuestion` reads what the sheet says while it shows: it waits for the words and answers the
+  question "Not now" only if it comes. `ShareFilesTest.onAPhoneAlreadyAskedTheSheetSaysWhatItAddedAndClosesByItself`
+  covers the sheet with no question; with the old 3 s wait it fails, because the sheet is already gone.
+- Not taken:
+  - A per-class fake `NotificationPermissionAsker` (`@UninstallModules(NotificationsModule)` plus `@BindValue`) keeps
+    the in-app question but cannot open the system's dialog once the permission is granted: the request returns at once.
+    So `theSystemDialogHoldsTheSheetUntilItIsAnswered` would still depend on order.
+  - The queue's tests cannot see their notifications without the grant, because Android 13 drops a post from an app that
+    lacks it.
+  - Fixing the class order would hide the dependence, not remove it.
+- Proof (2026-11-28, API 36 managed device, gpu=host): the whole `:app` suite with no filter passed 201 of 201, none
+  skipped, in 14 min 26 s, with the queue's three granting classes running before `e2e.share` in the same process.
+  `e2e.share` alone passed 22 of 22.
+
 ### I-37 The release build's own checks: no tracking SDK, 40 MB, 16 KB pages, and version N and N+1 (2026-11-27, WP-19)
 
 Work-plan WP-19 asks for X-AC1's dependency half, NFR-03 with `apkanalyzer`, the 16 KB alignment check and version N and
@@ -360,28 +671,38 @@ N+1 for the update test (X-AC7). `android/scripts/` is WP-06's in v1-core, so al
 - **`verifyReleaseDependencies`**, part of `check`, walks the resolved graph of `releaseRuntimeClasspath` and fails on a
   denylist of analytics, crash-reporting, advertising, telemetry-export and cloud groups (`TrackingSdkDenylist`). A
   group covers its subgroups; Play services and OpenTelemetry are narrowed to their measuring, advertising, messaging
-  and exporter modules. The failure names the chain of modules that brought each one in. It is a denylist, not an
-  allowlist: 7.2 already lists every artifact both ways (I-02), and most tracking SDKs carry an allowlisted licence
-  (Firebase Apache-2.0, Sentry MIT), so the licence check alone would let them through. On the tree it checks 173
-  external modules and passes. Proved by a ProjectBuilder test (a transitive `firebase-analytics` behind a harmless
-  library fails it, with the chain) and once on the real app with `io.sentry:sentry:8.0.0` planted by an init script.
+  and exporter modules. Play services' legacy messaging (`play-services-gcm`, `-iid`), its logging and experiment
+  telemetry (`-clearcut`, `-phenotype`) and Google's API clients (`com.google.api-client`, `com.google.apis`) are denied
+  too (67 entries). The failure names the chain of modules that brought each one in. A part of the classpath that does
+  not resolve fails the task too, naming what was not checked, so a pass means the whole graph was walked. It is a
+  denylist, not an allowlist: 7.2 already lists every artifact both ways (I-02), and most tracking SDKs carry an
+  allowlisted licence (Firebase Apache-2.0, Sentry MIT), so the licence check alone would let them through. On the tree
+  it checks 173 external modules and passes. Proved by a ProjectBuilder test (a transitive `firebase-analytics` behind a
+  harmless library fails it, with the chain) and once on the real app with `io.sentry:sentry:8.0.0` planted by an init
+  script.
 - **`verifyLicences`'s planted faults** run on copies of the real tree (`VerifyLicencesRealTreeTest`: the repository's
   notices, `:core:designsystem`'s licence texts and fonts, and a report made from the real 7.2). The task passes on them
   as they are, and each of the six faults of WP-19's proof makes it fail. The real `:app:verifyLicences` was also seen
-  failing with `lucide-LICENSE.txt` removed.
+  failing with `lucide-LICENSE.txt` removed. The faults on bundled components are planted on what the copied
+  `bundled.json` names (a font family's file and its SHA-256, a licence file, the component's 7.3 row), and the 7.2
+  faults on the copied 7.2 table, so a consistent font change of WP-03 leaves the test valid.
 - **`verifyReleaseApk`** finalizes `assembleRelease`, so every gate that assembles the release APK checks it with no new
   command: definition of done item 3, `make android-check`, CI's build job, the merges. It stays out of `check` because
   it needs the R8 build. It reads `apkanalyzer apk file-size` and `download-size` and fails above NFR-03's 40 MB, read
-  as 40,000,000 bytes (the stricter, decimal reading) and applied to the file size. It runs `zipalign -c -P 16 -v 4`
-  from the build tools the Android plugin uses (36.0.0; the newest installed otherwise). It also reads every 64-bit
-  native library's `PT_LOAD` segments, the ELF half of 16 KB page support that zipalign does not see; 32-bit libraries
-  are listed, not judged. It needs the SDK Command-line Tools and build tools 35.0.0 or newer.
+  as 40,000,000 bytes (the stricter, decimal reading) and applied to both sizes: the task fails when either
+  apkanalyzer's file size or its download size is above it (the file size, the larger, is the binding one). It runs
+  `zipalign -c -P 16 -v 4` from the build tools the Android plugin uses (36.0.0; otherwise the newest installed, never
+  older than 35.0.0, as an older zipalign has no -P option; with none, the task says to install build tools 35.0.0 or
+  newer). It also reads every 64-bit native library's `PT_LOAD` segments, the ELF half of 16 KB page support that
+  zipalign does not see; 32-bit libraries are listed, not judged. It needs the SDK Command-line Tools and build tools
+  35.0.0 or newer.
 - **Measured** on the unsigned R8 release APK of 63b62aa's app code: **9,249,240 bytes (9.25 MB) file, 5,236,164 bytes
   (5.24 MB) download**, 23 % of the limit. `zipalign -c -P 16 -v 4`: **verification successful**. Eight native libraries
   (`libandroidx.graphics.path.so` and `libdatastore_shared_counter.so` for arm64-v8a, armeabi-v7a, x86 and x86_64) are
   all stored uncompressed at 16 KB boundaries, with every loadable segment aligned to 16,384 bytes (the 32-bit ones
   too). Planted: a 5 MB limit fails on both sizes, and the same APK repacked without alignment fails zipalign (12
-  entries BAD, the eight libraries among them).
+  entries BAD, the eight libraries among them). Round 3 (wp/FOLLOWUP-QA-TOOLING on 17b9b1a): 9,266,844 bytes (9.27 MB)
+  file, 5,237,675 bytes (5.24 MB) download, zipalign 36.0.0 verification successful.
 - **Version N and N+1**: `-Pphonotrainer.versionCode` and `-Pphonotrainer.versionName` replace `app/build.gradle.kts`'s
   version in every variant of that build, through the variant API after the DSL; a value Android would not take fails
   the configuration. `stageReleaseApk` / `stageQaApk` copy the APK to
@@ -425,6 +746,11 @@ line harness on `127.0.0.1:0`, which the emulator reaches at `10.0.2.2`:
   right before typing it, instead of taking a printed code as a run argument.
 - `jobs` writes `status` and answers the job count. A re-run replaces its job (server-contract 6.7), so a test sees its
   delete reach the computer when the count returns to its starting value.
+- `phones` writes `status` and answers its second line, the paired phones that are not revoked (`host_computer.py`,
+  WP-06). The harness reads both lines of every `status`, so neither is left for the next command. A phone that forgets
+  the computer revokes itself (`DELETE /api/phone/devices/self`), so `UploadCancelRerunDeleteSmokeTest` reads the count
+  once paired and waits, after "Forget this computer…", for it to drop by one. Earlier tests' phones stay paired there,
+  so the check is relative.
 
 The code goes only through the pipes and the socket, never to a file, an argument or the build's log. The fake
 computer's throwaway path is hidden from every log line, as printed, as Python's repr prints it and with forward
@@ -433,7 +759,10 @@ a test can cancel a running upload; a cancel lands within one of the nine steps,
 
 The service closes when the build ends, whatever its outcome: `quit` on its input, and the fake computer deletes its
 throwaway directory. If it is still running 30 s later it is killed with its child process, and the directory may stay.
-One failed connection is logged and does not stop the harness.
+If the Gradle daemon dies and the service is never closed, its end of the fake computer's input pipe closes, and
+`host_computer.py` stops by itself and deletes its directory. It stops at the end of a terminal or pipe input; a file
+or the null device as input is read to its end and it keeps serving. One failed connection is logged and does not stop
+the harness.
 
 The suite has five tests and takes about 3 minutes on the API 36 managed device (`UpdateInPlaceTest`, I-37, joins them
 only when a run passes `-Pphonotrainer.updateApk`):
@@ -448,7 +777,10 @@ only when a run passes `-Pphonotrainer.updateApk`):
 - `UploadCancelRerunDeleteSmokeTest`: the upload cancelled from its request's page; "Try again"; the re-run cancelled
   and removed on Requests (opened from Home's status card while it is on the computer); the job count +1, +1, then back;
   nothing left in the Library's "In progress"; Settings > Your computer, connected, "Forget this computer…"; "No
-  computer connected".
+  computer connected"; the computer's paired phones one fewer.
+
+Round 3: 5/5 on the API 36 managed device in 3 min 23 s (job counts 3, 4, 4, 3; paired phones 4, then 3 after the
+forget; no fake computer process or throwaway directory left).
 
 Test details:
 - Dialogs are separate windows whose test tags are not exposed, so a dialog's button is found inside it by a text only
@@ -461,8 +793,6 @@ No keep rule was missing. Serialization, Hilt and its workers, Room, WorkManager
 cancel, re-run, delete), Media3 and the forget all ran minified.
 
 Not proven:
-- That the unpair reaches the computer: the phone forgets either way (a WP-06 change request adds paired phones to
-  `status`).
 - Whether a request's progress came from the job channel or from the listing.
 - Linux: only Windows has run the suite.
 
@@ -505,6 +835,13 @@ foreground (before, they also waited for the test clock). Each probe says hello,
 computer's 20 a minute on the frozen clock (I-05, I-23). The smoke area (with its fifty-clip hello budget), the connect
 area and `LibraryLastSyncTest` passed with it; the other areas were not run with it before its merge.
 
+Follow-up (2026-11-28, WP-07): a tick of a timer replaced before it ran out no longer re-arms the timer that replaced it
+(`ProbeMachine`: only the tick armed for the current deadline re-arms), so a stale tick cannot restart that wait from a
+clock that is behind. `e2e.connect.StatusReProbeTest` is the end-to-end regression test of the original symptom: seeded
+library, app closed, `Unreachable`, `checkNow`, then `NotReachable` within 20 s with the test clock unmoved, then Home's
+card. With the tick on the wall clock alone it fails ("the status went Connected -> Checking"). `LibraryLastSyncTest`
+now waits for `NotReachable` rather than anything but `Connected`.
+
 ### I-26 The accessibility sweep walks every destination, and leaves out only reported defects (2026-11-27, WP-19)
 
 SC-12 asks for no unlabelled control and no target under 48 × 48 dp "on every screen". The screen tests run
@@ -537,8 +874,8 @@ or a tab's root, is named by no `@Sweeps` test.
 Rules of the sweep:
 - Every state a test names is seeded so that it shows and is waited for; none is audited only if it happens to show. The
   one state a device can withhold is the notification question (F-23), asked only while the permission was never asked.
-  It has its own tests, which skip with an assumption saying why where another area of the run already allowed
-  notifications. The other tests answer it in the settings before the app starts, so it never covers their states. A
+  It has its own tests; every test starts with notifications never allowed (I-38), and they fail, saying why, when it
+  does not. The other tests answer it in the settings before the app starts, so it never covers their states. A
   playing short is paused before its card is audited.
 - While a modal window (a dialog, a bottom sheet) is open, only it and the popups over it are audited: what lies beneath
   is out of everyone's reach and is audited in its own state. A sheet that opened half way is expanded for the audit, as
@@ -566,6 +903,15 @@ A run killed while it holds the managed device leaves AGP's count of active devi
 (`~/.android/avd/gradle-managed/active_gradle_devices`, `MDLockCount 1`) behind. Every later run of every copy then
 waits 600 s and fails with "Could not acquire device lock". With no emulator running, `MDLockCount 0` restores it (seen
 on 2026-11-27 after the session of 2026-11-14 was cut mid-run; `cleanManagedDevices` would also delete the AVD).
+
+`gmd_lock.py` now does this itself (WP-06, CR-A11Y-4). Before each run, while it holds the GMD lock, it reads the count
+in the AVD home the plugin uses: `ANDROID_AVD_HOME`, `ANDROID_USER_HOME/avd`, or `.android/avd` under
+`ANDROID_PREFS_ROOT`, `ANDROID_SDK_HOME` or the home (`USERPROFILE` on Windows, `HOME` elsewhere). When the count is
+above 0 and no `qemu-system*` or `emulator` process runs (`tasklist`, `ps`), it writes 0 in the plugin's own format and
+says so on standard error. When the plugin's `active_gradle_devices.lock` exists, it does this under that lock, if it
+can take it within 5 s. It changes nothing while an emulator runs, when the process list cannot be read, or while the
+plugin holds its lock. A run outside the GMD lock, between counting its device and starting its emulator, could lose its
+count; every copy on this computer runs under the lock.
 
 ### I-25 The cross-area flows check X-AC1 with a ledger of the client's calls (2026-11-27, WP-19; CR-NET-XAC1)
 
@@ -609,8 +955,9 @@ for F-23-AC1 and F-21-AC8), on the global test set with every repository real. `
 feed through WP-17's robot, the shell's notices) and the computer's knobs, and asserts both what the learner sees
 (string resources and test tags, in a node's text or in the content description of a node that speaks for its children:
 Requests' connection line and the Library's rows) and what the computer received (`FakeComputer.requests`: order, keys,
-`Range`, statuses, signatures). `FakeComputer` needed no new fault. QT-1 and QT-13 stay with the [emulator] kit
-(`torture.py`); QT-4's Wi-Fi drop is the scripted network plus `stallUpload` and `TestTime` (I-05).
+`Range`, statuses, signatures). `FakeComputer` needed no new fault (round 3 added two knobs, `nextJobIdEndings` and
+`revokeDeviceOn`, for QT-12 and QT-8 below). QT-1 and QT-13 stay with the [emulator] kit (`torture.py`); QT-4's Wi-Fi
+drop is the scripted network plus `stallUpload` and `TestTime` (I-05).
 
 Choices that keep the suite deterministic:
 - after a share the sharing app is on top, so the robot brings PhonoTrainer back with its launcher intent before it
@@ -661,10 +1008,11 @@ merged before this suite:
 - the job channel's snapshot, ordered by job id (server-contract 7), queued the automatic re-runs in that order rather
   than the order the computer accepted the jobs (QT-12). `QueueReconciler.onJob` (WP-09) now leaves an interruption to
   the listing, which takes this phone's jobs in acceptance order, and the pass the channel's report asks for lists at
-  once. Ids made within one second differ only in their random ending, so QT-12's id order comes from the fake
-  computer's seeded random stream: the same in every run, but not chosen. A `FakeComputer` knob that pins the endings
-  (`nextJobIdEndings`, a change request to WP-05a) would make it deliberate; it is pending, so QT-12 still relies on the
-  seeded ids;
+  once. Ids made within one second differ only in their random ending, so QT-12's id order came from the fake
+  computer's seeded random stream: the same in every run, but not chosen. QT-12 now pins them with
+  `FakeComputer.nextJobIdEndings("ccc3", "bbb2", "aaa1")` (WP-05a), so the snapshot's order is the reverse of
+  acceptance by construction. With `onJob`'s early return removed it fails on the re-run order ([aaa1, bbb2, ccc3]
+  where [ccc3, bbb2, aaa1] is expected; round 3);
 - a send refused with `credential_rejected` left the status "Connected" while the job channel lived, so the queue never
   showed "Connect again" (QT-8's second test). `SyncOrchestrator` (WP-08) now runs the probe after a blocked send, as it
   already did after a refused listing;
@@ -679,13 +1027,21 @@ its three requests left). WP-09's fix moves the request to the new job before it
 job, so it ends only a request still on that job with no re-run of it waiting; `:core:requests`' `RequestMachineTest`
 and `QueueFlowsTest` are its regression tests.
 
+Round 3 found QT-8's gap on the upload path too: a file whose upload was refused with `credential_rejected` went back
+to waiting with no probe, so Requests showed the file waiting without "Connect again" while the job channel lived
+(`Uploader`, WP-09; QT-8's third test). That test uses `FakeComputer.revokeDeviceOn("/api/phone/uploads", "POST")`
+(WP-05a), so that the upload's declaration, coming after the pass's listing, is the first call to meet the revocation.
+Without transfers-2's `Uploader` fix (c159453, merged in 16672b7; I-41), on FOLLOWUP-QA-TOOLING's branch, it fails
+(still "Connected" 45 s after the 401); with the fix the class passes 3/3.
+
 Run times of `e2e.queue` (15 tests, managed device `pixel9Api36`, aosp-atd API 36 on WHPX on the Windows development
 computer, two other lanes building), with the queue lane's candidate fixes applied: three runs of the final suite, 15 of
 15 each, the Gradle task taking 1 min 57 s, 1 min 52 s and 1 min 53 s (92 s, 93 s and 93 s in the tests). Before the
 recordings waited to catch up, one run in three found QT-9's read race above, and before QT-8's send path drained its
 passes, one run in three found its race. Without the fixes, the suite takes 4 min 23 s and 11 of 15 pass. With the
 merged WP-08 and WP-09 fixes, an earlier copy of the suite (ed1af9a) passed 14 of 15 on FOLLOWUP-TRANSFERS' branch, all
-but QT-10; `Qt10DeletedWhileOpenTest` failed before WP-17's fix and passed after it.
+but QT-10; `Qt10DeletedWhileOpenTest` failed before WP-17's fix and passed after it. Round 3 added QT-8's third test, so
+the suite has 16 tests (15 of 16 on FOLLOWUP-QA-TOOLING's branch, without the `Uploader` fix, above).
 
 ### I-23 The area tests seed through `TestSeeder`, and each test starts with no clip files (2026-11-02, WP-19)
 
@@ -939,3 +1295,131 @@ reuses its entry with the plugin applied (no fallback task was needed), and the 
 classpath is removed from the allowlist. Known limit: in offline mode the report carries licence names and URLs, not
 their texts (the plugin warns "does not contain the license text"); the Licences screen (WP-24) needs the texts, which
 the plugin reads from a `configPath` directory of licence definitions, to be added with WP-24.
+
+## Measurements
+
+### I-40 NFR-02, SC-08 and SC-09 on the emulator, without and with the Baseline Profile (2026-11-28, WP-19)
+
+The setup:
+- Device: the managed device `pixel9Api36`, Android 16 (API 36) `aosp-atd` x86_64, under WHPX with `gpu=host` on the
+  8-core Windows development computer. HWUI drawing is on and the animation scales are at 1 (I-39). CPU clocks are not
+  locked.
+- Each run started at a quiet moment, held the GMD lock, and sampled the host's CPU load every 30 s. A quiet moment
+  means the load stayed under 25 % for 30 s. The feed run stayed at or under 17 %. The start-up runs had one sample each
+  over 25 %: 29 % while their own build ran, and 37 % once during the comparison run. The lesson runs' own builds
+  reached 58 % (the first run) and 57 % (the second) before their benchmarks started, and the second run reached 26 % at
+  06:49–06:50. In the first, another build reached 94 % from 04:19 to 04:21, during its first two iterations without the
+  profile.
+- Build: `benchmarkQa` (R8 as `qa`), with the profile committed on the same branch (45,971 rules;
+  `assets/dexopt/baseline.prof` 14,618 B in this APK).
+- Library: twenty identical four-second synthetic 360×640 H.264 clips from the host-side fake computer, which stays
+  reachable.
+- Without: `CompilationMode.None()`, no ahead-of-time code at all. This is harsher than the libraries' own profiles
+  alone, which the APK carried before WP-19. With: `Partial(BaselineProfileMode.Require)`, the committed profile plus
+  the libraries'.
+
+Cold start to Home, 20 cold starts each, median (range):
+
+| Measure | Without | With | NFR-02 |
+|---|---|---|---|
+| TTID, the first frame after the splash | 1001 ms (950–1064), CV 3.1 % | 802 ms (757–859), CV 3.6 % | — |
+| TTFD, the catalogue read and the shelf's cards there | 2356 ms (1928–2923), CV 11.4 % | 1945 ms (1552–2472), CV 13.6 % | ≤ 1.5 s |
+| For comparison: TTFD with Home's condition cut to the catalogue alone | 1523 ms (1358–2049), CV 8.9 % | 1205 ms (1021–1327), CV 7.4 % | — |
+
+How TTFD is measured:
+- TTFD is Home's `reportFullyDrawn` (WP-15, `HomeRules.fullyDrawn`). It waits for exactly two things: the catalogue is
+  read, and the shelf shows the cards of its candidates, which first waits for every candidate's details.
+- It does not wait for Keep watching, New on this phone or the Watch by change counts. These start from empty values and
+  may arrive later; the first two sit above the shelf. Keep watching is absent at these cold starts, where nothing has
+  been watched. New on this phone (up to three cards of the twenty clips, none watched yet) and the change counts are
+  not, so they may still be drawing after the report.
+- The measure block waits for ActivityTaskManager's "Fully drawn" line in the device log before it reads Home's screen.
+  So none of the test's gestures or screen reads falls inside the time. `waitScrollBeforeFullDisplayCount` is 0 in all
+  40 cold starts.
+
+Why the earlier TTFD figures are discarded:
+- Round 3's first version flung Home up and down while it loaded, to find the cards' row. It gave 2214 / 1846 ms with CV
+  31 % / 24 %.
+- A second version scrolled only after Home's screen went idle. That scroll still came before the report in 7 of 20 cold
+  starts without the profile and 2 of 20 with it.
+- Those cold starts took about a second longer: 2.8–3.7 s, against 1.5–2.6 s for the others. The others' medians were
+  2272 / 1684 ms.
+
+The comparison row was measured right after, on the same tree and with the same journeys. A local change of `fullyDrawn`
+to the catalogue alone was built for that run only and is not committed. The results:
+- On this emulator, the shelf's cards take about 830 ms without the profile and 740 ms with it after the catalogue
+  (difference of the medians).
+- All 40 cold starts with the shelf condition are over 1.5 s.
+- To the catalogue alone, the profile brings TTFD under 1.5 s in all 20 cold starts. Without it, 13 of 20 are over.
+- So NFR-02's "interactive Home" is not met on the emulator in either mode, and the shelf's cards are its largest part.
+- Where their time goes inside the shelf is not measured. The shelf combines every candidate's detail flow (ten at these
+  cold starts), then looks up a poster per card. That is for WP-15 to look at, and for WP-25 to measure on the phone.
+
+Opening a lesson: the tap on a short's slip until the lesson shows its word. Two runs of 15 each, median (range):
+
+| Measure | Without | With | NFR-02 |
+|---|---|---|---|
+| First lesson of the process | 603 ms (568–2765); 598 ms (571–746) | 561 ms (446–609); 609 ms (440–1049) | ≤ 500 ms |
+| The same lesson again | 479 ms (436–1877); 495 ms (421–578) | 451 ms (352–623); 526 ms (349–919) | ≤ 500 ms |
+
+- `LessonBenchmark` times this from the test, through accessibility events. These trail the app's frames by up to one of
+  Compose's 100 ms event windows. So each value is an upper bound, and it includes the first frames of the sheet's
+  slide.
+- The first lesson misses the target in both runs and both modes. The repeat lies around the target.
+- The two runs differ by more than the profile does. The outliers above 1 s fall in the host-load moments named above.
+- The phone (WP-25) decides.
+
+The feed: 10 iterations of ten swipes in one change across the clips, 525 to 1,352 frames each, animations on:
+
+| Measure | Without | With | Target |
+|---|---|---|---|
+| Janky frames (`dumpsys gfxinfo`), median (range) | 17.5 % (13.7–24.1) | 18.7 % (15.4–23.0) | NFR-02: ≤ 5 % (≥ 95 % on time) |
+| Frame time P50 / P90 / P95, medians | 17 / 29 / 57 ms | 16.5 / 29 / 65 ms | — |
+| SC-08 swipe to sound, over 100 swipes: P50 / P90 / P99 (max) | 230 / 271 / 300 ms (301) | 222 / 271 / 320 ms (334) | ≤ 300 ms at p90 |
+| Swipes left before their sound; last swipe unheard when the trace ended | 0; 0 | 0; 0 | — |
+| Caption clock minus audio clock, every read (8,616 / 7,933): \|lag\| P50 / P90 / P99 (max) | 5 / 10 / 15 ms (117) | 5 / 10 / 14 ms (96) | SC-09: within 60 ms |
+| Its mean; the median of each iteration's largest | −5.1 ms; 59.5 ms | −5.3 ms; 52.5 ms | — |
+
+An earlier run, on the branch before the metric fixes, gave close figures: jank 14.9 / 16.8 % and SC-08 p90 257 / 257
+ms.
+
+Where SC-08 and SC-09 come from: the marks `:core:player`'s `FeedTrace` writes while the trace is recorded (WP-11).
+- SC-08 is the async section `PhonoSwipeToSound`. It runs from the pool's settle on the next short to Media3's report of
+  that short's sound, so each value is an upper bound. Its cookies are numbered across the process.
+- The sections are read with SQL, open ones included, because `querySlices` drops every slice that has not ended. With
+  every section counted, no swipe went without its sound. The last swipe of each iteration sounded before the trace
+  ended (`swipesUnheardAtTraceEndCount` 0).
+- SC-08 is met at p90 in both modes, about 30 ms short of the limit.
+- SC-09's figure is the counter `PhonoCaptionLagMs`. At every read of the captions' clock, it compares that clock with
+  the audio clock: the swiped short's start, plus the wall time since Media3's playout start for it.
+- Media3 derives that start from the same audio-track position that drives the player's position. So a constant error in
+  the audio output's latency cancels out; this is the method of `CaptionClockTest`.
+- So the caption clock read is within 60 ms of the audio clock at P99 (single reads up to 117 / 96 ms). That leaves out
+  the frame that draws the highlight (frame time P95 57–65 ms here, P99 150 ms) and the output latency. SC-09's verdict
+  is WP-25's, on the phone. For the same reason, "the profile changes nothing in SC-09" is close to true by
+  construction.
+- On a debug build, `:core:player`'s own tests measured swipe to sound at p90 116 ms over 50 swipes (round 3) and the
+  caption clock within −12 to 0 ms (round 2). The app's figures are higher. The likely reasons are not separated: the
+  section ends at Media3's report, after the sound started, and the app's feed does more per swipe than the pool alone
+  (Watch's state and card, the progress it writes).
+
+The profile changes nothing measurable in the feed on this emulator (jank, SC-08). There is a hypothesis, not tested:
+the swipes are bound by the emulator's virtual GPU (`gpu=host` under WHPX) and by the playback pipeline, not by code the
+profile compiles. The Perfetto traces that would show it do not copy from a worktree (path length). The 95 % on time is
+not met in either mode here.
+
+The rest of NFR-02 is measured elsewhere or left to the phone:
+- Preparing the shorts of the largest real analysis (614 s, 4.8 MB) ≤ 1.5 s off the UI thread. This is measured on the
+  JVM by `:core:corpus`'s `PreparationBudgetTest` (WP-10) and `:core:analysis`'s `ParseTimeTest` (WP-12). It is not
+  measured on the emulator, because the host-side fake computer serves only its short synthetic analyses, never a real
+  one. WP-25 measures it on the phone with the real computer's analyses.
+- A set or a Practice session generated ≤ 1 s with 20 clips. No test measures it yet. The emulator's twenty clips are
+  identical copies of one synthetic clip with three phrases, which would not load the generators as twenty real clips
+  do, and the generators (WP-14) write no trace mark. WP-25's instrumented timers on the phone measure it.
+
+These are emulator figures (WHPX, `gpu=host`, ATD image), not the phone's. WP-25 measures NFR-02 on the test phone, the
+real target.
+
+To measure again, run this from `android/` at a quiet moment:
+`python scripts/device-qa/gmd_lock.py -- ./gradlew :baselineprofile:allDevicesBenchmarkQaAndroidTest`. The results are
+in `baselineprofile/build/outputs/managed_device_android_test_additional_output/benchmarkqa/pixel9Api36/`.
