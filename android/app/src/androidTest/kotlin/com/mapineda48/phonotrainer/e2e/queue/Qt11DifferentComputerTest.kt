@@ -32,8 +32,9 @@ class Qt11DifferentComputerTest : QueueTortureTest() {
     val mark = queue.calls().size
     queue.backOnWifi()
     queue.awaitStatus("A different computer answered") { it is ComputerStatus.DifferentComputer }
-    queue.syncNow()
-    queue.awaitStatus("still a different computer after a pass") { it is ComputerStatus.DifferentComputer }
+    // Two more passes, each stopped at its probe: they send that computer nothing either.
+    queue.probedPasses()
+    assertThat(queue.status()).isInstanceOf(ComputerStatus.DifferentComputer::class.java)
 
     // Requests says so, with the queue paused and the link still waiting.
     queue.awaitLine(queue.words(R.string.requests_line_different))

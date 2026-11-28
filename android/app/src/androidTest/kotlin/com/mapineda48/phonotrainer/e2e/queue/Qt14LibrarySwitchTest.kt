@@ -31,9 +31,12 @@ class Qt14LibrarySwitchTest : QueueTortureTest() {
     assertThat(queue.computer.libraryId).isNotEqualTo(before)
     queue.listedPasses()
     queue.awaitNotice(queue.words(AppR.string.message_library_changed))
+    queue.dismissNotices()
 
-    // Another listing of the new library still deletes nothing, and the notice is not shown again.
+    // Another listing of the new library still deletes nothing, and the notice is not shown again: the learner dismissed
+    // it, so a second one would be the next notice, not one waiting behind it.
     queue.listedPasses()
+    queue.dismissNotices()
     assertThat(queue.messages(UserMessageKind.LIBRARY_CHANGED)).isEqualTo(1)
     assertThat(queue.messages(UserMessageKind.CLIPS_REMOVED)).isEqualTo(0)
     assertThat(queue.clips().map { it.id }).containsExactlyElementsIn(clips)

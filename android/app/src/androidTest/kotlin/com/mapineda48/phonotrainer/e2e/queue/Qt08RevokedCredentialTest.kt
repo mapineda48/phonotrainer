@@ -35,11 +35,14 @@ class Qt08RevokedCredentialTest : QueueTortureTest() {
     queue.awaitStatus("Connect again") { it == ComputerStatus.ConnectAgain }
     assertPausedWithNothingLost(sent, waiting)
 
-    // The learner pulls to refresh: the queue stays paused, and nothing new reaches the computer.
+    // The learner asks for two more passes: each stops at its probe, the queue stays paused, and nothing new reaches
+    // the computer (no send, no listing).
     val before = queue.calls().size
-    queue.syncNow()
-    queue.awaitStatus("still Connect again after a pass") { it == ComputerStatus.ConnectAgain }
-    assertThat(queue.calls().drop(before).filter { it.method == "POST" }).isEmpty()
+    queue.probedPasses()
+    assertThat(queue.status()).isEqualTo(ComputerStatus.ConnectAgain)
+    val after = queue.calls().drop(before)
+    assertThat(after.filter { it.method == "POST" }).isEmpty()
+    assertThat(after.filter { it.path == QueueRobot.LIBRARY_PATH }).isEmpty()
     assertPausedWithNothingLost(sent, waiting)
   }
 

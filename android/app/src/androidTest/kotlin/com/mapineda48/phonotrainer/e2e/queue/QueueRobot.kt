@@ -17,12 +17,14 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import com.mapineda48.phonotrainer.R as AppR
 import com.mapineda48.phonotrainer.core.domain.model.ClipAvailability
 import com.mapineda48.phonotrainer.core.domain.model.ClipQuery
 import com.mapineda48.phonotrainer.core.domain.model.ClipSummary
@@ -33,6 +35,7 @@ import com.mapineda48.phonotrainer.core.domain.model.RequestAction
 import com.mapineda48.phonotrainer.core.domain.model.RequestId
 import com.mapineda48.phonotrainer.core.domain.model.RequestState
 import com.mapineda48.phonotrainer.core.domain.model.SyncReason
+import com.mapineda48.phonotrainer.core.domain.model.UserMessage
 import com.mapineda48.phonotrainer.core.domain.model.UserMessageKind
 import com.mapineda48.phonotrainer.core.navigation.HomeKey
 import com.mapineda48.phonotrainer.core.navigation.RequestsKey
@@ -49,6 +52,7 @@ import com.mapineda48.phonotrainer.feature.requests.RequestsTags
 import com.mapineda48.phonotrainer.shell.ShellTags
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -58,6 +62,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 /**
  * The queue torture suite's robot (spec 7.12, architecture 21.5, work-plan WP-19): the learner's side through the real
@@ -137,6 +142,21 @@ class QueueRobot(private val compose: ComposeTestRule, val phono: PhonoRobot, va
       syncNow()
       await("sync pass ${pass + 1} of $count listing the library") {
         calls().drop(mark).any { it.method == "GET" && it.path == LIBRARY_PATH && it.status == OK }
+      }
+    }
+  }
+
+  /**
+   * Runs [count] sync passes that probe the computer (`hello`), one after the other, while the status stops every pass
+   * at its probe ("Connect again", "A different computer answered"): the passes are serialized, so once the last one
+   * has probed, every earlier one has ended, with whatever it sent. [syncNow] only asks for a pass; this waits for it.
+   */
+  fun probedPasses(count: Int = 2) {
+    repeat(count) { pass ->
+      val mark = calls().size
+      syncNow()
+      await("sync pass ${pass + 1} of $count probing the computer") {
+        calls().drop(mark).any { it.method == "GET" && it.path == HELLO_PATH }
       }
     }
   }
@@ -237,8 +257,9 @@ class QueueRobot(private val compose: ComposeTestRule, val phono: PhonoRobot, va
     .single { it.id == id }
 
   /**
-   * Starts recording the states request [id] goes through from now on, as the real repository reports them; [states]
-   * returns them in order, each change once.
+   * Starts recording the states request [id] goes through from now on, as the real repository reports them, and returns
+   * once the recording has its first value; [states] returns them in order, each change once. Room may fold two quick
+   * writes into one emission, so a state that lasts only between them can still be missed.
    */
   fun recordStates(id: RequestId) {
     stateLogs.remove(id)?.close()
@@ -308,10 +329,11 @@ class QueueRobot(private val compose: ComposeTestRule, val phono: PhonoRobot, va
     }
   }
 
-  /** Waits until Requests shows no card of [id]. */
+  /** Waits until Requests shows its list, and no card of [id] in it. */
   fun awaitNoCard(id: RequestId) {
     await("no card of ${id.value} in Requests", UI_TIMEOUT_MS) {
-      compose.onAllNodes(hasTestTag(RequestsTags.request(id))).fetchSemanticsNodes().isEmpty() &&
+      compose.onAllNodes(hasTestTag(RequestsTags.LIST)).fetchSemanticsNodes().isNotEmpty() &&
+        compose.onAllNodes(hasTestTag(RequestsTags.request(id))).fetchSemanticsNodes().isEmpty() &&
         runCatching { compose.onNodeWithTag(RequestsTags.LIST).performScrollToNode(hasTestTag(RequestsTags.request(id))) }.isFailure
     }
   }
@@ -380,19 +402,48 @@ class QueueRobot(private val compose: ComposeTestRule, val phono: PhonoRobot, va
   // -------------------------------------------------------------------------------------------------------------
   // One-shot notices
 
-  /** Starts recording every one-shot message the app posts from now on (the shell shows each as a snackbar). */
+  /**
+   * Starts recording every one-shot message the app posts from now on (the shell shows each as a snackbar), and returns
+   * once the recording listens.
+   */
   fun recordMessages() {
     log?.close()
     log = MessageLog(world)
   }
 
-  /** How many messages of [kind] were posted since [recordMessages]. */
+  /**
+   * How many messages of [kind] reached the shell since [recordMessages]. The shell shows one message at a time and
+   * keeps the others waiting behind it (each snackbar stays 10 s), so count after [dismissNotices].
+   */
   fun messages(kind: UserMessageKind): Int = checkNotNull(log) { "recordMessages() first" }.count(kind)
 
   /** Waits for the snackbar to show [words]. */
   fun awaitNotice(words: String) {
     val notice = hasText(words) and (hasTestTag(ShellTags.SNACKBAR) or hasAnyAncestor(hasTestTag(ShellTags.SNACKBAR)))
     await("the notice \"$words\"", UI_TIMEOUT_MS) { compose.onAllNodes(notice).fetchSemanticsNodes().isNotEmpty() }
+  }
+
+  /**
+   * The learner taps "Dismiss" on every notice the shell has, one after the other: the one shown and the ones waiting
+   * behind it, each noted in the message log as it shows. Returns once no message is left, so a count taken then
+   * includes every message posted before this call. Needs PhonoTrainer in front (the shell draws the snackbar).
+   */
+  fun dismissNotices() {
+    val dismiss = hasText(words(AppR.string.message_dismiss)) and hasClickAction() and
+      hasAnyAncestor(hasTestTag(ShellTags.SNACKBAR))
+    var shown: UserMessage? = null
+    await("every notice dismissed", UI_TIMEOUT_MS, { "the last notice shown was ${shown?.kind}" }) {
+      val current = world.messages.current.value
+      if (current != null) {
+        shown = current
+        log?.note(current)
+        // A tap on a snackbar still drawn for a message already gone changes nothing; the next poll taps again.
+        if (compose.onAllNodes(dismiss).fetchSemanticsNodes().isNotEmpty()) {
+          runCatching { compose.onAllNodes(dismiss).onFirst().performClick() }
+        }
+      }
+      current == null
+    }
   }
 
   // -------------------------------------------------------------------------------------------------------------
@@ -477,13 +528,27 @@ class QueueRobot(private val compose: ComposeTestRule, val phono: PhonoRobot, va
     }
   }
 
-  /** The messages of one test, recorded from [UserMessages.current], each id once. */
+  /**
+   * The messages of one test, each id once: those [UserMessages.current] shows from the moment the log exists (it waits
+   * for the flow's first value), and those [dismissNotices] notes as it dismisses them.
+   */
   private class MessageLog(world: QueueWorld) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val seen = ConcurrentHashMap<Long, UserMessageKind>()
 
     init {
-      scope.launch { world.messages.current.collect { message -> message?.let { seen[it.id] = it.kind } } }
+      val listening = CompletableDeferred<Unit>()
+      scope.launch {
+        world.messages.current.collect { message ->
+          message?.let(::note)
+          listening.complete(Unit)
+        }
+      }
+      awaitListening(listening)
+    }
+
+    fun note(message: UserMessage) {
+      seen[message.id] = message.kind
     }
 
     fun count(kind: UserMessageKind): Int = seen.values.count { it == kind }
@@ -491,17 +556,23 @@ class QueueRobot(private val compose: ComposeTestRule, val phono: PhonoRobot, va
     override fun close() = scope.cancel()
   }
 
-  /** The values [source] takes, each change once, in order; nulls (nothing to report yet, or gone) are skipped. */
+  /**
+   * The values [source] takes, each change once, in order; nulls (nothing to report yet, or gone) are skipped. The
+   * constructor returns once [source] gave its first value (a Room flow observes its tables before it queries them).
+   */
   private class ChangeLog<T : Any>(source: Flow<T?>) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val seen = CopyOnWriteArrayList<T>()
 
     init {
+      val listening = CompletableDeferred<Unit>()
       scope.launch {
         source.collect { value ->
           if (value != null && seen.lastOrNull() != value) seen += value
+          listening.complete(Unit)
         }
       }
+      awaitListening(listening)
     }
 
     fun changes(): List<T> = seen.toList()
@@ -516,11 +587,17 @@ class QueueRobot(private val compose: ComposeTestRule, val phono: PhonoRobot, va
     const val SHARE_TIMEOUT_MS = 30_000L
     const val DRIVE_EVERY_MS = 1_000L
     private const val LOGGED_CALLS = 30
+    private const val LISTENING_TIMEOUT_MS = 10_000L
+
+    /** Waits until a recording's flow gave its first value, so nothing that happens after it starts is missed. */
+    private fun awaitListening(listening: CompletableDeferred<Unit>) =
+      runBlocking { withTimeout(LISTENING_TIMEOUT_MS) { listening.await() } }
 
     private val LIVE_STAGES = listOf(
       Stage.PRE_ON_CREATE, Stage.CREATED, Stage.STARTED, Stage.RESUMED, Stage.PAUSED, Stage.STOPPED, Stage.RESTARTED,
     )
 
+    const val HELLO_PATH = "/api/phone/hello"
     const val LIBRARY_PATH = "/api/phone/library"
     const val LINKS_PATH = "/api/phone/jobs/link"
     private const val OK = 200
