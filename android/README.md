@@ -133,14 +133,16 @@ On the phone: Settings > Your computer > "Forget this computer…".
 - **`:qasmoke`** drives the unmodified `qa` APK from outside with UiAutomator: no test code runs inside the minified
   app, so it proves the R8 rules the way a release would exercise them. It runs against the host-side fake computer
   (`scripts/device-qa/host_computer.py`: the real server code with synthetic analyses and a downloader that refuses
-  every link, on throwaway directories), which its test task starts on this computer and stops when the build ends:
-  the tests pair through the address `10.0.2.2:<port>`, sync the seeded clip, play its feed, follow a link request to
-  the computer's refusal, and share a synthetic WAV from the test APK's own provider, then follow it through its
-  analysis back onto the phone. The task needs Python with the repository's virtual environment (`python` on Windows,
-  `python3` elsewhere, or `-Pphonotrainer.python=<interpreter>`; `host_computer.py` finds `.venv` in this checkout or
-  in the main checkout of its worktrees, or takes `PHONOTRAINER_PYTHON`). The tests ask a small harness on the host
-  (`10.0.2.2:<another port>`, passed as the instrumentation argument `hostComputer`) for the address and for a fresh
-  pairing code each, so no code is ever written to a file or to the log.
+  every link, on throwaway directories), which its test task starts on this computer and stops when the build ends
+  (the convention plugin `phonotrainer.android.test.hostcomputer`): the tests pair through the address
+  `10.0.2.2:<port>`, sync the seeded clip, play its feed, follow a link request to the computer's refusal, share a
+  synthetic WAV from the test APK's own provider and follow it through its analysis back onto the phone, and run
+  server-contract 12's sequence on another upload: cancel, re-run, cancel, delete, forget the computer. The task needs
+  Python with the repository's virtual environment (`python` on Windows, `python3` elsewhere, or
+  `-Pphonotrainer.python=<interpreter>`; `host_computer.py` finds `.venv` in this checkout or in the main checkout of
+  its worktrees, or takes `PHONOTRAINER_PYTHON`). The tests ask a small harness on the host (`10.0.2.2:<another
+  port>`, passed as the instrumentation argument `hostComputer`) for the address, for a fresh pairing code each (so
+  no code is ever written to a file or to the log) and for the fake computer's job count.
 - **Device QA** (`scripts/device-qa/`) drives an emulator or the test phone with `adb` for what automated tests cannot
   do; it touches only this app and restores every setting it changes.
 
