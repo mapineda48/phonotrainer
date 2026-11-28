@@ -16,7 +16,8 @@ out for this reason.
 
 - Only **your own computer** running PhonoTrainer, on your home Wi-Fi, after you turn phone access on there and pair
   the phone with a code shown in the computer's terminal. There are no accounts, no cloud, and no analytics,
-  crash-reporting or advertising SDK (spec X-AC1); a shared link is sent to your computer, never opened by the app.
+  crash-reporting or advertising SDK (spec X-AC1; `./gradlew check` fails when the release runtime classpath holds
+  one, `verifyReleaseDependencies`); a shared link is sent to your computer, never opened by the app.
 - Requests made while the computer is out of reach wait on the phone (the device queue) and are sent when it is
   reachable again.
 

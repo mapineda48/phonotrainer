@@ -59,8 +59,9 @@ test-web:
 check: test
 	cd web && npm run typecheck
 
-# The Android client (android/README.md): unit tests, lint and the licence check, both APKs, the didactic-content
-# drift check once :core:content exists, and the repository hygiene check. The managed-emulator suites are separate
+# The Android client (android/README.md): unit tests, lint, the licence and release dependency checks, both APKs (the
+# release one measured and checked for 16 KB pages by verifyReleaseApk), the didactic-content drift check once
+# :core:content exists, and the repository hygiene check. The managed-emulator suites are separate
 # (./gradlew pixel9Api36DebugAndroidTest, :qasmoke:pixel9Api36QaAndroidTest; gradlew.bat on Windows).
 ANDROID_CONTENT_CHECK := $(if $(wildcard android/core/content/build.gradle.kts),:core:content:verifyDidacticContent)
 

@@ -31,10 +31,23 @@ dependencies {
   testImplementation(libs.truth)
 }
 
+// The licence check's real-tree tests (VerifyLicencesRealTreeTest) read the repository's notices and
+// :core:designsystem's licence texts and fonts. The paths are relative to the test's working directory (this project),
+// so the test task stays relocatable across copies of the repository; they are inputs, so the tests rerun on a change.
+val realTree = mapOf(
+  "notices" to "../../../THIRD-PARTY-NOTICES.md",
+  "licences" to "../../core/designsystem/src/main/assets/licenses",
+  "fonts" to "../../core/designsystem/src/main/res/font",
+)
+
 tasks {
   test {
     useJUnit()
     maxHeapSize = "512m"
+    inputs.file(realTree.getValue("notices")).withPropertyName("realNotices").withPathSensitivity(PathSensitivity.NONE)
+    inputs.dir(realTree.getValue("licences")).withPropertyName("realLicences").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(realTree.getValue("fonts")).withPropertyName("realFonts").withPathSensitivity(PathSensitivity.RELATIVE)
+    realTree.forEach { (name, path) -> systemProperty("phonotrainer.realTree.$name", path) }
   }
   validatePlugins {
     enableStricterValidation = true
