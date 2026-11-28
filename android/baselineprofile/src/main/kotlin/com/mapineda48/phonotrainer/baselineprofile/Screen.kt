@@ -46,16 +46,24 @@ internal class Screen(val device: UiDevice) {
    */
   fun settled(tag: String, timeoutMs: Long = UI_TIMEOUT_MS): UiObject2 {
     var last: Rect? = null
+    return settledOrNull(tag, timeoutMs) { last = it }
+      ?: fail("$tag standing still: not seen within ${timeoutMs / 1000} s; last seen: ${last?.toShortString()}")
+  }
+
+  /** [settled], or null when [tag] did not stand still on screen within [timeoutMs]; [seen] gets each bounds read. */
+  private fun settledOrNull(tag: String, timeoutMs: Long, seen: (Rect?) -> Unit = {}): UiObject2? {
+    var last: Rect? = null
     var node: UiObject2? = null
-    waitUntil("$tag standing still", timeoutMs, seen = { last?.toShortString().orEmpty() }) {
+    val still = holds(timeoutMs) {
       val now = device.findObject(By.res(tag))
       val bounds = now?.visibleBounds?.takeIf { it.height() >= minVisiblePx }
-      val still = bounds != null && bounds == last
+      val same = bounds != null && bounds == last
       last = bounds
+      seen(bounds)
       node = now
-      still
+      same
     }
-    return checkNotNull(node)
+    return node.takeIf { still }
   }
 
   /** Waits until one of [tags] is on screen and returns it. */
@@ -88,11 +96,26 @@ internal class Screen(val device: UiDevice) {
     fail("$tag was not on screen within ${timeoutMs / 1000} s" + if (reason.isNotEmpty()) " ($reason)" else "")
   }
 
-  /** Scrolls to [tag] and taps it once it stands still ([settled]). */
+  /**
+   * Scrolls to [tag] and taps it once it stands still ([settled]), until [timeoutMs]. A page that is still filling in
+   * (Home during the first sync, its status card growing and its blocks arriving) moves the node, and may move it out
+   * of sight: then it is scrolled to again.
+   */
   fun tap(list: String, tag: String, timeoutMs: Long = UI_TIMEOUT_MS) {
-    scrollTo(list, tag, timeoutMs)
-    settled(tag).click()
-    device.waitForIdle()
+    val deadline = SystemClock.uptimeMillis() + timeoutMs
+    while (true) {
+      val left = (deadline - SystemClock.uptimeMillis()).coerceAtLeast(POLL_MS)
+      scrollTo(list, tag, left)
+      val node = settledOrNull(tag, minOf(left, UI_TIMEOUT_MS))
+      if (node != null) {
+        node.click()
+        device.waitForIdle()
+        return
+      }
+      if (SystemClock.uptimeMillis() >= deadline) {
+        fail("$tag did not stand still on screen within ${timeoutMs / 1000} s")
+      }
+    }
   }
 
   /** Puts [text] into the field tagged [tag] (the tag may sit on the field's frame, the editable node inside it). */
