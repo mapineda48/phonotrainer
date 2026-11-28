@@ -2,6 +2,7 @@ package com.mapineda48.phonotrainer.e2e.a11y
 
 import android.view.KeyEvent
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -117,32 +118,39 @@ class KeyboardTraversalTest {
     phono.waitForTag(SettingsTags.PAGE)
     val inside = ShellTags.destination(SettingsKey)
 
-    // Shift+Tab: back to the control before.
-    keys.press(KeyEvent.KEYCODE_TAB)
-    keys.press(KeyEvent.KEYCODE_TAB)
-    val first = keys.focused()?.let(keys::nameOf)
+    // Shift+Tab: from the second control of Settings back to its first.
+    toFirstControl(inside)
+    val first = checkNotNull(keys.focused()) { "Tab left nothing focused" }
+    check(keys.isInside(first, inside)) { "Tab never reached Settings: ${keys.nameOf(first)} has the focus" }
     keys.press(KeyEvent.KEYCODE_TAB)
     val second = checkNotNull(keys.focused()) { "Tab left nothing focused" }
-    assertThat(keys.nameOf(second)).isNotEqualTo(first)
+    check(keys.isInside(second, inside)) { "Tab left Settings after its first control, for ${keys.nameOf(second)}" }
+    assertThat(keys.nameOf(second)).isNotEqualTo(keys.nameOf(first))
     keys.press(KeyEvent.KEYCODE_TAB, shift = true)
-    assertThat(keys.focused()?.let(keys::nameOf)).isEqualTo(first)
+    assertWithMessage("Shift+Tab from ${keys.nameOf(second)}").that(keys.focused()?.let(keys::nameOf)).isEqualTo(keys.nameOf(first))
 
-    // The D-pad: each press moves the focus down the page, and the ring is on and drawn.
-    var previous = checkNotNull(keys.focused()) { "Tab left nothing focused" }
+    // The D-pad: each of DPAD_STEPS presses moves the focus down Settings (a long list), and the ring is on and drawn.
+    var previous = checkNotNull(keys.focused()) { "Shift+Tab left nothing focused" }
+    val stops = mutableListOf(keys.nameOf(previous))
     repeat(DPAD_STEPS) { step ->
       keys.press(KeyEvent.KEYCODE_DPAD_DOWN)
-      val next = checkNotNull(keys.focused()) { "D-pad down left nothing focused (step ${step + 1})" }
-      if (!keys.isInside(next, inside)) return
+      val next = checkNotNull(keys.focused()) { "D-pad down ${step + 1} left nothing focused after ${stops.joinToString(" → ")}" }
+      check(keys.isInside(next, inside)) {
+        "D-pad down ${step + 1} left Settings for ${keys.nameOf(next)} after ${stops.joinToString(" → ")}"
+      }
       val before = keys.node(previous.id)
       val stop = keys.stop(next)
-      assertThat(stop.id).isNotEqualTo(previous.id)
+      assertWithMessage("D-pad down ${step + 1} moves the focus (${stops.joinToString(" → ")})").that(stop.id).isNotEqualTo(previous.id)
       if (before != null) {
-        assertThat(keys.unclipped(next).top).isAtLeast(keys.unclipped(before).top - TOLERANCE_DP * density)
+        assertWithMessage("${stop.name} lies below ${stops.last()}")
+          .that(keys.unclipped(next).top).isAtLeast(keys.unclipped(before).top - TOLERANCE_DP * density)
       }
       assertWithMessage("the focus ring of ${stop.name} is on").that(stop.ringShown).isTrue()
       assertWithMessage("a focus ring is drawn around ${stop.name}").that(stop.ringDrawn).isTrue()
+      stops += stop.name
       previous = next
     }
+    assertThat(stops).hasSize(DPAD_STEPS + 1)
   }
 
   /**
@@ -232,30 +240,64 @@ class KeyboardTraversalTest {
   }
 
   /**
-   * The enabled clickable controls of [key]'s destination, gathered while its page is scrolled from top to bottom,
-   * then [toTop] puts it back.
+   * The enabled clickable controls of [key]'s destination, gathered while its page is scrolled from top to bottom and,
+   * at each step, each row that scrolls sideways (a shelf) from its start to its end and back; then [toTop] puts the
+   * page back.
    */
   private fun clickableOfThePage(key: NavKey, toTop: () -> Unit): Set<String> {
     val inside = ShellTags.destination(key)
     val found = linkedSetOf<String>()
-    found += keys.clickableInside(inside)
+    fun gather() {
+      found += keys.clickableInside(inside)
+      walkShelves(inside) { found += keys.clickableInside(inside) }
+    }
+    gather()
     val list = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
       .fetchSemanticsNodes().firstOrNull { keys.isInside(it, inside) }
     if (list != null) {
       val page = compose.onNode(SemanticsMatcher("the page") { it.id == list.id })
-      repeat(MAX_PAGES) {
+      for (step in 0 until MAX_PAGES) {
         val node = page.fetchSemanticsNode()
         val range = node.config[SemanticsProperties.VerticalScrollAxisRange]
-        if (range.value() >= range.maxValue()) return@repeat
-        val step = node.boundsInRoot.height * PAGE_STEP
-        page.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, step) }
+        if (range.value() >= range.maxValue()) break
+        page.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, node.boundsInRoot.height * PAGE_STEP) }
         compose.waitForIdle()
-        found += keys.clickableInside(inside)
+        gather()
       }
     }
     toTop()
     compose.waitForIdle()
     return found
+  }
+
+  /**
+   * Scrolls each row inside the destination tagged [inside] that scrolls sideways (a shelf of clip cards) from its
+   * start to its end, calling [each] at every step, then back to its start: what lies past its edge is a control too.
+   */
+  private fun walkShelves(inside: String, each: () -> Unit) {
+    val shelves = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))
+      .fetchSemanticsNodes().filter { keys.isInside(it, inside) && SemanticsActions.ScrollBy in it.config }
+    shelves.forEach { shelf ->
+      val row = compose.onNode(SemanticsMatcher("the shelf ${shelf.id}") { it.id == shelf.id })
+      fun now(): SemanticsNode? = runCatching { row.fetchSemanticsNode() }.getOrNull()
+      for (step in 0 until MAX_PAGES) {
+        val node = now() ?: return@forEach
+        val range = node.config[SemanticsProperties.HorizontalScrollAxisRange]
+        if (range.value() >= range.maxValue()) break
+        row.performSemanticsAction(SemanticsActions.ScrollBy) { it(node.boundsInRoot.width * PAGE_STEP, 0f) }
+        compose.waitForIdle()
+        each()
+      }
+      val node = now() ?: return@forEach
+      if (SemanticsActions.ScrollToIndex in node.config) {
+        row.performSemanticsAction(SemanticsActions.ScrollToIndex) { it(0) }
+      } else {
+        row.performSemanticsAction(SemanticsActions.ScrollBy) {
+          it(-node.config[SemanticsProperties.HorizontalScrollAxisRange].value(), 0f)
+        }
+      }
+      compose.waitForIdle()
+    }
   }
 
   /** Scrolls a `verticalScroll` page (Home) back to its top. */
