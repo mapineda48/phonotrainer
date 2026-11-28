@@ -4,6 +4,7 @@ import android.app.usage.UsageStatsManager
 import com.google.common.truth.Truth.assertThat
 import com.mapineda48.phonotrainer.core.connectivity.support.Harness
 import com.mapineda48.phonotrainer.core.connectivity.support.RelayingClient
+import com.mapineda48.phonotrainer.core.connectivity.support.SchedulerClock
 import com.mapineda48.phonotrainer.core.connectivity.support.relayDatagram
 import com.mapineda48.phonotrainer.core.domain.model.AppError
 import com.mapineda48.phonotrainer.core.domain.model.ComputerStatus
@@ -15,11 +16,13 @@ import com.mapineda48.phonotrainer.core.domain.model.remote.ComputerHealth
 import com.mapineda48.phonotrainer.core.domain.model.remote.ComputerIdentity
 import com.mapineda48.phonotrainer.core.network.api.ApiResult
 import com.mapineda48.phonotrainer.core.network.api.ComputerClient
+import com.mapineda48.phonotrainer.core.testing.TestClock
 import com.mapineda48.phonotrainer.core.testing.computer.FakeComputer
 import com.mapineda48.phonotrainer.core.testing.computer.ProofMode
 import com.mapineda48.phonotrainer.core.testing.computer.Reachability
 import com.mapineda48.phonotrainer.core.testing.computer.RecordedCall
 import com.mapineda48.phonotrainer.core.testing.fake.connectivity.FakeNetworkMonitor
+import java.time.Duration
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -232,6 +235,48 @@ class ComputerStatusRepositoryTest {
 
     h.computer.reachability = Reachability.Reachable
     assertThat(h.status.checkNow()).isEqualTo(connected)
+  }
+
+  /**
+   * The end-to-end graph's clock (`TestClockModule`'s `TestClock`) only moves when a test moves it, while the re-probe's
+   * 5 s pass on the timer. "Checking" used to wait for that clock to pass the deadline, so it never ended.
+   */
+  @Test
+  fun onAClockThatOnlyTestsMoveTheReProbeStillSaysNotReachableFiveSecondsAfterChecking() = runTest {
+    val clock = TestClock()
+    val h = Harness(this, listOf(computer()), clock = clock)
+    h.seedPairing()
+    h.status
+    runCurrent()
+    assertThat(h.status.status.value).isEqualTo(connected)
+    h.computer.reachability = Reachability.Unreachable
+
+    assertThat(h.status.checkNow()).isEqualTo(ComputerStatus.Checking)
+    advanceTimeBy(5_000)
+    runCurrent()
+
+    val status = h.status.status.value as ComputerStatus.NotReachable
+    assertThat(status.lastProbe).isEqualTo(ProbeOutcome.NoAnswer(3))
+    assertThat(clock.now()).isEqualTo(TestClock().now())
+  }
+
+  @Test
+  fun aPhoneClockSetBackWhileCheckingDoesNotHoldTheReProbe() = runTest {
+    val clock = SchedulerClock(testScheduler)
+    val h = Harness(this, listOf(computer()), clock = clock)
+    h.seedPairing()
+    h.status
+    runCurrent()
+    h.computer.reachability = Reachability.Unreachable
+    assertThat(h.status.checkNow()).isEqualTo(ComputerStatus.Checking)
+
+    // The learner sets the phone's clock an hour back: the re-probe still runs 5 s after the failure.
+    clock.shift = Duration.ofHours(-1)
+    advanceTimeBy(5_000)
+    runCurrent()
+
+    assertThat(h.status.status.value).isInstanceOf(ComputerStatus.NotReachable::class.java)
+    assertThat(h.announcer.announced).containsExactly("Connected to Study desk", "Your computer isn't reachable").inOrder()
   }
 
   @Test
