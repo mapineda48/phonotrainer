@@ -97,6 +97,70 @@ internal class Screen(val device: UiDevice) {
   }
 
   /**
+   * Waits for the node tagged [tag], which the node tagged [holder] shows once the screen has loaded it, and returns
+   * it, standing still while the screen loads: [list] is scrolled to give [holder] room (its top near the top of the
+   * list, [makeRoom]), then the screen is only read until [tag] appears; it is scrolled again only when [holder] has
+   * lost that room (a block above it grew and pushed it down). A time measured to the moment [tag] shows (a cold
+   * start's time to full display) then holds as few of the test's own gestures as it can, each of them traced as
+   * [WAIT_SCROLL_SECTION]: [scrollTo] runs down the whole list and back up at every look, and those flings would
+   * compete with the load being measured. Once [tag] is there, any scroll it takes to see it whole comes after that
+   * moment.
+   */
+  fun awaitInside(list: String, holder: String, tag: String, timeoutMs: Long = UI_TIMEOUT_MS): UiObject2 {
+    val deadline = SystemClock.uptimeMillis() + timeoutMs
+    // The list could not bring [holder] higher: [holder] then has the rest of the screen below it.
+    var atEnd = false
+    while (true) {
+      val left = deadline - SystemClock.uptimeMillis()
+      if (left <= 0) fail("$tag did not appear in $holder within ${timeoutMs / 1000} s")
+      try {
+        val found = device.findObject(By.res(tag))
+        if (found != null) {
+          return if (found.visibleBounds.height() >= minVisiblePx) found else scrollTo(list, tag, left)
+        }
+        if (!hasRoom(list, holder, atEnd)) {
+          Trace.beginSection(WAIT_SCROLL_SECTION)
+          try {
+            atEnd = !makeRoom(list, holder, left)
+          } finally {
+            Trace.endSection()
+          }
+        }
+      } catch (changed: StaleObjectException) {
+        // The page changed while it was read: look again.
+      }
+      device.wait(Until.hasObject(By.res(tag)), minOf(left, POLL_MS)) // returns as soon as the tag appears
+    }
+  }
+
+  /**
+   * Whether the node tagged [holder] shows with room below its top for what it will show: its top in the upper half
+   * of the list tagged [list], or anywhere on screen once the list could not bring it higher ([atEnd]).
+   */
+  private fun hasRoom(list: String, holder: String, atEnd: Boolean): Boolean {
+    val node = shown(device, holder) ?: return false
+    if (atEnd) return true
+    val page = device.findObject(By.res(list))?.visibleBounds ?: return false
+    return node.visibleBounds.top <= page.centerY()
+  }
+
+  /**
+   * Brings the node tagged [holder] on screen ([scrollTo]) and then, in one slow scroll that does not fling, its top to
+   * a tenth of the way down the list tagged [list]: the scroll anchoring of a page like Home then keeps it where it
+   * is while the blocks above it grow. False when the list ended before [holder]'s top got into the list's upper half.
+   */
+  private fun makeRoom(list: String, holder: String, timeoutMs: Long): Boolean {
+    scrollTo(list, holder, timeoutMs)
+    val page = device.findObject(By.res(list)) ?: return false
+    val bounds = page.visibleBounds
+    val top = shown(device, holder)?.visibleBounds?.top ?: return false
+    val distance = top - (bounds.top + bounds.height() / ROOM_FROM_TOP)
+    // UiObject2.scroll moves the content by a share of its bounds less the default gesture margins (10 % each side).
+    if (distance > 0) page.scroll(Direction.DOWN, distance / (bounds.height() * SCROLL_SHARE))
+    return hasRoom(list, holder, atEnd = false)
+  }
+
+  /**
    * Scrolls to [tag] and taps it once it stands still ([settled]), until [timeoutMs]. A page that is still filling in
    * (Home during the first sync, its status card growing and its blocks arriving) moves the node, and may move it out
    * of sight: then it is scrolled to again.
@@ -251,6 +315,15 @@ internal class Screen(val device: UiDevice) {
     /** The first sync of twenty clips: the catalogue, then each study pack downloaded and verified. */
     const val LIBRARY_TIMEOUT_MS = 240_000L
     const val POLL_MS = 1_000L
+
+    /** The trace section of each scroll [awaitInside] makes before its node appears (in the test's process). */
+    const val WAIT_SCROLL_SECTION = "testScrollWhileWaiting"
+
+    /** [makeRoom] brings a node's top to this fraction of the list's height from its top (1 / 10). */
+    private const val ROOM_FROM_TOP = 10
+
+    /** The share of a list's height that a scroll of 100 % moves its content: its bounds less two 10 % margins. */
+    private const val SCROLL_SHARE = 0.8f
 
     /** A timed wait reads the screen at least this often when no accessibility event comes ([timed]). */
     private const val EVENT_WAIT_MS = 50L

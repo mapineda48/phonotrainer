@@ -34,7 +34,7 @@ What each benchmark reports (`*-benchmarkData.json`), without (`NONE`) and with 
 
 | Benchmark | Metrics |
 | --- | --- |
-| `StartupBenchmark` | `timeToInitialDisplayMs`; `timeToFullDisplayMs`, once Home reports itself fully drawn (its catalogue read and its shelf's cards there) |
+| `StartupBenchmark` | `timeToInitialDisplayMs`; `timeToFullDisplayMs`, once Home reports itself fully drawn (its catalogue read and its shelf's cards there, nothing else); `waitScrollCount` and `waitScrollMs`, the test's own scrolls inside that time (the wait stands still while Home loads, but for the scroll that brings the shelf's block near the top) |
 | `FeedBenchmark` | `gfxFrameJankPercent`, `gfxFrameTime50thPercentileMs` … `99th` (from `dumpsys gfxinfo`); `swipeToSoundMs` (SC-08, sampled: P50 … P99 over every swipe) and `swipesWithoutSoundCount`; `captionLagAbsMs` (SC-09, sampled over every read of the captions' clock), `captionLagMaxAbsMs`, `captionLagMeanMs` |
 | `LessonBenchmark` | `lessonOpenFirstMs` (the first lesson of a process), `lessonOpenAgainFirstMs`: tap on the slip to the lesson's word |
 

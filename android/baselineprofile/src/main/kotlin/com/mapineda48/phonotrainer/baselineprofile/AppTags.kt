@@ -41,6 +41,9 @@ internal object AppTags {
   // HomeTags
   const val HOME_PAGE = "home.home.page"
 
+  /** The "Your clips" shelf's block: its heading from Home's first frame, then its loading gate or its cards. */
+  const val HOME_SHELF_BLOCK = "home.home.block.shelf"
+
   /** The shelf's row of clip cards, there once the cards are (Home then reports itself fully drawn). */
   const val HOME_SHELF_ROW = "home.home.shelf.row"
   const val HOME_ALL_CLIPS = "home.home.library"
