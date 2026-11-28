@@ -387,6 +387,65 @@ class QueueFlowsTest {
   }
 
   @Test
+  fun aReRunWhoseAnswerWasLostIsFoundInTheListingByItsKey() = queueTest { queue ->
+    // Architecture 8.6: the computer made the new job, then its answer never arrived; the listing shows the job under
+    // the re-run's key, and the request moves to it once, with nothing re-run again.
+    val id = queue.add("https://youtu.be/abc123def45")
+    queue.sync()
+    val failed = queue.request(id).jobId!!
+    queue.computer.failJob(failed, "network")
+    queue.reconciler.reconcile(queue.listing())
+    queue.repository.perform(id, RequestAction.TRY_AGAIN)
+    queue.computer.applyThenDrop("/api/phone/jobs/*/rerun")
+    queue.sender.sendOperations()
+    assertThat(queue.request(id).jobId).isEqualTo(failed)
+    assertThat(queue.request(id).rerunPending).isTrue()
+
+    queue.reconciler.reconcile(queue.listing())
+
+    val request = queue.request(id)
+    assertThat(request.jobId).isNotEqualTo(failed)
+    assertThat(queue.computer.job(request.jobId!!)!!.rerunOf).isEqualTo(failed)
+    assertThat(request.state).isEqualTo(RequestState.IN_LINE)
+    assertThat(request.rerunPending).isFalse()
+    queue.clock.advanceBy(java.time.Duration.ofMinutes(1))
+    queue.sender.sendOperations()
+    assertThat(queue.computer.requests.count { it.path.endsWith("/rerun") }).isEqualTo(1)
+  }
+
+  @Test
+  fun aLateReportOfAJobTwoReRunsAgoNeitherTakesTheRequestBackNorEndsIt() = queueTest { queue ->
+    // A request re-run twice: the automatic re-run made the second job, "Try again" the third. The job channel can still
+    // deliver a report of the second job after that; it carries the first re-run's key, which must not move the request
+    // back to the second job, or that job's `deleted` event would then end the request while the third job runs.
+    val id = queue.add("https://youtu.be/abc123def45")
+    queue.sync()
+    queue.computer.restart()
+    queue.reconciler.reconcile(queue.listing())
+    queue.sender.sendOperations()
+    val second = queue.request(id).jobId!!
+    queue.computer.failJob(second, "network")
+    val late = (queue.fakeClient.job(second) as ApiResult.Ok).value
+    queue.reconciler.onJob(late)
+    assertThat(queue.request(id).state).isEqualTo(RequestState.NEEDS_ATTENTION)
+    queue.repository.perform(id, RequestAction.TRY_AGAIN)
+    queue.sender.sendOperations()
+    val third = queue.request(id).jobId!!
+    assertThat(queue.computer.job(third)!!.rerunOf).isEqualTo(second)
+    val notified = queue.notifier.attention.size
+
+    queue.reconciler.onJob(late)
+    queue.reconciler.onJobDeleted(second)
+
+    val request = queue.repository.request(id).first()
+    assertThat(request).isNotNull()
+    assertThat(request!!.jobId).isEqualTo(third)
+    assertThat(request.state).isEqualTo(RequestState.IN_LINE)
+    assertThat(request.lastError).isNull()
+    assertThat(queue.notifier.attention).hasSize(notified)
+  }
+
+  @Test
   fun aListingFromAnotherComputerChangesNothing() = queueTest { queue ->
     val id = queue.add("https://youtu.be/abc123def45")
     queue.sync()
