@@ -14,6 +14,7 @@ import com.mapineda48.phonotrainer.core.domain.model.StorageBudget
 import com.mapineda48.phonotrainer.core.domain.model.StorageUsage
 import com.mapineda48.phonotrainer.core.domain.model.SyncReason
 import com.mapineda48.phonotrainer.core.domain.model.SyncState
+import com.mapineda48.phonotrainer.core.domain.model.SyncedListing
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,9 +30,14 @@ class FakeSyncController : SyncController {
   /** When the last complete listing was reconciled; null until a test sets it (CR-WP08-1). */
   val lastSyncedFlow = MutableStateFlow<Instant?>(null)
 
+  /** The last complete listing with the computer it came from; null until a test sets it (CR-SYNC-LISTING). */
+  val lastListingFlow = MutableStateFlow<SyncedListing?>(null)
+
   override val state: StateFlow<SyncState> = stateFlow
 
   override val lastSynced: Flow<Instant?> = lastSyncedFlow
+
+  override val lastListing: Flow<SyncedListing?> = lastListingFlow
 
   override fun syncNow(reason: SyncReason) {
     reasons += reason

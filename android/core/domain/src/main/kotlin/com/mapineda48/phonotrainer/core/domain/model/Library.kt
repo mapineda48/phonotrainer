@@ -127,6 +127,9 @@ data class ComputerJob(
 
 data class MassDeletionPrompt(val count: Int, val ofTotal: Int, val serverName: String)
 
+/** A complete listing the sync engine reconciled: the computer it came from and when (F-21, F-22). */
+data class SyncedListing(val serverId: ServerId, val at: Instant)
+
 sealed interface SyncState {
   data object Idle : SyncState
 

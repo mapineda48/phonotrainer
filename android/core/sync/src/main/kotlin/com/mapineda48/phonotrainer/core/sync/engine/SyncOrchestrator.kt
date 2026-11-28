@@ -124,6 +124,8 @@ internal class SyncOrchestrator @Inject constructor(
       status.checkNow()
       return PassOutcome.Blocked
     }
+    // "Forget this computer" while the listing was on its way: nothing more for a computer this phone forgot.
+    if (outcome is ListingOutcome.NoLongerPaired) return PassOutcome.NotPaired
     if (library.libraryId != paired.libraryId) guarded("sync.library_not_stored", Unit) { pairing.updateLibraryId(library.libraryId) }
     downloader.refreshQueue()
     guarded("sync.reconcile_failed", Unit) { reconciler.get().reconcile(library) }

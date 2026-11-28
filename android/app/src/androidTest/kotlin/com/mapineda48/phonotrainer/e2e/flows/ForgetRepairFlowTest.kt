@@ -38,22 +38,17 @@ import org.junit.Test
  * test's fake computer.
  *
  * Two clips are on this phone. "Forget this computer" in Settings > Your computer revokes this phone on the computer and
- * keeps both clips, tagged as from a computer this phone forgot, still on this phone. Pairing again with the same
- * computer (its "Connect", the computer found on the Wi-Fi, a new code) keeps them: the new pairing's sync lists the
- * same jobs, no clip is doubled and not a byte of them is downloaded again, and they play. Only the computer's address
- * was contacted (X-AC1).
- *
- * They also keep their tag: architecture 7.3 has a listing never touch a clip of a forgotten computer, so after pairing
- * again with that same computer the Library still says "From a computer you forgot" on both, and their rows are never
- * updated or removed by its listings. This flow asserts that rule as the architecture states it; whether pairing again
- * with the same server id should give the clips back to that computer (spec 7.4, "Re-pairing with the same computer
- * keeps everything") is an open question to the architect (work-plan WP-19 hand-off).
+ * keeps both clips on this phone, where the Library says they are from a computer this phone forgot. Pairing again with
+ * the same computer (its "Connect", the computer found on the Wi-Fi, a new code) gives them back to it: the new
+ * pairing's sync lists the same jobs, and the clips are that computer's clips again (`ACTIVE`, so its listings update
+ * them and delete them when it does), without the forgotten tag in the Library. No clip is doubled, not a byte of them
+ * is downloaded again, and they play. Only the computer's address was contacted (X-AC1).
  */
 @OptIn(ExperimentalTestApi::class)
 @HiltAndroidTest
 class ForgetRepairFlowTest : FlowTest() {
   @Test
-  fun forgettingTheComputerKeepsTheClipsAndPairingAgainKeepsThemWithoutDownloadingThemAgain() {
+  fun forgettingTheComputerKeepsTheClipsAndPairingAgainGivesThemBackWithoutDownloadingThemAgain() {
     var ids = emptyList<JobId>()
     start {
       computer.clips = FixtureClips.synthetic(words = WORDS, phrases = PHRASES)
@@ -62,6 +57,7 @@ class ForgetRepairFlowTest : FlowTest() {
     val first = checkNotNull(status.paired.value)
     val settingsRobot = SettingsRobot(compose, phono)
     val connect = ConnectRobot(compose, phono)
+    val library = LibraryRobot(compose, phono)
 
     // Settings > Your computer > "Forget this computer…", confirmed.
     settingsRobot.openFromHome()
@@ -73,11 +69,19 @@ class ForgetRepairFlowTest : FlowTest() {
     assertThat(status.paired.value).isNull()
     // Forgotten while connected: the computer revoked this phone (spec 7.9).
     assertThat(computer.pairedDevices.single { it.deviceId == first.deviceId }.revoked).isTrue()
-    // Nothing is deleted: both clips stay on this phone, from a computer it forgot.
+    // Nothing is deleted: both clips stay on this phone, from a computer it forgot, and the Library says so.
     clipsOf(ids).forEach { clip ->
       assertThat(clip.availability).isEqualTo(ClipAvailability.OnThisPhone)
       assertThat(clip.origin).isEqualTo(ClipOrigin.FORGOTTEN_COMPUTER)
     }
+    library.open()
+    library.awaitTotal(ids.size)
+    ids.forEach { id ->
+      library.scrollTo(id)
+      compose.waitUntil(PhonoRobot.TIMEOUT_MS) { library.saysForgotten(id) }
+    }
+    phono.back()
+    phono.assertShown(YourComputerKey)
 
     // "Connect" on Your computer, then the computer on this Wi-Fi with a new code.
     val connectAction = hasTestTag("${UiTags.EMPTY_ACTION}.0") and hasAnyAncestor(hasTestTag(SettingsTags.COMPUTER_NONE))
@@ -94,16 +98,16 @@ class ForgetRepairFlowTest : FlowTest() {
     assertThat(again.serverId).isEqualTo(first.serverId)
     assertThat(again.deviceId).isNotEqualTo(first.deviceId)
 
-    // The new pairing's sync: the same computer lists the same two jobs again. A listing never touches the clips of a
-    // forgotten computer (architecture 7.3), so they stay as they are, once each, and nothing of them is fetched again.
-    // Two listings: the first pass has ended (passes run one at a time), and whatever it scheduled runs to its end.
+    // The new pairing's sync: the same computer lists the same two jobs again, and its listing gives it its clips back
+    // (spec 7.4). Two listings: the first pass has ended (passes run one at a time), and whatever it scheduled runs to
+    // its end.
     driveUntil("Two complete listings after pairing again") {
       computer.requests.drop(beforeRepair).count { it.path == LIBRARY } >= 2 && sync.state.value == SyncState.Idle
     }
     seeder.workDriver.runEnqueued(periodic = false).forEach { seeder.workDriver.awaitFinished(it) }
     clipsOf(ids).forEach { clip ->
       assertThat(clip.availability).isEqualTo(ClipAvailability.OnThisPhone)
-      assertThat(clip.origin).isEqualTo(ClipOrigin.FORGOTTEN_COMPUTER)
+      assertThat(clip.origin).isEqualTo(ClipOrigin.ACTIVE)
     }
     val refetched = computer.requests.drop(beforeRepair).filter { "/artifacts/" in it.path }
     assertThat(refetched).isEmpty()
@@ -112,19 +116,25 @@ class ForgetRepairFlowTest : FlowTest() {
     connect.tapIn(ConnectTags.SUCCESS_ACTION)
     WatchRobot(compose, phono).openInOrder(ids.first()).waitForPlaying(true)
 
-    // The Library tags both as from a computer this phone forgot, the same computer it is paired with again (the row's
-    // one sentence, which TalkBack reads and which carries the tag shown under its title).
-    val library = LibraryRobot(compose, phono).open()
+    // The Library lists both as the paired computer's clips: neither row says it is from a computer this phone forgot.
+    library.open()
     library.awaitTotal(ids.size)
-    val forgotten = words(UiR.string.clip_origin_forgotten)
     ids.forEach { id ->
       library.scrollTo(id)
-      val inRow = hasAnyAncestor(hasTestTag(LibraryTags.row(id)))
-      val tagged = hasContentDescription(forgotten, substring = true) and inRow
-      assertThat(compose.onAllNodes(tagged, useUnmergedTree = true).fetchSemanticsNodes()).isNotEmpty()
+      compose.waitUntil(PhonoRobot.TIMEOUT_MS) { !library.saysForgotten(id) }
     }
 
     assertOnlyTheComputerWasContacted()
+  }
+
+  /**
+   * Whether the Library row of [id] says it is from a computer this phone forgot: the row's one sentence, which TalkBack
+   * reads and which carries the tag shown under its title.
+   */
+  private fun LibraryRobot.saysForgotten(id: JobId): Boolean {
+    val inRow = hasAnyAncestor(hasTestTag(LibraryTags.row(id)))
+    val tagged = hasContentDescription(words(UiR.string.clip_origin_forgotten), substring = true) and inRow
+    return compose.onAllNodes(tagged, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
   }
 
   /** The clips [ids] as the real repository lists them now, in that order; every one must still be there. */

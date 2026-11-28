@@ -48,7 +48,7 @@ import kotlinx.coroutines.launch
 /**
  * [ComputerStatusRepository] (architecture 6.2): the probe state machine fed by the network monitor, the pairing store,
  * the app's foreground state, what is pending and the job channel, plus the pairing as the learner sees it (with its
- * "Last synced" time from the sync engine, [SyncController.lastSynced]) and the facts of Connection details. It starts
+ * "Last synced" time from the sync engine, [SyncController.lastListing]) and the facts of Connection details. It starts
  * with the process (its first injection) and runs in the application scope.
  *
  * Other cores' repositories are read through providers, after construction: `:core:requests` and `:core:sync` read
@@ -218,22 +218,26 @@ internal fun PairingRecord.toTarget(): ProbeTarget =
 
 /**
  * A complete listing the sync engine reconciled: [at], and the computer it came from, [serverId], when the engine
- * says (null: it does not; `sync_meta` keeps the server id, but `SyncController` gives only the time, CR-WP08-1).
+ * says (null: a `SyncController` that gives only the time, [SyncController.lastSynced]).
  */
 internal data class LastListing(val serverId: ServerId?, val at: Instant)
 
 /**
- * The sync engine's listings as "Last synced" reads them: [SyncController.lastSynced], whose computer is not said.
- * A `SyncController` that names it (change request in WP-07's hand-off) replaces this source, and nothing else here.
+ * The sync engine's listings as "Last synced" reads them: [SyncController.lastListing], which names the listing's
+ * computer (CR-SYNC-LISTING); a `SyncController` that does not implement it gives only [SyncController.lastSynced],
+ * whose computer is not said.
  */
-internal fun SyncController.listings(): Flow<LastListing?> = lastSynced.map { at -> at?.let { LastListing(null, it) } }
+internal fun SyncController.listings(): Flow<LastListing?> = combine(lastListing, lastSynced) { listing, at ->
+  listing?.let { LastListing(it.serverId, it.at) } ?: at?.let { LastListing(null, it) }
+}
 
 /**
  * This pairing with its "Last synced" time: when the sync engine last reconciled a complete listing of this computer
- * (CR-WP08-1). A listing that names its computer counts when it is this computer's, however old ("Connect again" with
- * the same computer keeps its time), and never when it is another's, however recent (a pass for a forgotten computer
- * that ends after this pairing). A listing that does not name it counts only from the pairing on: an older one belongs
- * to an earlier pairing, perhaps with another computer (forgetting a computer keeps the engine's record).
+ * (CR-WP08-1, architecture 3.4). A listing that names its computer counts when it is this computer's, however old
+ * ("Connect again" with the same computer keeps its time), and never when it is another's, however recent (a pass for
+ * a forgotten computer that ends after this pairing). A listing that does not name it counts only from the pairing on:
+ * an older one belongs to an earlier pairing, perhaps with another computer (forgetting a computer keeps the engine's
+ * record).
  */
 internal fun PairedComputer.syncedAt(listing: LastListing?): PairedComputer = copy(
   lastSync = listing?.takeIf { it.serverId?.let { from -> from == serverId } ?: !it.at.isBefore(pairedAt) }?.at,

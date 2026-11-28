@@ -137,7 +137,7 @@ internal class SyncHarness : AutoCloseable {
   val refresh = StorageRefresh()
 
   val removal = ClipRemoval(db, clips, files, leases, Provider { setOf<ClipRemovalHook>(hooks) }, Provider { reconciler }, messages, log)
-  val catalogue = CatalogueReconciler(db, clips, artifacts, meta, removal, messages, clock, log)
+  val catalogue = CatalogueReconciler(db, clips, artifacts, meta, removal, messages, pairing, clock, log)
   /** The transfer the downloader uses: the fake computer's, unless a test wraps it. */
   @Volatile var transfer: ArtifactTransfer = fakeClient.transfer
   val transfers = mutableListOf<DownloadRequest>()
@@ -224,11 +224,13 @@ internal class SyncHarness : AutoCloseable {
     cacheDir.deleteRecursively()
   }
 
-  /** Records what reached the computer: the listing and the reference. */
+  /** Records what reached the computer: the listing and the reference; [afterLibrary] runs once a listing came back. */
   class RecordingClient(private val delegate: ComputerClient, private val events: MutableList<String>) : ComputerClient by delegate {
+    @Volatile var afterLibrary: (suspend () -> Unit)? = null
+
     override suspend fun library(): ApiResult<RemoteLibrary> {
       events += "library"
-      return delegate.library()
+      return delegate.library().also { afterLibrary?.invoke() }
     }
 
     override suspend fun reference(): ApiResult<String> {

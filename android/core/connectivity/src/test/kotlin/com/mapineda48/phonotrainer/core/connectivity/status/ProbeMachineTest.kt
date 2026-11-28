@@ -548,17 +548,19 @@ class ProbeMachineTest {
   }
 
   @Test
-  fun aTickOfATimerReplacedBeforeItRanOutFiresNothingEarlyAndReArmsTheTimer() {
+  fun aTickOfATimerReplacedBeforeItRanOutFiresNothingEarlyAndLeavesTheReplacingTimerRunning() {
     val driver = connected()
     assertThat(driver.state.wakeAt).isEqualTo(t0.plusSeconds(120))
     driver.on(MachineInput.Pending(true))
     assertThat(driver.state.wakeAt).isEqualTo(t0.plusSeconds(30))
 
-    // The two-minute timer had just run out when the 30 s one replaced it: its tick is not the 30 s deadline's.
+    // The two-minute timer had just run out when the 30 s one replaced it: its tick is not the 30 s deadline's. The
+    // 30 s timer is already armed; arming it again would start its wait over from a clock that may be behind.
     val effects = driver.on(MachineInput.Tick(t0.plusSeconds(120)), t0.plusSeconds(1))
 
-    assertThat(effects).containsExactly(MachineEffect.Schedule(t0.plusSeconds(30)))
+    assertThat(effects).isEmpty()
     assertThat(driver.state.probe).isNull()
+    assertThat(driver.state.wakeAt).isEqualTo(t0.plusSeconds(30))
   }
 
   @Test

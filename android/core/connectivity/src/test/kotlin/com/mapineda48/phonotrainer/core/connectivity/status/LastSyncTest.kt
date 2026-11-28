@@ -11,6 +11,7 @@ import com.mapineda48.phonotrainer.core.domain.model.PairResult
 import com.mapineda48.phonotrainer.core.domain.model.PairedComputer
 import com.mapineda48.phonotrainer.core.domain.model.PairingTarget
 import com.mapineda48.phonotrainer.core.domain.model.ServerId
+import com.mapineda48.phonotrainer.core.domain.model.SyncedListing
 import com.mapineda48.phonotrainer.core.testing.computer.FakeComputer
 import com.mapineda48.phonotrainer.core.testing.fake.sync.FakeSyncController
 import java.time.Duration
@@ -27,9 +28,9 @@ import org.junit.Test
 
 /**
  * "Last synced" of the paired computer (spec F-21, the data side of F-21-AC8, F-22's "last sync"; CR-WP08-1):
- * [PairedComputer.lastSync] is when the sync engine last reconciled a complete listing
- * (`SyncController.lastSynced`), as long as that listing belongs to the current pairing; the status machine is the
- * same with it or without it.
+ * [PairedComputer.lastSync] is when the sync engine last reconciled a complete listing of the paired computer
+ * (`SyncController.lastListing`, which names the listing's computer, or, from a sync controller that gives only the
+ * time, `SyncController.lastSynced` from the current pairing on); the status machine is the same with it or without it.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LastSyncTest {
@@ -48,6 +49,12 @@ class LastSyncTest {
     pairing.pair(PairingTarget(computer.address, computer.serverId, computer.name), computer.newPairingCode(), "Pixel 9")
 
   private val connected = ComputerStatus.Connected("Study desk", 0, 0, false)
+
+  /** The sync engine reconciled a listing of [server] [at]: both of its sources, as `sync_meta` gives them. */
+  private fun Harness.listed(server: ServerId, at: Instant) {
+    sync.lastListingFlow.value = SyncedListing(server, at)
+    lastListing.value = at
+  }
 
   @Test
   fun thePairedComputerWasLastSyncedWhenTheSyncEngineLastReconciledAListing() = runTest {
@@ -199,13 +206,70 @@ class LastSyncTest {
   }
 
   @Test
-  fun theSyncEnginesListingsDoNotNameTheirComputerUntilSyncControllerDoes() = runTest {
+  fun theSyncEnginesListingsNameTheirComputerWhenSyncControllerDoes() = runTest {
     val sync = FakeSyncController()
     val synced = Instant.parse("2026-10-10T09:05:00Z")
     sync.lastSyncedFlow.value = synced
 
+    // A sync controller that gives only the time: the listing's computer is not said.
     assertThat(sync.listings().first()).isEqualTo(LastListing(serverId = null, at = synced))
+    // One that names it (CR-SYNC-LISTING): its computer and its time.
+    sync.lastListingFlow.value = SyncedListing(desk, synced)
+    assertThat(sync.listings().first()).isEqualTo(LastListing(serverId = desk, at = synced))
+    sync.lastListingFlow.value = null
     sync.lastSyncedFlow.value = null
     assertThat(sync.listings().first()).isNull()
+  }
+
+  @Test
+  fun aLatePassForAForgottenComputerIsNotTheNextComputersLastSync() = runTest {
+    val desk = computer()
+    val kitchen = computer(name = "Kitchen", seed = 12)
+    val h = harness(desk, kitchen)
+    assertThat(h.pairNow(desk)).isInstanceOf(PairResult.Paired::class.java)
+    runCurrent()
+    val deskSynced = h.clock.now()
+    h.listed(desk.serverId, deskSynced)
+    runCurrent()
+    assertThat(h.status.paired.value?.lastSync).isEqualTo(deskSynced)
+
+    assertThat(h.pairing.forget()).isEqualTo(ForgetResult.Forgotten)
+    advanceTimeBy(60_000)
+    assertThat(h.pairNow(kitchen)).isInstanceOf(PairResult.Paired::class.java)
+    runCurrent()
+
+    // A pass for the desk that began before the forget ends after the kitchen computer was paired.
+    advanceTimeBy(5_000)
+    h.listed(desk.serverId, h.clock.now())
+    runCurrent()
+    assertThat(h.status.paired.value?.serverId).isEqualTo(kitchen.serverId)
+    assertThat(h.status.paired.value?.lastSync).isNull()
+
+    advanceTimeBy(5_000)
+    val kitchenSynced = h.clock.now()
+    h.listed(kitchen.serverId, kitchenSynced)
+    runCurrent()
+    assertThat(h.status.paired.value?.lastSync).isEqualTo(kitchenSynced)
+  }
+
+  @Test
+  fun connectAgainWithTheSameComputerKeepsItsLastSync() = runTest {
+    val h = harness()
+    assertThat(h.pairNow(h.computer)).isInstanceOf(PairResult.Paired::class.java)
+    runCurrent()
+    val synced = h.clock.now()
+    h.listed(h.computer.serverId, synced)
+    runCurrent()
+
+    // The computer revokes this phone; "Connect again" pairs it once more, after that listing.
+    h.computer.revokeDevice()
+    assertThat(h.status.checkNow()).isEqualTo(ComputerStatus.ConnectAgain)
+    advanceTimeBy(60_000)
+    assertThat(h.pairNow(h.computer)).isInstanceOf(PairResult.Paired::class.java)
+    runCurrent()
+
+    val paired = checkNotNull(h.status.paired.value)
+    assertThat(paired.pairedAt).isGreaterThan(synced)
+    assertThat(paired.lastSync).isEqualTo(synced)
   }
 }

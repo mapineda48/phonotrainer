@@ -2,6 +2,8 @@ package com.mapineda48.phonotrainer.core.sync.meta
 
 import com.mapineda48.phonotrainer.core.database.library.dao.SyncMetaDao
 import com.mapineda48.phonotrainer.core.database.library.entity.SyncMetaEntity
+import com.mapineda48.phonotrainer.core.domain.model.ServerId
+import com.mapineda48.phonotrainer.core.domain.model.SyncedListing
 import java.time.Instant
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
@@ -35,10 +37,24 @@ internal class SyncMeta @Inject constructor(private val dao: SyncMetaDao) {
   fun observeLastListingAt(): Flow<Instant?> =
     dao.observe(LAST_LISTING_AT).map { it?.toLongOrNull()?.let(Instant::ofEpochMilli) }
 
-  suspend fun recordListing(serverId: String, libraryId: String, at: Instant) {
-    put(LISTING_SERVER_ID, serverId)
-    put(LISTING_LIBRARY_ID, libraryId)
-    put(LAST_LISTING_AT, at.toEpochMilli().toString())
+  /**
+   * A complete listing of [serverId]'s library [libraryId] was reconciled [at]: the three keys in one write, so a reader
+   * never pairs one listing's computer with another listing's time.
+   */
+  suspend fun recordListing(serverId: String, libraryId: String, at: Instant) = dao.putAll(
+    listOf(
+      SyncMetaEntity(LISTING_SERVER_ID, serverId),
+      SyncMetaEntity(LISTING_LIBRARY_ID, libraryId),
+      SyncMetaEntity(LAST_LISTING_AT, at.toEpochMilli().toString()),
+    ),
+  )
+
+  /** The last complete listing reconciled, with the computer it came from; null before the first (CR-SYNC-LISTING). */
+  fun observeLastListing(): Flow<SyncedListing?> = dao.observeMany(LISTING_KEYS).map { rows ->
+    val values = rows.associate { it.key to it.value }
+    val server = values[LISTING_SERVER_ID]
+    val at = values[LAST_LISTING_AT]?.toLongOrNull()
+    if (server == null || at == null) null else SyncedListing(ServerId(server), Instant.ofEpochMilli(at))
   }
 
   /** The server and library of the last complete listing reconciled, or null before the first one. */
@@ -98,6 +114,9 @@ internal class SyncMeta @Inject constructor(private val dao: SyncMetaDao) {
     const val REFERENCE_API_VERSION = "reference_api_version"
     const val MASS_DELETION = "mass_deletion"
     const val WIFI_BACKOFF_MS = "wifi_backoff_ms"
+
+    /** What [observeLastListing] reads, in one query. */
+    private val LISTING_KEYS = listOf(LISTING_SERVER_ID, LAST_LISTING_AT)
 
     private const val COUNT = "count"
     private const val OF_TOTAL = "of_total"
