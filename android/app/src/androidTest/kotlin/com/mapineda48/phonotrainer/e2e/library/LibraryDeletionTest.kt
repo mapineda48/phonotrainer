@@ -81,8 +81,11 @@ class LibraryDeletionTest {
     library.clipTab(ClipTab.SUMMARY)
     assertThat(library.onPhoneOffers(LibraryTags.REMOVE_FROM_PHONE)).isTrue()
 
+    val hellosBefore = hellos()
     seeder.computer.deleteJob(deleted)
     awaitMarkedDeleted(deleted)
+    // The wait asked the computer no more than it allows in a minute (decisions I-23).
+    assertThat(hellos() - hellosBefore).isLessThan(HELLOS_PER_MINUTE)
 
     // F-05 States: the banner, there while the learner still reads "On this phone", and the clip stays until the
     // learner leaves its page (QT-10).
@@ -110,30 +113,57 @@ class LibraryDeletionTest {
   private fun detail(id: JobId): ClipDetail? = runBlocking { clips.clip(id).first() }
 
   /**
-   * Waits until the sync engine has heard of the deletion: the job channel's `deleted` event, or two complete listings
-   * without the clip (architecture 7.7), which the sync pass asked for at each poll brings when no channel is open. The
-   * open page holds the clip, so it stays in the catalogue, marked.
+   * Waits until the sync engine has heard of the deletion: the job channel's `deleted` event, open while the app is in
+   * the foreground and connected, marks it at once; without a channel, two complete listings without the clip do
+   * (architecture 7.7). The open page holds the clip, so it stays in the catalogue, marked.
+   *
+   * It waits as `TestSeeder` does (decisions I-23): it releases the work the stack schedules but never the periodic
+   * sync, and it asks for one sync pass at a time, the next only once the computer has answered the last one's
+   * listing. A pass at every poll said hello to the computer twice a second, and the computer allows 20 a minute on a
+   * clock that only the test moves: `429 rate_limited` would have paused the sync before the second listing.
    */
   private fun awaitMarkedDeleted(id: JobId) = runBlocking {
+    var listed = listings()
+    sync.syncNow(SyncReason.SYNC_NOW)
     try {
       withTimeout(SYNC_TIMEOUT) {
         while (true) {
           val detail = checkNotNull(clips.clip(id).first()) { "The clip left this phone while its page held it open" }
           if (detail.deletedOnComputer) break
-          sync.syncNow(SyncReason.SYNC_NOW)
-          seeder.workDriver.runEnqueued()
+          seeder.workDriver.runEnqueued(periodic = false)
+          val now = listings()
+          if (now > listed) {
+            listed = now
+            sync.syncNow(SyncReason.SYNC_NOW)
+          }
           delay(POLL)
         }
       }
     } catch (timedOut: TimeoutCancellationException) {
-      throw AssertionError("The sync engine did not hear that ${id.value} was deleted on the computer", timedOut)
+      throw AssertionError(
+        "The sync engine did not hear that ${id.value} was deleted on the computer (${listings()} listings answered, " +
+          "${seeder.computer.openChannels} channels open)",
+        timedOut,
+      )
     }
   }
+
+  /** The complete listings the computer has answered (`GET /api/phone/library`, server-contract 6.3). */
+  private fun listings(): Int =
+    seeder.computer.requests.count { it.method == "GET" && it.path == LIBRARY && it.status == HTTP_OK }
+
+  private fun hellos(): Int = seeder.computer.requests.count { it.path == HELLO }
 
   private companion object {
     const val DELETED = "Ordering coffee"
     const val OTHER = "At the station"
     val SYNC_TIMEOUT = 30.seconds
-    val POLL = 500.milliseconds
+    val POLL = 200.milliseconds
+    const val LIBRARY = "/api/phone/library"
+    const val HELLO = "/api/phone/hello"
+    const val HTTP_OK = 200
+
+    /** The computer's rate limit for `hello` (server-contract 4.7). */
+    const val HELLOS_PER_MINUTE = 20
   }
 }
