@@ -69,7 +69,6 @@ class WatchAreaTest {
 
   @Inject lateinit var log: PhonoLog
 
-  @Inject lateinit var seen: SeenShorts
 
   private val phono = PhonoRobot(compose)
   private val watch = WatchRobot(compose, phono)
@@ -199,7 +198,7 @@ class WatchAreaTest {
     var withSpotlight = 0
     start(before = {
       val id = seed("replay", phrases = SHORT_CLIP_PHRASES)
-      withSpotlight = seen.markSeen(id).count { it.spotlight != null }
+      withSpotlight = seeder.markSeen(id).count { it.spotlight != null }
     })
     assertThat(withSpotlight).isGreaterThan(0)
     phono.open(WatchKey(FeedStart.TodaySet))

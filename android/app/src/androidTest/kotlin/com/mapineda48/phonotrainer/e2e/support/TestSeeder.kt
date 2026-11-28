@@ -4,6 +4,8 @@ import com.mapineda48.phonotrainer.core.domain.api.ClipContentRepository
 import com.mapineda48.phonotrainer.core.domain.api.ClipRepository
 import com.mapineda48.phonotrainer.core.domain.api.ComputerStatusRepository
 import com.mapineda48.phonotrainer.core.domain.api.PairingRepository
+import com.mapineda48.phonotrainer.core.domain.api.ProgressRepository
+import com.mapineda48.phonotrainer.core.domain.api.ShortRepository
 import com.mapineda48.phonotrainer.core.domain.api.SyncController
 import com.mapineda48.phonotrainer.core.domain.model.ClipAvailability
 import com.mapineda48.phonotrainer.core.domain.model.ClipQuery
@@ -12,6 +14,7 @@ import com.mapineda48.phonotrainer.core.domain.model.JobId
 import com.mapineda48.phonotrainer.core.domain.model.PairResult
 import com.mapineda48.phonotrainer.core.domain.model.PairedComputer
 import com.mapineda48.phonotrainer.core.domain.model.PairingTarget
+import com.mapineda48.phonotrainer.core.domain.model.ShortInfo
 import com.mapineda48.phonotrainer.core.domain.model.SyncReason
 import com.mapineda48.phonotrainer.core.testing.computer.ClipContent
 import com.mapineda48.phonotrainer.core.testing.computer.ClipContentProvider
@@ -54,6 +57,8 @@ class TestSeeder @Inject constructor(
   private val sync: SyncController,
   private val clips: ClipRepository,
   private val content: ClipContentRepository,
+  private val shorts: ShortRepository,
+  private val progress: ProgressRepository,
 ) {
   /** What each clip of [seedAudioClip] serves, so [addDialogue] can add its dialogue track to the same files. */
   private val served = ConcurrentHashMap<JobId, ClipContent>()
@@ -142,6 +147,24 @@ class TestSeeder @Inject constructor(
     if (status.paired.value == null) pair()
     syncAndAwait(ids, timeout)
     return ids
+  }
+
+  /**
+   * Every short of [id], a clip on this phone, counts as seen now, as if the learner had played each one through in the
+   * feed (`ProgressRepository.recordPlayed` with its whole length, spec F-06-AC11). Returns them, in timeline order.
+   * Fails, saying so, when the clip has no shorts on this phone within [timeout].
+   */
+  suspend fun markSeen(id: JobId, timeout: Duration = SYNC_TIMEOUT): List<ShortInfo> {
+    val all = try {
+      withTimeout(timeout) { shorts.shorts(id).first { it.isNotEmpty() } }
+    } catch (timedOut: TimeoutCancellationException) {
+      throw AssertionError("No short of ${id.value} was on this phone within $timeout to be marked seen", timedOut)
+    }
+    all.forEach { short ->
+      val length = (short.playEndMs - short.playStartMs).coerceAtLeast(1)
+      progress.recordPlayed(short.id, playedMs = length, lengthMs = length)
+    }
+    return all
   }
 
   /**
