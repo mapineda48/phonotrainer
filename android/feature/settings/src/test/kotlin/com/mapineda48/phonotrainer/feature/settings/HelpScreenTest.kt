@@ -65,10 +65,11 @@ class HelpScreenTest {
     assertThat(legend).contains("Low confidence")
   }
 
-  /** The sheet's content on its own: the shared sheet's drag handle has no label (WP-03's, known; see WatchAudit). */
+  /** The legend in its sheet, audited with the sheet's drag handle (labelled and 48 × 48 dp since CR-A11Y-1). */
   @Test
   fun theLegendReadsAtLargeTextInLightAndDark() {
-    screen.checkEach(ScreenVariant.REQUIRED, { LegendContent() }) {
+    screen.checkEach(ScreenVariant.REQUIRED, { LegendSheet(onDismiss = {}) }) {
+      compose.onNodeWithTag(SettingsTags.HELP_LEGEND).assertExists()
       compose.onNodeWithText("What the marks mean").assertExists()
     }
   }

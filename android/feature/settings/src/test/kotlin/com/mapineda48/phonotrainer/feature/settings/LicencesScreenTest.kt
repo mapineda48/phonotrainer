@@ -113,8 +113,9 @@ class LicencesScreenTest {
     val catalogue = catalogue()
     val protobuf = catalogue.libraries.single { it.licenceLine == "BSD-3-Clause" }
     val sections = runBlocking { LicenceReader(source).sections(protobuf) }
-    // The sheet's content on its own: the shared sheet's drag handle has no label (WP-03's, known; see WatchAudit).
-    screen.checkEach(ScreenVariant.REQUIRED, { LicenceText(LicenceTextUi(protobuf, sections), onClose = actions.onClose) }) {
+    // In its sheet, audited with the sheet's drag handle (labelled and 48 × 48 dp since CR-A11Y-1).
+    screen.checkEach(ScreenVariant.REQUIRED, { LicenceSheet(LicenceTextUi(protobuf, sections), onDismiss = actions.onClose) }) {
+      compose.onNodeWithTag(SettingsTags.LICENCE_SHEET).assertExists()
       val text = compose.textsOf(SettingsTags.LICENCE_TEXT)
       assertThat(text).contains("Preferences External Protobuf 1.2.1")
       assertThat(text).contains("By The Android Open Source Project")
