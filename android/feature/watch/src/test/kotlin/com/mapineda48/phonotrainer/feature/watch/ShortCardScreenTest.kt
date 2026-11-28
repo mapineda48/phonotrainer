@@ -11,7 +11,6 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import com.google.common.truth.Truth.assertThat
 import com.mapineda48.phonotrainer.core.domain.model.AppError
@@ -98,17 +97,17 @@ class ShortCardScreenTest {
   @Config(qualifiers = "w412dp-h760dp-xxhdpi")
   fun onAShorterScreenTheSlipCompactsSoTheCaptionsStayInView() {
     // A 915 dp phone under the shell's bars, with the first coach mark up: the whole slip would leave the captions no
-    // room, so it keeps its chips, word and IPA (design 9.3), and the hint line waits under the phrase, in the
-    // captions' own area, instead of pushing it out (F-07 item 4: the phrase is what the short is for).
+    // room, so it keeps its chips, word and IPA (design 9.3), and the coach mark floats over the picture instead of
+    // pushing the phrase out (F-07 item 4: the phrase is what the short is for).
     screen.setContent(content = feed(WatchPreviewData.ready().copy(coachMark = WatchCoachMark.TAP_WORD)))
     compose.onNodeWithTag(WatchTags.word(4, 0)).assertIsDisplayed()
     compose.onNodeWithTag(WatchTags.SLIP).assertIsDisplayed()
     compose.onNodeWithTag(WatchTags.SLIP_IPA, useUnmergedTree = true).assertIsDisplayed()
     assertThat(compose.onAllNodesWithTagCount(WatchTags.SLIP_CUE)).isEqualTo(0)
     assertThat(compose.onAllNodesWithTagCount(WatchTags.PLAY_WORD)).isEqualTo(0)
-    // The hint is one scroll away, still dismissable.
-    compose.onNodeWithTag(WatchTags.COACH).performScrollTo().assertIsDisplayed()
-    compose.onNodeWithTag(com.mapineda48.phonotrainer.core.ui.UiTags.COACH_GOT_IT).assertExists()
+    // The coach mark is in view with no scroll, and dismissable (CoachMarkReachTest measures it with real text).
+    compose.onNodeWithTag(WatchTags.COACH).assertIsDisplayed()
+    compose.onNodeWithTag(com.mapineda48.phonotrainer.core.ui.UiTags.COACH_GOT_IT).assertIsDisplayed()
   }
 
   @Test
@@ -377,7 +376,7 @@ class ShortCardScreenTest {
   }
 
   @Test
-  fun theCoachMarkSitsUnderTheCaptionsAndGoesWithGotIt() {
+  fun theCoachMarkFloatsOverTheCardAndGoesWithGotIt() {
     val dismissed = mutableListOf<WatchCoachMark>()
     screen.setContent(
       content = feed(

@@ -23,7 +23,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -47,6 +49,7 @@ import com.mapineda48.phonotrainer.core.ui.CoachMark
 import com.mapineda48.phonotrainer.core.ui.CoachMarkHost
 import com.mapineda48.phonotrainer.core.ui.LoadingGate
 import com.mapineda48.phonotrainer.core.ui.a11y.shortSemantics
+import kotlin.math.roundToInt
 
 /** What a short card can ask for; every gesture has one of these as its button or accessibility action. */
 @Immutable
@@ -77,9 +80,10 @@ internal data class CardCallbacks(
 
 /**
  * One short (spec F-06 and F-07, design 9.8): reading order header (the screen's) → media → spotlight slip →
- * captions (+ the hint line) → rail → progress → clip line. A portrait video fills the card with the caption slip and
- * the rail capsule over it (design 9.5). At font scale 1.3 and above the rail becomes the two-row action bar and the
- * slip compacts (design 9.6). For TalkBack the card is one node with its summary and the custom actions of F-07-AC11.
+ * captions → rail → progress → clip line, and the first visit's coach mark over the picture. A portrait video fills the
+ * card with the caption slip and the rail capsule over it (design 9.5). At font scale 1.3 and above the rail becomes the
+ * two-row action bar and the slip compacts (design 9.6). For TalkBack the card is one node with its summary and the
+ * custom actions of F-07-AC11.
  */
 @Composable
 internal fun ShortCard(
@@ -131,12 +135,50 @@ internal fun ShortCard(
       callbacks.onSave(); true
     },
   )
-  val cardModifier = modifier.fillMaxSize()
   val talk = CardTalk(summary, a11yActions)
-  if (look == MediaLook.PORTRAIT_VIDEO && !failed) {
-    PortraitCard(page, state, current, content, playhead, playback, look, largeText, actions, volumeMuted, surface, callbacks, talk, cardModifier)
-  } else {
-    StandardCard(page, state, current, content, playhead, playback, look, failed, largeText, actions, volumeMuted, surface, callbacks, talk, cardModifier)
+  Box(modifier.fillMaxSize()) {
+    val cardModifier = Modifier.fillMaxSize()
+    if (look == MediaLook.PORTRAIT_VIDEO && !failed) {
+      PortraitCard(page, state, current, content, playhead, playback, look, largeText, actions, volumeMuted, surface, callbacks, talk, cardModifier)
+    } else {
+      StandardCard(page, state, current, content, playhead, playback, look, failed, largeText, actions, volumeMuted, surface, callbacks, talk, cardModifier)
+    }
+    // The mark explains what the card shows: it waits for the card's words, like the captions it points at.
+    val mark = state.coachMark.takeIf { current && content != null }
+    if (mark != null) CardCoachMark(mark, onDismiss = { callbacks.onDismissCoach(mark) })
+  }
+}
+
+/**
+ * The Watch coach mark on the card on screen (spec F-01 item 4, design 9.23): one at a time, never pausing, never on a
+ * timer. It floats over the picture, the one thing design 9.5 lets over it, its foot on the picture's lower edge and
+ * pointing down at the words below (the mark about the picture itself, "Press and hold", has no pointer); at large text,
+ * where it is taller than the picture, it starts at the card's top and covers the start of the slip.
+ *
+ * So the mark is on screen (F-01-AC4) and "Got it" takes a touch whatever the captions show while the short plays: they
+ * follow the word being said (design 9.4), and a mark inside their scrolling area stayed below their fold. It takes no
+ * room from the captions either: under them, outside their area, it left the phrase no height on a phone. A touch on the
+ * mark stops there, so tapping it never pauses or slows the short under it.
+ */
+@Composable
+private fun CardCoachMark(mark: WatchCoachMark, onDismiss: () -> Unit) {
+  Layout(
+    content = {
+      CoachMarkHost(
+        mark = coachMarkOf(mark),
+        onDismiss = onDismiss,
+        pointer = if (mark == WatchCoachMark.HOLD_SLOW) CoachPointer.NONE else CoachPointer.BOTTOM,
+        // An input node that takes every touch on the mark: what lies under it (the picture) never gets one.
+        modifier = Modifier.pointerInput(Unit) {}.testTag(WatchTags.COACH),
+      ) { }
+    },
+    modifier = Modifier.fillMaxSize(),
+  ) { measurables, constraints ->
+    val slip = measurables.single().measure(constraints.copy(minWidth = 0, minHeight = 0))
+    val picture = (constraints.maxWidth / MEDIA_RATIO).roundToInt()
+    layout(constraints.maxWidth, constraints.maxHeight) {
+      slip.place(0, (picture - slip.height).coerceAtLeast(0))
+    }
   }
 }
 
@@ -288,7 +330,7 @@ private fun PortraitCard(
   }
 }
 
-/** The slip, the captions, the hint line and the volume notice: the card's words. */
+/** The slip, the captions and the volume notice: the card's words (the coach mark floats over the card). */
 @Composable
 private fun TextBlock(
   page: FeedPage.Short,
@@ -342,22 +384,12 @@ private fun TextBlock(
       onExplain = callbacks.onExplain,
       modifier = modifier,
     ) {
-      if (current) {
-        state.coachMark?.let { mark ->
-          CoachMarkHost(
-            mark = coachMarkOf(mark),
-            onDismiss = { callbacks.onDismissCoach(mark) },
-            pointer = CoachPointer.TOP,
-            modifier = Modifier.testTag(WatchTags.COACH),
-          ) { }
-        }
-        if (volumeMuted) {
-          Notice(
-            body = stringResource(R.string.watch_volume_zero),
-            kind = NoticeKind.TIP,
-            modifier = Modifier.testTag(WatchTags.VOLUME),
-          )
-        }
+      if (current && volumeMuted) {
+        Notice(
+          body = stringResource(R.string.watch_volume_zero),
+          kind = NoticeKind.TIP,
+          modifier = Modifier.testTag(WatchTags.VOLUME),
+        )
       }
     }
   }
@@ -388,7 +420,7 @@ internal fun cardSummary(page: FeedPage.Short, content: ShortContent?): String {
 
 /**
  * What TalkBack meets first on a card (F-07-AC11, design 9.8): the summary and the custom actions, on the card's
- * picture (or on its failure notice), so the slip, the words, the rail and the hint stay their own nodes.
+ * picture (or on its failure notice), so the slip, the words, the rail and the coach mark stay their own nodes.
  */
 private data class CardTalk(val summary: String, val actions: List<CustomAccessibilityAction>)
 

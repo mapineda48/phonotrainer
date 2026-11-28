@@ -72,8 +72,10 @@ import com.mapineda48.phonotrainer.core.ui.a11y.LocalReducedMotion
  * phone), the dimmed phrases go first ([compact]) and the area scrolls, following the word being said line by line (a
  * jump with reduced motion); paused, the learner scrolls it. Nothing is cut mid-word (A-06, F-07-AC9).
  *
- * [footer] (the hint line, the volume notice) sits inline under the phrases, inside the same area: it never takes the
- * room the current phrase needs; on a short area it is below the phrase, one scroll away.
+ * [footer] (the volume notice) sits inline under the phrases, inside the same area: it never takes the room the current
+ * phrase needs; on a short area it is below the phrase, one scroll away. It holds no control: while the short plays,
+ * the area follows the word being said, so whatever lies below the phrase stays out of reach of a touch (the coach
+ * marks float over the card for that reason, `ShortCard`).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
