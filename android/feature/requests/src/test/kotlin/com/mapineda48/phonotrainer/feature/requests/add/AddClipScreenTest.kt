@@ -3,6 +3,7 @@ package com.mapineda48.phonotrainer.feature.requests.add
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.Resources
 import android.net.Uri
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
@@ -12,10 +13,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -57,6 +60,7 @@ import com.mapineda48.phonotrainer.core.testing.screen.ScreenVariant
 import com.mapineda48.phonotrainer.core.ui.component.RequestRowSamples
 import com.mapineda48.phonotrainer.feature.requests.AddClipRoute
 import com.mapineda48.phonotrainer.feature.requests.PICKER_TYPES
+import com.mapineda48.phonotrainer.feature.requests.R
 import com.mapineda48.phonotrainer.feature.requests.RequestsSamples
 import com.mapineda48.phonotrainer.feature.requests.RequestsTags
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -80,6 +84,16 @@ private class CountingClipboard(var text: String?) : Clipboard {
 
   override val nativeClipboard: ClipboardManager
     get() = ApplicationProvider.getApplicationContext<Context>().getSystemService(ClipboardManager::class.java)
+}
+
+/**
+ * The app's resources with another detail separator. Resources' public constructor is deprecated for apps; it is the
+ * one way a screen test can change a single string the screen reads.
+ */
+@Suppress("DEPRECATION")
+private class SeparatorResources(base: Resources, private val separator: String) :
+  Resources(base.assets, base.displayMetrics, base.configuration) {
+  override fun getString(id: Int): String = if (id == R.string.detail_separator) separator else super.getString(id)
 }
 
 /** The system picker, answered by the test: [launched] records each launch's input; the answer is [uris]. */
@@ -177,6 +191,26 @@ class AddClipScreenTest {
         }
       }
     }
+  }
+
+  @Test
+  fun theFileLinesJoinTheirPartsWithTheDetailSeparator() {
+    // One separator joins the parts of a line, here as in the request detail: the detail_separator resource, which these
+    // resources change so that a hard-coded " · " would show.
+    var state by mutableStateOf(RequestsSamples.addFiles)
+    screen.setContent(ScreenVariant()) {
+      val resources = LocalResources.current
+      val changed = remember(resources) { SeparatorResources(resources, " | ") }
+      CompositionLocalProvider(LocalResources provides changed) { AddClipScreen(state, AddClipActions()) }
+    }
+
+    assertThat(exists(hasTestTag(RequestsTags.file(0)) and hasText("Video | 0:42 | 48 MB"))).isTrue()
+    state = RequestsSamples.addFilesAdded
+    compose.waitForIdle()
+    val preparing = hasAnyAncestor(hasTestTag(RequestsTags.added(RequestId("preparing"))))
+    assertThat(exists(hasText("48 MB | Preparing the file…", substring = true) and preparing)).isTrue()
+    val added = hasAnyAncestor(hasTestTag(RequestsTags.added(RequestId("waiting"))))
+    assertThat(exists(hasText(" | Added", substring = true) and added)).isTrue()
   }
 
   @Test
