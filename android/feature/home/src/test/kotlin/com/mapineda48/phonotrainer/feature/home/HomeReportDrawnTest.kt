@@ -15,10 +15,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /**
- * NFR-02's "interactive Home" (architecture 21.6): the activity reports itself fully drawn once Home's blocks are
- * loaded, the catalogue read and the shelf's cards there. The reporter here runs its report at once; an activity's
- * waits for the next frame, which Robolectric never draws, so the activity's own reporter would never fire. At once,
- * a condition dropped and registered again on a change of the state would be reported before it is met.
+ * NFR-02's "interactive Home" (architecture 21.6): the activity reports itself fully drawn once Home's catalogue is
+ * read and the shelf's cards are there ([HomeRules.fullyDrawn]). The reporter here runs its report at once; an
+ * activity's waits for the next frame, which Robolectric never draws, so the activity's own reporter would never fire.
+ * At once, a condition dropped and registered again on a change of the state would be reported before it is met.
  */
 @RunWith(RobolectricTestRunner::class)
 class HomeReportDrawnTest {

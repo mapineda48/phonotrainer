@@ -139,9 +139,10 @@ private fun openAppSettings(context: Context) {
 }
 
 /**
- * NFR-02's "interactive Home" (architecture 21.6): the activity reports itself fully drawn once Home's blocks are
- * loaded ([HomeRules.fullyDrawn]), which ends the start-up benchmark's time to full display. It is reported once per
- * activity: a later "Try again" or a return to Home reports nothing more.
+ * NFR-02's "interactive Home" (architecture 21.6): the activity reports itself fully drawn once Home's catalogue is
+ * read and its shelf shows the clips' cards ([HomeRules.fullyDrawn], which names what it does not wait for), which
+ * ends the start-up benchmark's time to full display. It is reported once per activity: a later "Try again" or a
+ * return to Home reports nothing more.
  *
  * It takes the state's holder, not its value: the condition reads the value, so it is checked again at each change of
  * the one condition registered for Home. A condition made from each new value would be dropped and registered again

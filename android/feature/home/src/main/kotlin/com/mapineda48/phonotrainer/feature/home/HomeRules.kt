@@ -59,10 +59,12 @@ internal object HomeRules {
   }
 
   /**
-   * Whether Home's blocks are loaded, the "interactive Home" of NFR-02 that ends a cold start's time to full display:
-   * the catalogue is read (or could not be, F-03 States: Error) and, when it holds clips, the shelf shows their cards,
-   * which wait for every candidate's details. Today's set while it is being made ("Preparing today's set…", F-08) and
-   * a Watch by change chip at zero ("Not in your clips yet") are states Home draws, not loads it waits for.
+   * Whether Home counts as fully drawn, the "interactive Home" of NFR-02 that ends a cold start's time to full display.
+   * It waits for exactly two things: the catalogue is read (or could not be, F-03 States: Error) and, when it holds
+   * clips, the shelf shows their cards, which wait for every candidate's details. Nothing else is waited for: Keep
+   * watching, New on this phone and the Watch by change counts start from their empty values and may still arrive
+   * after it (the first two above the shelf, moving it down); Today's set while it is being made ("Preparing today's
+   * set…", F-08) and a Watch by change chip at zero ("Not in your clips yet") are states Home draws, not loads.
    */
   fun fullyDrawn(state: HomeUiState): Boolean = when (val catalogue = state.catalogue) {
     HomeCatalogue.Loading -> false

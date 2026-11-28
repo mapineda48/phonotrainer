@@ -64,6 +64,10 @@ class HomeRulesTest {
     assertThat(HomeRules.fullyDrawn(HomeSamples.populated.copy(catalogue = HomeCatalogue.Loading))).isFalse()
     assertThat(HomeRules.fullyDrawn(HomeSamples.populated.copy(shelf = emptyList()))).isFalse()
     assertThat(HomeRules.fullyDrawn(HomeSamples.populated)).isTrue()
+    // Only the catalogue and the shelf are waited for: Keep watching, New on this phone and the change counts may
+    // still be at their empty starting values.
+    val unwaited = HomeSamples.populated.copy(keepWatching = null, newOnPhone = emptyList(), changes = emptyList())
+    assertThat(HomeRules.fullyDrawn(unwaited)).isTrue()
     // Today's set in the making is a state Home draws, not a load it waits for.
     assertThat(HomeRules.fullyDrawn(HomeSamples.loading)).isTrue()
     assertThat(HomeRules.fullyDrawn(HomeSamples.firstRun)).isTrue()
