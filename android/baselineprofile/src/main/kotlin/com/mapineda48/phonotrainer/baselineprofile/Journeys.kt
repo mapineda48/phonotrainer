@@ -3,8 +3,6 @@ package com.mapineda48.phonotrainer.baselineprofile
 import android.content.Intent
 import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.By
-import androidx.test.uiautomator.Until
 
 /**
  * The critical user journeys of start-up (architecture 21.6; spec NFR-02): cold start to Home, the feed opened from
@@ -34,12 +32,10 @@ internal fun MacrobenchmarkScope.openTodaysSet() {
   val control = screen.firstOf(AppTags.TODAY_START, AppTags.TODAY_ANOTHER, timeoutMs = Screen.LAUNCH_TIMEOUT_MS)
   screen.tap(AppTags.HOME_PAGE, control)
   screen.find(AppTags.FEED_PAGER, Screen.LAUNCH_TIMEOUT_MS)
-  dismissCoachMarks(screen)
   screen.find(AppTags.FEED_POSITION)
   // "Continue" resumes where the learner stopped, which may be one of the set's questions: back to its shorts.
-  while (screen.has(AppTags.QUESTION)) {
-    moved(screen, "back from a question") { screen.find(AppTags.FEED_PREVIOUS).click() }
-  }
+  leaveQuestions(screen)
+  dismissCoachMarks(screen)
 }
 
 /**
@@ -53,6 +49,8 @@ internal fun MacrobenchmarkScope.swipeShorts(count: Int): Int {
   var up = true
   var forward = 0
   repeat(count) {
+    // A question's header reads "Question 1 of 5", which would pass for a short's position: never read it as one.
+    leaveQuestions(screen)
     // The header says "3 of 5" on a short of the set.
     val (number, of) = numbers(screen.text(AppTags.FEED_POSITION)).takeIf { it.size == 2 }
       ?: screen.fail("the feed's position is \"${screen.text(AppTags.FEED_POSITION)}\", not a short of the set")
@@ -67,20 +65,51 @@ internal fun MacrobenchmarkScope.swipeShorts(count: Int): Int {
 
 /**
  * One swipe on the pager (up: the next short), returning when the header's position changed. Under load the emulator
- * sometimes drops a gesture (the pager never sees it), so a swipe that moved nothing within a few seconds is made again.
+ * sometimes drops a gesture (the pager never sees it), so a swipe that moved nothing within a few seconds is made again,
+ * unless the position changed in the meantime (a gesture taken late): a second swipe would then move the feed twice.
+ * A feed that moved twice anyway, onto one of the set's questions, is brought back by [swipeShorts].
  */
 private fun swipe(screen: Screen, up: Boolean) {
-  val before = screen.text(AppTags.FEED_POSITION)
-  repeat(SWIPE_ATTEMPTS) {
+  val before = checkNotNull(screen.text(AppTags.FEED_POSITION)) { "the feed's position is not on screen" }
+  val moved = { screen.text(AppTags.FEED_POSITION).let { it != null && it != before } }
+  repeat(SWIPE_ATTEMPTS) { attempt ->
+    if (attempt > 0 && screen.holds(0, moved)) return
     val bounds = screen.find(AppTags.FEED_PAGER).visibleBounds
     val x = bounds.centerX()
     // The upper part of a card is its media, which takes no gesture of its own.
     val low = bounds.top + bounds.height() * 3 / 5
     val high = bounds.top + bounds.height() / 5
     if (up) screen.device.swipe(x, low, x, high, SWIPE_STEPS) else screen.device.swipe(x, high, x, low, SWIPE_STEPS)
-    if (screen.holds(SWIPE_MOVE_MS) { screen.text(AppTags.FEED_POSITION).let { it != null && it != before } }) return
+    if (screen.holds(SWIPE_MOVE_MS, moved)) return
   }
   screen.fail("the feed did not move ${if (up) "forward" else "back"} from \"$before\" after $SWIPE_ATTEMPTS swipes")
+}
+
+/**
+ * What the current page shows once only one kind of page is on screen: [AppTags.CAPTIONS] (a short's) or
+ * [AppTags.QUESTION]. The header's position changes when the pager settles on a page, in the same state as the page's
+ * own parts (the short's coach mark among them).
+ */
+private fun pageContent(screen: Screen): String {
+  var content: String? = null
+  screen.waitUntil("a short's captions or a question, alone on screen") {
+    val captions = screen.has(AppTags.CAPTIONS)
+    val question = screen.has(AppTags.QUESTION)
+    content = when {
+      captions && !question -> AppTags.CAPTIONS
+      question && !captions -> AppTags.QUESTION
+      else -> null
+    }
+    content != null
+  }
+  return checkNotNull(content)
+}
+
+/** Back to the set's shorts with the header's Previous while the feed stands on one of the set's questions. */
+private fun leaveQuestions(screen: Screen) {
+  while (pageContent(screen) == AppTags.QUESTION) {
+    moved(screen, "back from a question") { screen.find(AppTags.FEED_PREVIOUS).click() }
+  }
 }
 
 /** Runs [action] and returns once the feed header's position changed. */
@@ -92,11 +121,31 @@ private fun moved(screen: Screen, how: String, action: () -> Unit) {
   }
 }
 
-/** Opens the lesson of the current short's spotlight word (its slip, as a sheet) and closes it with Back. */
+/**
+ * Opens the lesson of the current short's spotlight word (its slip, as a sheet), waits until it shows its word (the
+ * lesson read, not its placeholder) and closes it with Back.
+ */
 internal fun MacrobenchmarkScope.openLessonAndBack() {
   val screen = screen()
   screen.find(AppTags.SLIP).click()
-  screen.find(AppTags.LESSON_SHEET, Screen.LAUNCH_TIMEOUT_MS)
+  screen.find(AppTags.LESSON_WORD, Screen.LAUNCH_TIMEOUT_MS)
+  closeLesson()
+}
+
+/**
+ * Taps the current short's slip and returns once its lesson shows its word, the time between the two traced in this
+ * test's process as [section] ([Screen.timed]; the lesson benchmark reads it).
+ */
+internal fun MacrobenchmarkScope.openLessonTimed(section: String) {
+  val screen = screen()
+  val slip = screen.find(AppTags.SLIP)
+  check(!screen.has(AppTags.LESSON_SHEET)) { "a lesson is already open" }
+  screen.timed(section, AppTags.LESSON_WORD, Screen.LAUNCH_TIMEOUT_MS) { slip.click() }
+}
+
+/** Closes the open lesson with Back and returns once the feed is back. */
+internal fun MacrobenchmarkScope.closeLesson() {
+  val screen = screen()
   device.pressBack()
   screen.waitUntil("the lesson closed") { !screen.has(AppTags.LESSON_SHEET) && screen.has(AppTags.FEED_PAGER) }
 }
@@ -108,13 +157,22 @@ internal fun MacrobenchmarkScope.backToHome() {
   screen.find(AppTags.HOME_PAGE, Screen.LAUNCH_TIMEOUT_MS)
 }
 
-/** Dismisses the first visit's coach marks one by one ("Got it"), as a learner does (spec F-01 item 4). */
+/**
+ * Dismisses the first visit's coach marks one by one ("Got it"), as a learner does (spec F-01 item 4). Whether one
+ * shows is read from the screen once the current short's captions are there: its mark comes in the same state. Each
+ * "Got it" returns once its mark gave way to the next one (other words) or to none.
+ */
 private fun dismissCoachMarks(screen: Screen) {
+  check(pageContent(screen) == AppTags.CAPTIONS) { "the feed is not on a short" }
   repeat(COACH_MARKS) {
-    val gotIt = screen.device.wait(Until.findObject(By.res(AppTags.COACH_GOT_IT)), COACH_WAIT_MS) ?: return
-    gotIt.click()
-    screen.device.waitForIdle()
+    if (!screen.has(AppTags.COACH_GOT_IT)) return
+    val mark = screen.words(AppTags.COACH)
+    screen.find(AppTags.COACH_GOT_IT).click()
+    screen.waitUntil("the coach mark \"$mark\" dismissed", seen = { screen.words(AppTags.COACH) }) {
+      screen.words(AppTags.COACH) != mark
+    }
   }
+  if (screen.has(AppTags.COACH_GOT_IT)) screen.fail("a coach mark is still on screen after $COACH_MARKS")
 }
 
 /** The launcher's intent for the app, as a learner starts it. */
@@ -132,7 +190,6 @@ private const val SWIPE_ATTEMPTS = 3
 
 /** A swipe that the pager took has settled on its new short well within this (the feed's snap is 300 ms). */
 private const val SWIPE_MOVE_MS = 5_000L
-private const val COACH_MARKS = 4
 
-/** A coach mark appears with its page; once none shows this soon, there is none. */
-private const val COACH_WAIT_MS = 500L
+/** Watch's coach marks (swipe, tap a word, hold for slow, the marks), each shown once (spec F-01 item 4). */
+private const val COACH_MARKS = 4

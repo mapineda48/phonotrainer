@@ -21,6 +21,9 @@ internal object AppTags {
   // LessonTags: the lesson the feed opens is a sheet in its own window, outside the shell's destination frame.
   const val LESSON_SHEET = "lesson.sheet.root"
 
+  /** The lesson's word, in its header once the lesson is read (while it loads, the sheet shows a placeholder). */
+  const val LESSON_WORD = "lesson.header.word"
+
   // ConnectTags
   const val CONNECT_PAGE = "connect.connect.page"
   const val ENTER_ADDRESS = "connect.connect.enterAddress"
@@ -54,5 +57,9 @@ internal object AppTags {
   const val FEED_PREVIOUS = "watch.feed.previous"
   const val QUESTION = "watch.question.card"
   const val SLIP = "watch.card.slip"
+
+  /** A short's captions; the current short's coach mark ([COACH]) sits in them and comes with the same state. */
+  const val CAPTIONS = "watch.card.captions"
+  const val COACH = "watch.card.coach"
   const val COACH_GOT_IT = "ui.coach.gotIt"
 }

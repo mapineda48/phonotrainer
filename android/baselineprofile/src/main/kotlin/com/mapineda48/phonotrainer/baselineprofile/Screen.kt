@@ -1,16 +1,19 @@
 package com.mapineda48.phonotrainer.baselineprofile
 
 import android.os.SystemClock
+import android.os.Trace
 import android.widget.EditText
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Condition
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.Searchable
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import java.util.concurrent.TimeoutException
 import java.util.regex.Pattern
 
 /**
@@ -129,6 +132,47 @@ internal class Screen(val device: UiDevice) {
     fail("$what: not seen within ${timeoutMs / 1000} s" + if (last.isNotEmpty()) "; last seen: $last" else "")
   }
 
+  /**
+   * Runs [action] and returns once the node tagged [tag] shows, the time between the two traced as the section
+   * [section] of this test's process (Macrobenchmark traces it too, and `TraceSectionMetric` reads it). The screen is
+   * read on every accessibility event, and at least every [EVENT_WAIT_MS] without one; UiAutomator's own wait for an
+   * idle screen before each read (half a second with no event) is off meanwhile, since the section would count it.
+   * The app's accessibility events trail its frames by up to one of Compose's 100 ms event windows, so the section is
+   * an upper bound of the time to the frame that showed the node.
+   */
+  fun timed(section: String, tag: String, timeoutMs: Long = UI_TIMEOUT_MS, action: () -> Unit) {
+    val configurator = Configurator.getInstance()
+    val idleTimeout = configurator.waitForIdleTimeout
+    val automation = InstrumentationRegistry.getInstrumentation().getUiAutomation(configurator.uiAutomationFlags)
+    val showsNow = {
+      try {
+        shown(device, tag) != null
+      } catch (changed: StaleObjectException) {
+        false
+      }
+    }
+    var seen = false
+    configurator.waitForIdleTimeout = 0
+    Trace.beginSection(section)
+    try {
+      val deadline = SystemClock.uptimeMillis() + timeoutMs
+      var command = action
+      while (!seen && SystemClock.uptimeMillis() < deadline) {
+        seen = try {
+          automation.executeAndWaitForEvent({ command() }, { showsNow() }, EVENT_WAIT_MS)
+          true
+        } catch (quiet: TimeoutException) {
+          showsNow()
+        }
+        command = {}
+      }
+    } finally {
+      Trace.endSection()
+      configurator.waitForIdleTimeout = idleTimeout
+    }
+    if (!seen) fail("$tag did not appear within ${timeoutMs / 1000} s")
+  }
+
   /** The node tagged [tag] inside [scope] when enough of it shows to read or tap it. */
   private fun shown(scope: Searchable, tag: String): UiObject2? =
     scope.findObject(By.res(tag))?.takeIf { it.visibleBounds.height() >= minVisiblePx }
@@ -153,6 +197,9 @@ internal class Screen(val device: UiDevice) {
     /** The first sync of twenty clips: the catalogue, then each study pack downloaded and verified. */
     const val LIBRARY_TIMEOUT_MS = 240_000L
     const val POLL_MS = 1_000L
+
+    /** A timed wait reads the screen at least this often when no accessibility event comes ([timed]). */
+    private const val EVENT_WAIT_MS = 50L
 
     /** A node counts as on screen when this much of it shows (a line of text, a third of a 48 dp target). */
     private const val MIN_VISIBLE_DP = 16
