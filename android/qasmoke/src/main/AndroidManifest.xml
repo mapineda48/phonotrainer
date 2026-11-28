@@ -11,4 +11,14 @@
         <package android:name="com.mapineda48.phonotrainer" />
     </queries>
 
+    <application>
+        <!-- The share test's "other app": one synthetic WAV, readable only through the grant a share gives. Its
+             authority must not start with the app's package name, which the app refuses as its own. -->
+        <provider
+            android:name=".SyntheticAudioProvider"
+            android:authorities="phonotrainer.qasmoke.sharedaudio"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+
 </manifest>

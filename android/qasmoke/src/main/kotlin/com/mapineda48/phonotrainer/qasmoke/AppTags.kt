@@ -43,6 +43,9 @@ internal object AppTags {
 
   // LibraryTags and ClipCardTags (:core:ui)
   const val LIBRARY_LIST = "library.list.list"
+
+  /** The prefix of `LibraryTags.request(id)`: a row of the Library's "In progress" group. */
+  const val LIBRARY_REQUEST_PREFIX = "library.list.request."
   fun libraryRow(jobId: String) = "library.list.row.$jobId"
   const val CLIP_OPEN = "ui.clip.open"
   const val CLIP_LIST = "library.clip.list"
@@ -69,4 +72,10 @@ internal object AppTags {
   const val DETAIL_CARD = "requests.detail.card"
   const val REQUEST_STATE = "ui.request.state"
   const val REQUEST_BODY = "ui.request.body"
+
+  // ShareTags
+  const val SHARE_SHEET = "share.sheet.sheet"
+  const val SHARE_PRIMARY = "share.sheet.primary"
+  const val SHARE_DONE = "share.sheet.done"
+  const val SHARE_NOTICE = "share.sheet.notice"
 }

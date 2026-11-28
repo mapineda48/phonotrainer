@@ -1,8 +1,10 @@
 package com.mapineda48.phonotrainer.qasmoke
 
 import android.annotation.SuppressLint
+import android.content.ClipData
 import android.content.Intent
 import android.content.res.Resources
+import android.net.Uri
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.EditText
@@ -43,12 +45,31 @@ internal class QaRobot {
     check(cleared.trim() == "Success") { "pm clear answered: $cleared" }
     device.executeShellCommand("pm grant ${AppTags.APP} android.permission.POST_NOTIFICATIONS")
     device.pressHome()
+    launch()
+  }
+
+  /** Starts the app from the launcher's intent, in a new task (its data, a pairing included, stays). */
+  fun launch() {
     val launch = checkNotNull(instrumentation.context.packageManager.getLaunchIntentForPackage(AppTags.APP)) {
       "${AppTags.APP} has no launcher activity"
     }
     launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
     instrumentation.context.startActivity(launch)
     if (!device.wait(Until.hasObject(By.pkg(AppTags.APP).depth(0)), LAUNCH_TIMEOUT_MS)) fail("the app did not start")
+  }
+
+  /**
+   * Shares [uri] of [type] into the app as another app does: `ACTION_SEND` to the app's package with a read grant on
+   * the stream (the system's chooser would offer the same activity).
+   */
+  fun share(uri: Uri, type: String) {
+    val send = Intent(Intent.ACTION_SEND)
+      .setType(type)
+      .setPackage(AppTags.APP)
+      .putExtra(Intent.EXTRA_STREAM, uri)
+      .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    send.clipData = ClipData.newRawUri(null, uri)
+    instrumentation.context.startActivity(send)
   }
 
   /**
