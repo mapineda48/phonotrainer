@@ -266,8 +266,15 @@ class QueueRobot(private val compose: ComposeTestRule, val phono: PhonoRobot, va
     stateLogs[id] = ChangeLog(world.queue.request(id).map { it?.state })
   }
 
-  /** The states of [id] since [recordStates], in order. */
-  fun states(id: RequestId): List<RequestState> = checkNotNull(stateLogs[id]) { "recordStates(${id.value}) first" }.changes()
+  /**
+   * The states of [id] since [recordStates], in order, read once the recording caught up with the state the repository
+   * gives now (the recording hears of a write a moment after a direct read sees it).
+   */
+  fun states(id: RequestId): List<RequestState> {
+    val log = checkNotNull(stateLogs[id]) { "recordStates(${id.value}) first" }
+    log.awaitCaughtUp("the states of ${id.value}") { queue().firstOrNull { it.id == id }?.state }
+    return log.changes()
+  }
 
   /** Starts recording the availability of clip [id] from now on, as the real repository reports it; see [availabilities]. */
   fun recordAvailability(id: JobId) {
@@ -275,9 +282,24 @@ class QueueRobot(private val compose: ComposeTestRule, val phono: PhonoRobot, va
     availabilityLogs[id] = ChangeLog(world.clips.clips(ClipQuery()).map { list -> list.firstOrNull { it.id == id }?.availability })
   }
 
-  /** The availabilities of clip [id] since [recordAvailability], in order. */
-  fun availabilities(id: JobId): List<ClipAvailability> =
-    checkNotNull(availabilityLogs[id]) { "recordAvailability(${id.value}) first" }.changes()
+  /**
+   * The availabilities of clip [id] since [recordAvailability], in order, read once the recording caught up with the
+   * repository (see [states]).
+   */
+  fun availabilities(id: JobId): List<ClipAvailability> {
+    val log = checkNotNull(availabilityLogs[id]) { "recordAvailability(${id.value}) first" }
+    log.awaitCaughtUp("the availabilities of ${id.value}") { clip(id)?.availability }
+    return log.changes()
+  }
+
+  /** Waits until this recording's last value is what [now] reads now; nothing to wait for when [now] reads nothing. */
+  private fun <T : Any> ChangeLog<T>.awaitCaughtUp(what: String, now: () -> T?) {
+    var current: T? = null
+    await("$what recorded up to the repository's value", UI_TIMEOUT_MS, { "recorded ${changes()}, now $current" }) {
+      current = now()
+      current == null || changes().lastOrNull() == current
+    }
+  }
 
   fun clips(): List<ClipSummary> = runBlocking { world.clips.clips(ClipQuery()).first() }
 
