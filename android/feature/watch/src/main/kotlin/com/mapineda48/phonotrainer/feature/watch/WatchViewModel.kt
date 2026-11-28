@@ -740,31 +740,53 @@ internal class WatchViewModel @AssistedInject constructor(
    * Watch became (or stopped being) the visible tab (architecture 11.2): the pool releases its decoders, and the feed
    * its lease on the clip on screen, so a clip deleted on the computer while the learner is away goes now, with its
    * notice (spec 7.9, QT-10), not once another feed replaces this one. Back on the feed, the lease is taken again; if
-   * the clip on screen went meanwhile, its shorts leave the feed at once, as at a swipe (F-06 States), and the page that
-   * takes their place is entered.
+   * the clip on screen went meanwhile, its shorts leave the feed at once, as at a swipe (F-06 States), and the page
+   * that takes their place is entered.
+   *
+   * [changingConfigurations]: Watch stops only because the activity is recreated for a configuration change (rotation,
+   * split screen, a dark theme, locale or font-scale switch). The learner has not left the feed (spec 5.2: rotation and
+   * split screen lose no content), so the pool releases its decoders as at any stop, but the feed keeps its lease until
+   * a real leave.
    */
-  fun setVisible(visible: Boolean) {
+  fun setVisible(visible: Boolean, changingConfigurations: Boolean = false) {
+    if (!visible && !changingConfigurations) releaseLease()
     if (this.visible == visible) return
     this.visible = visible
     val settled = feed.value.pages.getOrNull(settledPage) as? FeedPage.Short
     if (!visible) {
       settled?.let { savePosition(it, player.positionMs()) }
       stopShadowing()
-      lease?.close()
-      lease = null
       player.setVisible(false)
       return
     }
-    if (settled == null || settled.id.jobId !in goneClips) {
-      settled?.let { holdLease(it.id.jobId) }
+    if (settled != null && settled.id.jobId in goneClips) {
+      dropGoneShort()
       player.setVisible(true)
+      enterSettled()
       return
     }
-    // The visit of a removed short is not reported: its clip's progress went with it.
+    settled?.let { holdLease(it.id.jobId) }
+    player.setVisible(true)
+  }
+
+  private fun releaseLease() {
+    lease?.close()
+    lease = null
+  }
+
+  /**
+   * The short on screen is of a clip that left the phone: its visit is not reported (its clip's progress went with it),
+   * the feed lets go of the clip, and its shorts leave the feed.
+   */
+  private fun dropGoneShort() {
     visit?.job?.cancel()
     visit = null
+    releaseLease()
     dropGoneClips()
-    player.setVisible(true)
+  }
+
+  /** Enters the page now at [settledPage] afresh: settled, played and leased like a page the pager settled on. */
+  private fun enterSettled() {
     val page = settledPage
     settledPage = -1
     onPageSettled(page)

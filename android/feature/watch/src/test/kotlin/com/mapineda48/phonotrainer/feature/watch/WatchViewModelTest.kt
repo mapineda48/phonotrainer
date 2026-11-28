@@ -631,6 +631,41 @@ class WatchViewModelTest {
     assertThat(played).isEmpty()
   }
 
+  /**
+   * A configuration change (rotation, split screen, a theme or font-scale switch) recreates the activity, so Watch
+   * stops and its route leaves the composition, but the learner never left the feed (spec 5.2): the pool stops its
+   * decoders as at any stop, and the feed keeps the clip on screen leased, so a clip deleted on the computer meanwhile
+   * stays until the learner leaves (QT-10). A real leave afterwards releases it, back on the feed or not.
+   */
+  @Test
+  fun aConfigurationChangeKeepsTheClipLeasedUntilTheLearnerReallyLeaves() {
+    arrangeClip()
+    val vm = viewModel()
+    vm.onPageSettled(0)
+
+    // The recreation's stop, then its disposal of the old route.
+    vm.setVisible(false, changingConfigurations = true)
+    vm.setVisible(false, changingConfigurations = true)
+    assertThat(player.visibility).containsExactly(false)
+    assertThat(content.openLeases).containsExactly(job)
+
+    // The recreated activity starts: the same lease, not a second one.
+    vm.setVisible(true)
+    assertThat(player.visibility).containsExactly(false, true).inOrder()
+    assertThat(content.openLeases).containsExactly(job)
+    assertThat(content.leaseCount(job)).isEqualTo(1)
+
+    vm.setVisible(false)
+    assertThat(content.openLeases).isEmpty()
+
+    // A real leave right after a recreation's stop, before the feed shows again, also lets go.
+    vm.setVisible(true)
+    vm.setVisible(false, changingConfigurations = true)
+    assertThat(content.openLeases).containsExactly(job)
+    vm.setVisible(false)
+    assertThat(content.openLeases).isEmpty()
+  }
+
   @Test
   fun saveSavesTheShortWithItsSpotlightWordAndUnsaveRemovesIt() {
     arrangeClip()

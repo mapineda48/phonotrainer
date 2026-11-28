@@ -4,6 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation3.runtime.NavKey
@@ -100,6 +103,39 @@ class WatchNavigationTest {
 
     assertThat(ticks).containsExactly(0, 1, 2).inOrder()
     assertThat(built.distinct()).hasSize(1)
+  }
+
+  /**
+   * The route tells the feed whether Watch stops only because the activity is recreated for a configuration change, at
+   * the stop and at the disposal that follows, so the feed keeps its clip through a rotation (QT-10, spec 5.2); a real
+   * stop, and a real disposal, say it is not.
+   */
+  @Test
+  fun aStopAndADisposalSayWhetherTheActivityIsOnlyRecreated() {
+    val owner = Owner()
+    var recreating = false
+    val told = mutableListOf<Pair<Boolean, Boolean>>()
+    val stop = observeVisibility(owner.lifecycle, { recreating }) { visible, changing -> told += visible to changing }
+
+    owner.lifecycle.currentState = Lifecycle.State.RESUMED
+    owner.lifecycle.currentState = Lifecycle.State.CREATED
+    owner.lifecycle.currentState = Lifecycle.State.STARTED
+    recreating = true
+    owner.lifecycle.currentState = Lifecycle.State.CREATED
+    stop()
+    owner.lifecycle.currentState = Lifecycle.State.STARTED
+
+    assertThat(told).containsExactly(true to false, false to false, true to false, false to true, false to true).inOrder()
+
+    // A route that leaves the composition for good (Back to Home, another tab).
+    told.clear()
+    recreating = false
+    observeVisibility(owner.lifecycle, { recreating }) { visible, changing -> told += visible to changing }()
+    assertThat(told).containsExactly(true to false, false to false).inOrder()
+  }
+
+  private class Owner : LifecycleOwner {
+    override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.CREATED }
   }
 
   private object NoNavigator : Navigator {

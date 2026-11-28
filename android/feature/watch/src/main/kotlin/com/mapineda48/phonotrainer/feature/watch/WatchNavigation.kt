@@ -1,5 +1,8 @@
 package com.mapineda48.phonotrainer.feature.watch
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.database.ContentObserver
 import android.media.AudioManager
 import android.os.Handler
@@ -49,8 +52,9 @@ import dagger.multibindings.IntoSet
 
 /**
  * The stateful Watch entry (architecture 3.1): one [WatchViewModel] per `WatchKey` (it outlives tab switches, 16.2),
- * told whether Watch is visible (composed and started) so the player pool releases its decoders otherwise (11.2), and
- * whether TalkBack is on (no autoplay, A-08). Navigation goes through the shell's [Navigator].
+ * told whether Watch is visible (composed and started) so the player pool releases its decoders otherwise (11.2) and
+ * the feed its clip (QT-10), and whether TalkBack is on (no autoplay, A-08). Navigation goes through the shell's
+ * [Navigator].
  */
 @Composable
 internal fun WatchRoute(key: WatchKey, navigator: Navigator) {
@@ -59,19 +63,10 @@ internal fun WatchRoute(key: WatchKey, navigator: Navigator) {
   val talkBack = LocalTalkBackOn.current
   LaunchedEffect(talkBack) { viewModel.setTalkBack(talkBack) }
   val lifecycle = LocalLifecycleOwner.current.lifecycle
-  DisposableEffect(lifecycle, viewModel) {
-    val observer = LifecycleEventObserver { _, event ->
-      when (event) {
-        Lifecycle.Event.ON_START -> viewModel.setVisible(true)
-        Lifecycle.Event.ON_STOP -> viewModel.setVisible(false)
-        else -> Unit
-      }
-    }
-    lifecycle.addObserver(observer)
-    onDispose {
-      lifecycle.removeObserver(observer)
-      viewModel.setVisible(false)
-    }
+  val activity = LocalContext.current.findActivity()
+  DisposableEffect(lifecycle, viewModel, activity) {
+    val stop = observeVisibility(lifecycle, { activity?.isChangingConfigurations == true }, viewModel::setVisible)
+    onDispose { stop() }
   }
   LaunchedEffect(viewModel) {
     when (val exit = viewModel.startExit()) {
@@ -158,6 +153,38 @@ internal fun WatchRoute(key: WatchKey, navigator: Navigator) {
       }
     },
   )
+}
+
+/**
+ * Tells [setVisible] whether Watch is visible, started and composed (architecture 11.2): true at each start of
+ * [lifecycle], false at each stop and when the returned function ends the observation (the route leaves the
+ * composition). Each false says whether the activity is only being recreated for a configuration change
+ * ([changingConfigurations] at that moment), so the feed keeps its clip through a rotation (spec 5.2, QT-10).
+ */
+internal fun observeVisibility(
+  lifecycle: Lifecycle,
+  changingConfigurations: () -> Boolean,
+  setVisible: (visible: Boolean, changingConfigurations: Boolean) -> Unit,
+): () -> Unit {
+  val observer = LifecycleEventObserver { _, event ->
+    when (event) {
+      Lifecycle.Event.ON_START -> setVisible(true, false)
+      Lifecycle.Event.ON_STOP -> setVisible(false, changingConfigurations())
+      else -> Unit
+    }
+  }
+  lifecycle.addObserver(observer)
+  return {
+    lifecycle.removeObserver(observer)
+    setVisible(false, changingConfigurations())
+  }
+}
+
+/** The activity this context belongs to, if any: a composable's context may wrap it. */
+internal tailrec fun Context.findActivity(): Activity? = when (this) {
+  is Activity -> this
+  is ContextWrapper -> baseContext.findActivity()
+  else -> null
 }
 
 /**
