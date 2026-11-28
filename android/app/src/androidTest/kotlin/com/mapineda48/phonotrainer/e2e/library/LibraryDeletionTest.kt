@@ -2,6 +2,7 @@ package com.mapineda48.phonotrainer.e2e.library
 
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.mapineda48.phonotrainer.core.domain.api.ClipRepository
 import com.mapineda48.phonotrainer.core.domain.api.SettingsRepository
 import com.mapineda48.phonotrainer.core.domain.api.SyncController
@@ -11,6 +12,7 @@ import com.mapineda48.phonotrainer.core.domain.model.SyncReason
 import com.mapineda48.phonotrainer.core.navigation.ClipKey
 import com.mapineda48.phonotrainer.core.navigation.ClipTab
 import com.mapineda48.phonotrainer.core.navigation.LibraryKey
+import com.mapineda48.phonotrainer.core.testing.computer.RecordedCall
 import com.mapineda48.phonotrainer.e2e.PhonoRobot
 import com.mapineda48.phonotrainer.e2e.support.TestSeeder
 import com.mapineda48.phonotrainer.feature.library.LibraryTags
@@ -81,11 +83,10 @@ class LibraryDeletionTest {
     library.clipTab(ClipTab.SUMMARY)
     assertThat(library.onPhoneOffers(LibraryTags.REMOVE_FROM_PHONE)).isTrue()
 
-    val hellosBefore = hellos()
+    val hellosBefore = hellos().size
     seeder.computer.deleteJob(deleted)
     awaitMarkedDeleted(deleted)
-    // The wait asked the computer no more than it allows in a minute (decisions I-23).
-    assertThat(hellos() - hellosBefore).isLessThan(HELLOS_PER_MINUTE)
+    assertWithinTheHelloBudget(hellosBefore)
 
     // F-05 States: the banner, there while the learner still reads "On this phone", and the clip stays until the
     // learner leaves its page (QT-10).
@@ -152,7 +153,21 @@ class LibraryDeletionTest {
   private fun listings(): Int =
     seeder.computer.requests.count { it.method == "GET" && it.path == LIBRARY && it.status == HTTP_OK }
 
-  private fun hellos(): Int = seeder.computer.requests.count { it.path == HELLO }
+  /**
+   * The test asked the computer no more than it allows in a minute (decisions I-23). The computer's clock is frozen, so
+   * every hello of the test, the seeding's and the pairing's included, falls in the same minute of the computer's rate
+   * limit as the wait's: the budget is the whole test's, not the wait's alone.
+   */
+  private fun assertWithinTheHelloBudget(beforeTheWait: Int) {
+    val heard = hellos()
+    assertWithMessage("the computer's clock moved during the test, so its hellos fall in more than one minute")
+      .that(heard.maxOf { it.atEpochMillis } - heard.minOf { it.atEpochMillis }).isLessThan(RATE_WINDOW_MS)
+    assertWithMessage("hellos of the whole test ($beforeTheWait before the wait for the deletion)")
+      .that(heard.size).isLessThan(HELLOS_PER_MINUTE)
+  }
+
+  /** Every `hello` the computer has heard since this test started it. */
+  private fun hellos(): List<RecordedCall> = seeder.computer.requests.filter { it.path == HELLO }
 
   private companion object {
     const val DELETED = "Ordering coffee"
@@ -163,7 +178,8 @@ class LibraryDeletionTest {
     const val HELLO = "/api/phone/hello"
     const val HTTP_OK = 200
 
-    /** The computer's rate limit for `hello` (server-contract 4.7). */
+    /** The computer's rate limit for `hello` (server-contract 4.7), per minute of its clock. */
     const val HELLOS_PER_MINUTE = 20
+    const val RATE_WINDOW_MS = 60_000L
   }
 }
