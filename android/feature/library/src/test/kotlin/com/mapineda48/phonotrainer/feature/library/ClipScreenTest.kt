@@ -1,14 +1,24 @@
 package com.mapineda48.phonotrainer.feature.library
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -24,7 +34,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import com.google.common.truth.Truth.assertThat
+import com.mapineda48.phonotrainer.core.designsystem.component.FocusRingShown
 import com.mapineda48.phonotrainer.core.domain.model.ChangeLabel
 import com.mapineda48.phonotrainer.core.domain.model.ClipAvailability
 import com.mapineda48.phonotrainer.core.domain.model.JobId
@@ -70,6 +82,8 @@ class ClipScreenTest {
     onRemoveFromPhone = { asked += "remove" },
     onOpenLink = { asked += "link:$it" },
     onOpenRequest = { asked += "openRequest:${it.value}" },
+    onOpenWord = { asked += "word:${it.segment}:${it.word}" },
+    onOpenSegment = { asked += "segment:$it" },
   )
 
   private fun text(tag: String): String = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config
@@ -99,6 +113,8 @@ class ClipScreenTest {
       "deleted while open, summary" to LibrarySamples.deleted.copy(tab = ClipTab.SUMMARY),
       "deleted, not here" to LibrarySamples.deletedNotHere,
       "deleted while bringing" to LibrarySamples.deletedBringing,
+      "deleted before its shorts" to LibrarySamples.deletedBeforeItsShorts,
+      "deleted before its shorts, summary" to LibrarySamples.deletedBeforeItsShorts.copy(tab = ClipTab.SUMMARY),
       "deleted while processing" to LibrarySamples.deletedProcessing,
       "gone" to ClipUiState(presence = ClipPresence.Gone),
       "loading" to ClipUiState(),
@@ -116,6 +132,8 @@ class ClipScreenTest {
       "deleted while open, summary" to LibraryTags.ON_PHONE,
       "deleted, not here" to LibraryTags.SHORTS_NOT_HERE,
       "deleted while bringing" to LibraryTags.CLIP_DELETED_BANNER,
+      "deleted before its shorts" to LibraryTags.SHORTS_NOT_HERE,
+      "deleted before its shorts, summary" to LibraryTags.SIZE_PACK,
       "deleted while processing" to LibraryTags.CLIP_DELETED_BANNER,
       "gone" to LibraryTags.CLIP_GONE,
       "loading" to UiTags.LOADING,
@@ -384,6 +402,44 @@ class ClipScreenTest {
   }
 
   @Test
+  fun aClipDeletedWhileItsStudyPackCameSaysTheSameOnItsShortsAndItsSummary() {
+    // Its clip data reached this phone, but the corpus no longer indexes a clip deleted on the computer, so it never
+    // gets shorts: the Shorts tab must not say "Nothing of this clip is on this phone." while "On this phone" sizes the
+    // clip data.
+    var current by mutableStateOf(LibrarySamples.deletedBeforeItsShorts)
+    screen.setContent { ClipScreen(current, actions) }
+    assertInside(LibraryTags.SHORTS_NOT_HERE, "This clip's shorts aren't on this phone.")
+    compose.onNode(hasText("Nothing of this clip is on this phone.")).assertDoesNotExist()
+    compose.onNode(hasText("The transcript comes with the clip.")).assertDoesNotExist()
+
+    current = LibrarySamples.deletedBeforeItsShorts.copy(tab = ClipTab.SUMMARY)
+    compose.waitForIdle()
+    compose.onNode(hasTestTag(LibraryTags.SIZE_PACK) and hasText("300 KB")).assertIsDisplayed()
+    compose.onNode(hasText("Nothing of this clip is on this phone.")).assertDoesNotExist()
+
+    // Its study pack all here, still without shorts: no "yet" either, since they never come.
+    val here = LibrarySamples.deleted.copy(shorts = ShortsState.Ready(emptyList()))
+    current = here
+    compose.waitForIdle()
+    compose.onNode(hasText("This clip's shorts aren't on this phone.")).assertIsDisplayed()
+    compose.onNode(hasText("This clip has no shorts yet.")).assertDoesNotExist()
+
+    // Nothing at all here: both tabs say so.
+    current = LibrarySamples.deletedNotHere
+    compose.waitForIdle()
+    assertInside(LibraryTags.SHORTS_NOT_HERE, "Nothing of this clip is on this phone.")
+    current = LibrarySamples.deletedNotHere.copy(tab = ClipTab.SUMMARY)
+    compose.waitForIdle()
+    assertInside(LibraryTags.ON_PHONE, "Nothing of this clip is on this phone.")
+
+    // A clip the computer still has keeps its own words.
+    current = LibrarySamples.page.copy(shorts = ShortsState.Ready(emptyList()))
+    compose.waitForIdle()
+    compose.onNode(hasText("This clip has no shorts yet.")).assertIsDisplayed()
+    assertThat(asked).isEmpty()
+  }
+
+  @Test
   fun aClipStillAnalyzedShowsItsRequestAndNoTabs() {
     screen.setContent { ClipScreen(LibrarySamples.processing, actions) }
     assertInside(LibraryTags.CLIP_PROCESSING, "Getting ready on your computer")
@@ -422,6 +478,75 @@ class ClipScreenTest {
     current = current.copy(tab = ClipTab.SUMMARY)
     compose.waitForIdle()
     compose.onNode(hasText("Meters of ${LibrarySamples.coffee.id.value}")).assertIsDisplayed()
+  }
+
+  /**
+   * Design 11, A-13 (CR-A11Y-2): each control tagged [tags], on the page in [state], shows the app's focus ring to the
+   * keyboard, the D-pad and switch access once it has the focus, and only then (the focus moves along them in turn).
+   */
+  @OptIn(ExperimentalComposeUiApi::class)
+  private fun assertEachShowsTheFocusRing(state: ClipUiState, tags: List<String>) {
+    lateinit var input: InputModeManager
+    screen.setContent(ScreenVariant.REQUIRED.first()) {
+      input = LocalInputModeManager.current
+      ClipScreen(state, actions)
+    }
+    compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+    tags.forEachIndexed { index, tag ->
+      val node = compose.onNodeWithTag(tag)
+      node.assert(ring(false))
+      node.performSemanticsAction(SemanticsActions.RequestFocus)
+      node.assertIsFocused().assert(ring(true))
+      tags.getOrNull(index - 1)?.let { compose.onNodeWithTag(it).assert(ring(false)) }
+    }
+    assertThat(tags).isNotEmpty()
+    assertThat(asked).isEmpty()
+  }
+
+  @Test
+  fun theTabsShowTheFocusRingWhenTheKeyboardReachesThem() {
+    assertEachShowsTheFocusRing(LibrarySamples.page, listOf(ClipTab.SHORTS, ClipTab.SUMMARY).map(LibraryTags::tab))
+  }
+
+  @Test
+  fun theShortRowsShowTheFocusRingWhenTheKeyboardReachesThem() {
+    assertEachShowsTheFocusRing(LibrarySamples.page, LibrarySamples.shorts.map { LibraryTags.short(it.id) })
+  }
+
+  @Test
+  fun theChangeRowsShowTheFocusRingWhenTheKeyboardReachesThem() {
+    assertEachShowsTheFocusRing(LibrarySamples.page.copy(tab = ClipTab.SUMMARY), LibrarySamples.changes.map { LibraryTags.change(it.label) })
+  }
+
+  /** The app's focus ring is on (shown) or off, as `Modifier.focusRing` says in the semantics (design 11, A-13). */
+  private fun ring(shown: Boolean) = SemanticsMatcher.expectValue(FocusRingShown, shown)
+
+  @Test
+  fun theTranscriptOfAClipDeletedOnTheComputerOpensNoFeed() {
+    // WP-31's Transcript opens the feed at a phrase's short; for a clip deleted on the computer the feed has left those
+    // shorts out (spec F-06 States), so its slot gets an opener that does nothing, as the Shorts and Summary rows have
+    // none. Its words still open their lesson.
+    val transcript = object : ClipTranscriptTab {
+      @Composable
+      override fun Tab(jobId: JobId, onOpenWord: (WordRef) -> Unit, onOpenShort: (Int) -> Unit) {
+        Column {
+          Text("Phrase 8", Modifier.clickable { onOpenShort(PHRASE) }.testTag(TRANSCRIPT_PHRASE))
+          Text("better", Modifier.clickable { onOpenWord(WordRef(jobId, PHRASE, 2)) }.testTag(TRANSCRIPT_WORD))
+        }
+      }
+    }
+    var current by mutableStateOf(LibrarySamples.page.copy(tab = ClipTab.TRANSCRIPT))
+    screen.setContent { ClipScreen(current, actions, slots = ClipSlots(transcript)) }
+    compose.onNodeWithTag(TRANSCRIPT_PHRASE).performClick()
+    compose.onNodeWithTag(TRANSCRIPT_WORD).performClick()
+    assertThat(asked).containsExactly("segment:$PHRASE", "word:$PHRASE:2").inOrder()
+
+    asked.clear()
+    current = LibrarySamples.deleted.copy(tab = ClipTab.TRANSCRIPT)
+    compose.waitForIdle()
+    compose.onNodeWithTag(TRANSCRIPT_PHRASE).performClick()
+    compose.onNodeWithTag(TRANSCRIPT_WORD).performClick()
+    assertThat(asked).containsExactly("word:$PHRASE:2")
   }
 
   @Test
@@ -505,5 +630,11 @@ class ClipScreenTest {
     assertInside(LibraryTags.ON_PHONE, "Nothing of this clip is on this phone.")
     assertThat(exists(LibraryTags.REMOVE_FROM_PHONE)).isFalse()
     assertThat(exists(LibraryTags.REMOVE_VIDEO)).isFalse()
+  }
+
+  private companion object {
+    const val PHRASE = 7
+    const val TRANSCRIPT_PHRASE = "test.transcript.phrase"
+    const val TRANSCRIPT_WORD = "test.transcript.word"
   }
 }

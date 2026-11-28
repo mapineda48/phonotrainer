@@ -115,6 +115,8 @@
     <string name="clip_page_opening">Opening the transcript…</string>
     <string name="clip_page_comes_with_clip">The transcript comes with the clip.</string>
     <string name="clip_page_no_shorts">This clip has no shorts yet.</string>
+    <!-- A clip deleted on the computer whose clip data is here, sized under "On this phone", but never its shorts. -->
+    <string name="clip_page_shorts_not_here">This clip\'s shorts aren\'t on this phone.</string>
     <string name="clip_page_short_in">in “%1$s”</string>
     <string name="clip_page_short_in_prefix">in</string>
     <string name="clip_page_short_quote">“%1$s”</string>

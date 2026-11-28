@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -34,6 +35,7 @@ import com.mapineda48.phonotrainer.core.testing.fake.requests.FakeRequestReposit
 import com.mapineda48.phonotrainer.core.testing.screen.PhonoScreenRule
 import com.mapineda48.phonotrainer.core.testing.screen.ScreenVariant
 import com.mapineda48.phonotrainer.core.ui.UiTags
+import com.mapineda48.phonotrainer.core.ui.component.ClipCardState
 import com.mapineda48.phonotrainer.core.ui.component.ClipCardTags
 import org.junit.Rule
 import org.junit.Test
@@ -359,6 +361,64 @@ class LibraryScreenTest {
     compose.onNodeWithTag(LibraryTags.REMOVE_CONFIRM).performClick()
     assertThat(compose.onAllNodes(isDialog()).fetchSemanticsNodes()).isEmpty()
     assertThat(asked).containsExactly("remove:${LibrarySamples.coffee.id.value}")
+  }
+
+  /** [LibrarySamples.ready] with [id] deleted on the computer while another screen holds it (CR-FOLLOWUP-LIB-1). */
+  private fun readyWithDeleted(id: JobId): LibraryUiState {
+    val clips = LibrarySamples.clips.map { if (it.id == id) it.copy(deletedOnComputer = true) else it }
+    return LibrarySamples.ready.copy(
+      catalogue = Catalogue.Ready(clips.map { ClipCardState(it) }),
+      clips = LibraryRules.arrange(clips, "", ClipFilter.ALL, ClipSort.NEWEST).map { ClipCardState(it) },
+    )
+  }
+
+  private fun SemanticsNodeInteraction.actionLabels(): List<String> =
+    fetchSemanticsNode().config[SemanticsActions.CustomActions].map { it.label }
+
+  @Test
+  fun aClipDeletedOnTheComputerOffersOnlyItsPage() {
+    // Spec F-05 States, 7.9: while another screen holds it, its row offers nothing that plays it (the feed has left its
+    // shorts out), keeps it, downloads it or removes it; its page, with the banner, stays one tap away.
+    val coffee = LibrarySamples.coffee.id
+    var current by mutableStateOf(LibrarySamples.ready)
+    screen.setContent(ScreenVariant.REQUIRED.first()) { LibraryScreen(current, actions) }
+    assertThat(row(coffee).actionLabels()).containsExactly("Watch", "More actions").inOrder()
+    more(coffee).performClick()
+    compose.onNodeWithTag(LibraryTags.menu(RowMenuItem.WATCH)).assertIsDisplayed()
+
+    // The deletion arrives while the menu is open: the menu follows it.
+    current = readyWithDeleted(coffee)
+    compose.waitForIdle()
+    compose.onNode(hasTestTag(LibraryTags.menu(RowMenuItem.OPEN)) and hasText("Open clip page")).assertIsDisplayed()
+    RowMenuItem.entries.filter { it != RowMenuItem.OPEN }.forEach { assertThat(exists(LibraryTags.menu(it))).isFalse() }
+    listOf("Watch", "Stop keeping", "Keep on this phone", "Download to this phone", "Remove from this phone…").forEach {
+      assertThat(compose.onAllNodes(hasText(it)).fetchSemanticsNodes()).isEmpty()
+    }
+    screen.audit()
+    compose.onNodeWithTag(LibraryTags.menu(RowMenuItem.OPEN)).performClick()
+    assertThat(row(coffee).actionLabels()).containsExactly("More actions")
+    row(coffee).performClick()
+    // The other rows are as they were.
+    assertThat(row(LibrarySamples.lake.id).actionLabels()).containsExactly("Watch", "More actions").inOrder()
+    assertThat(asked).containsExactly("open:${coffee.value}", "open:${coffee.value}").inOrder()
+  }
+
+  @Test
+  fun anOpenRemoveConfirmationClosesWhenTheComputerDeletesTheClip() {
+    // As on the Clip page: its body says the clip stays on the computer and can be downloaded again, which no longer
+    // holds, and the clip leaves this phone anyway when the screen that holds it closes (spec F-05 States, 7.9).
+    val coffee = LibrarySamples.coffee.id
+    var current by mutableStateOf(LibrarySamples.ready)
+    screen.setContent { LibraryScreen(current, actions) }
+    more(coffee).performClick()
+    compose.onNodeWithTag(LibraryTags.menu(RowMenuItem.REMOVE_FROM_PHONE)).performClick()
+    compose.onNode(isDialog()).assertIsDisplayed()
+
+    current = readyWithDeleted(coffee)
+    compose.waitForIdle()
+    assertThat(compose.onAllNodes(isDialog()).fetchSemanticsNodes()).isEmpty()
+    assertThat(exists(LibraryTags.REMOVE_CONFIRM)).isFalse()
+    assertThat(asked).isEmpty()
   }
 
   @Test

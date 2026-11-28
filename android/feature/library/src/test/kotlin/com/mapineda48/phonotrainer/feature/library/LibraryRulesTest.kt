@@ -140,4 +140,17 @@ class LibraryRulesTest {
     // D-54: the two removals are never next to each other; the enum has no computer-side item at all.
     assertThat(RowMenuItem.entries.map { it.name }).containsNoneOf("DELETE_FROM_COMPUTER", "DELETE")
   }
+
+  @Test
+  fun aClipDeletedOnTheComputerOffersOnlyItsPage() {
+    // Spec F-05 States and 7.9 (CR-FOLLOWUP-LIB-1): while another screen holds it, the feed has already left its shorts
+    // out, it goes kept or not, it can't be downloaded again, and "Remove from this phone?" would say it stays on the
+    // computer. Its page, with the banner, is all the row still offers: whatever was here, and whether it was kept.
+    val ready = LibrarySamples.coffee.copy(availability = ClipAvailability.GettingReadyOnComputer)
+    listOf(LibrarySamples.coffee, LibrarySamples.lake, LibrarySamples.radio, LibrarySamples.station, LibrarySamples.market, ready)
+      .forEach { clip ->
+        assertThat(LibraryRules.menu(clip)).contains(RowMenuItem.WATCH)
+        assertThat(LibraryRules.menu(clip.copy(deletedOnComputer = true))).containsExactly(RowMenuItem.OPEN)
+      }
+  }
 }

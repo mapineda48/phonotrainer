@@ -127,8 +127,17 @@ internal object LibraryRules {
    * The row menu of [clip] (spec F-04): "Watch", "Open clip page", "Keep on this phone" or "Stop keeping", then
    * "Download to this phone" or "Remove from this phone…", and "Remove the video only" when a video is here. It never
    * holds "Delete from your computer…" (that lives only on the Clip page, v1-complete, D-54).
+   *
+   * A clip deleted on the computer while another screen holds it ([ClipSummary.deletedOnComputer]) offers only "Open
+   * clip page", whose banner says what happened, as its page does (ClipRules): the feed has already left its shorts
+   * out (spec F-06 States), it goes when that screen closes, kept or not (spec 7.9), it can't be downloaded again, and
+   * "Remove from this phone?" would say it stays on the computer.
    */
   fun menu(clip: ClipSummary): List<RowMenuItem> = buildList {
+    if (clip.deletedOnComputer) {
+      add(RowMenuItem.OPEN)
+      return@buildList
+    }
     add(RowMenuItem.WATCH)
     add(RowMenuItem.OPEN)
     add(if (clip.kept) RowMenuItem.STOP_KEEPING else RowMenuItem.KEEP)

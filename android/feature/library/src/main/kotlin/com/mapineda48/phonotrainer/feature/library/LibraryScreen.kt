@@ -203,7 +203,10 @@ internal fun LibraryScreen(state: LibraryUiState, actions: LibraryActions, modif
       }
     }
   }
+  // A deletion on the computer closes an open confirmation, as on the Clip page: its body says the clip stays there and
+  // can be downloaded again, and the clip leaves this phone anyway when the screen that holds it closes.
   val target = removing?.let { id -> state.clips.firstOrNull { it.clip.id.value == id }?.clip }
+    ?.takeUnless { it.deletedOnComputer }
   if (target != null) {
     RemoveFromPhoneDialog(
       title = target.title,
