@@ -98,7 +98,7 @@ abstract class HostComputerService : BuildService<HostComputerService.Params>, A
       FakeComputerProcess.start(listOf(parameters.launcher.get(), "-B", parameters.script.get(), "--port", "0"), log)
     }.also {
       harness = it
-      log.lifecycle("host-side fake computer harness: 127.0.0.1:{} ({}:{} from the emulator)", it.port, EMULATOR_HOST, it.port)
+      log.lifecycle("host-side fake computer harness: {} from the emulator", "$EMULATOR_HOST:${it.port}")
     }
     return "$EMULATOR_HOST:${running.port}"
   }
@@ -230,7 +230,9 @@ internal class FakeComputerProcess private constructor(
       lines.put(Line.Text(line))
       log.lifecycle("host-side fake computer: {}", Announcement.redact(line))
     }
-    follow(process.errorStream, "host-computer-stderr") { line -> log.warn("host-side fake computer: {}", Announcement.redact(line)) }
+    follow(process.errorStream, "host-computer-stderr") { line ->
+      log.warn("host-side fake computer: {}", Announcement.redact(line))
+    }
   }
 
   private fun awaitReady(timeoutMs: Long) {
@@ -280,7 +282,8 @@ internal class FakeComputerProcess private constructor(
       }
     }
     if (!process.waitFor(STOP_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
-      log.warn("host-side fake computer: no exit {} s after quit; stopping it, its throwaway directory may stay", STOP_TIMEOUT_MS / 1000)
+      val seconds = STOP_TIMEOUT_MS / 1000
+      log.warn("host-side fake computer: still running {} s after quit; stopped, its directory may stay", seconds)
       // On Windows host_computer.py runs the virtual environment's interpreter as a child: stop it first.
       process.descendants().forEach { it.destroyForcibly() }
       process.destroyForcibly().waitFor()
@@ -316,7 +319,7 @@ internal class FakeComputerProcess private constructor(
       // Its lines are read as UTF-8 whatever the console's code page (the throwaway path may hold any character).
       builder.environment()["PYTHONUTF8"] = "1"
       builder.environment()["PYTHONIOENCODING"] = "utf-8"
-      log.lifecycle("host-side fake computer: starting {}", command.drop(2).firstOrNull()?.let { File(it).name } ?: command)
+      log.lifecycle("host-side fake computer: starting {}", command.getOrNull(2)?.let { File(it).name } ?: command)
       val computer = FakeComputerProcess(builder.start(), log)
       try {
         computer.awaitReady(readyTimeoutMs)

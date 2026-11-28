@@ -147,7 +147,7 @@ class HostComputerTest {
           String[] codes = {"111111", "222222"};
           int next = 0;
           for (String line; (line = in.readLine()) != null; ) {
-            if (line.equals("pair")) System.out.println("pairing code: " + codes[next++] + " (valid for 5 minutes, single use)");
+            if (line.equals("pair")) System.out.println("pairing code: " + codes[next++] + " (valid for 5 minutes)");
             if (line.equals("quit")) {
               Files.write(Paths.get("$quit"), new byte[0]);
               System.out.println("stopped: the throwaway directory was deleted");
