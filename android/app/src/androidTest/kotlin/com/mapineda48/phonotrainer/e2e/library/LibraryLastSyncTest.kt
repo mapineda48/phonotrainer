@@ -82,7 +82,8 @@ class LibraryLastSyncTest {
 
     seeder.computer.reachability = Reachability.Unreachable
     runBlocking { status.checkNow() }
-    compose.waitUntil(OFFLINE_TIMEOUT_MS) { status.status.value !is ComputerStatus.Connected }
+    // Not just "Checking": the re-probe 5 s later decides, on elapsed time, while the test clock stands still (SC-10).
+    compose.waitUntil(OFFLINE_TIMEOUT_MS) { status.status.value is ComputerStatus.NotReachable }
     // Later the same day: the banner gives the pass's time of day, not "just now".
     time.advanceBy(LATER)
     val zone = clock.zone()
