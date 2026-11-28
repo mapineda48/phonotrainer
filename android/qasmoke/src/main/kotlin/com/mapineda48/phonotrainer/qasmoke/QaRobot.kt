@@ -73,6 +73,36 @@ internal class QaRobot {
   }
 
   /**
+   * Shares the test APK's synthetic WAV ([SyntheticAudioProvider]) into the share sheet and taps "Analyze" (the
+   * computer is connected): the sheet reads the file, copies it into the device queue, says "Added" and closes by
+   * itself two seconds later. It may first ask whether to notify (F-23): "Not now".
+   */
+  fun shareTheSyntheticRecording() {
+    share(SyntheticAudioProvider.URI, SyntheticAudioProvider.TYPE)
+    find(AppTags.SHARE_SHEET)
+    waitUntil("the file read", UI_TIMEOUT_MS, seen = { "the sheet said: " + words(AppTags.SHARE_NOTICE) }) {
+      has(AppTags.SHARE_PRIMARY)
+    }
+    tapWhenEnabled(null, AppTags.SHARE_PRIMARY)
+    val notNow = string("share_not_now")
+    waitUntil("the sheet done", UI_TIMEOUT_MS) {
+      device.findObject(By.text(notNow))?.click()
+      has(AppTags.SHARE_DONE) || !has(AppTags.SHARE_SHEET)
+    }
+  }
+
+  /** Starts the app and opens the page of the request in the Library's "In progress" group, once it is there. */
+  fun openTheRequestInProgress(timeoutMs: Long) {
+    launch()
+    find(AppTags.HOME)
+    tap(AppTags.HOME_PAGE, AppTags.HOME_LIBRARY)
+    find(AppTags.LIBRARY)
+    val row = findPrefixed(AppTags.LIBRARY_REQUEST_PREFIX, timeoutMs)
+    (row.findObject(By.res(AppTags.REQUEST_OPEN)) ?: row).click()
+    find(AppTags.REQUEST_DETAIL)
+  }
+
+  /**
    * From a fresh start: "Skip" on the Welcome, then Connect with the fake computer's address typed (discovery does not
    * cross the emulator's network, server-contract 12), a fresh code from the harness, and "Go to Home".
    */
@@ -260,6 +290,9 @@ internal class QaRobot {
     /** Pairing: a hello at the typed address, the pair call, the identity proof and a signed health. */
     const val PAIR_TIMEOUT_MS = 45_000L
     const val POLL_MS = 1_000L
+
+    /** Sharing, copying and uploading a file until its request shows in the Library's "In progress" group. */
+    const val PROGRESS_TIMEOUT_MS = 60_000L
 
     /** A node counts as on screen when this much of it shows (a line of text, a third of a 48 dp target). */
     private const val MIN_VISIBLE_DP = 16
