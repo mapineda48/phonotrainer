@@ -3,11 +3,13 @@ package com.mapineda48.phonotrainer.baselineprofile
 import android.content.Intent
 import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.StaleObjectException
 
 /**
  * The critical user journeys of start-up (architecture 21.6; spec NFR-02): cold start to Home, the feed opened from
- * Today's set, shorts swiped, a lesson opened from a short's spotlight. The Baseline Profile generator records them and
- * the benchmarks measure them, so both see the same code paths.
+ * Today's set, a lesson opened from a short's spotlight, shorts swiped (in one change across the clips,
+ * [openChangeFeed]). The Baseline Profile generator records them and the benchmarks measure them, so both see the same
+ * code paths.
  *
  * They run against the library [StudyLibrary.prepare] leaves: the app paired with the host-side fake computer and its
  * twenty clips on the phone.
@@ -39,10 +41,10 @@ internal fun MacrobenchmarkScope.openTodaysSet() {
 }
 
 /**
- * Swipes the feed [count] times between the shorts of Today's set: forward to its last short, back to its first, and
- * so on, each swipe returning when the header's position changed (the next short is current). The set's questions,
- * after its shorts, take an answer before the feed goes on (F-08), so no swipe enters them. Returns how many swipes
- * went forward.
+ * Swipes the feed [count] times between its shorts: forward to its last short, back to its first, and so on, each
+ * swipe returning when the header's position changed (the next short is current). In Today's set the questions, after
+ * its shorts, take an answer before the feed goes on (F-08), so no swipe enters them. Returns how many swipes went
+ * forward.
  */
 internal fun MacrobenchmarkScope.swipeShorts(count: Int): Int {
   val screen = screen()
@@ -51,10 +53,10 @@ internal fun MacrobenchmarkScope.swipeShorts(count: Int): Int {
   repeat(count) {
     // A question's header reads "Question 1 of 5", which would pass for a short's position: never read it as one.
     leaveQuestions(screen)
-    // The header says "3 of 5" on a short of the set.
+    // The header says "3 of 5" on a short of a set, "3 / 20" on one of a change.
     val (number, of) = numbers(screen.text(AppTags.FEED_POSITION)).takeIf { it.size == 2 }
-      ?: screen.fail("the feed's position is \"${screen.text(AppTags.FEED_POSITION)}\", not a short of the set")
-    if (of < 2) screen.fail("Today's set has one short: there is nothing to swipe to")
+      ?: screen.fail("the feed's position is \"${screen.text(AppTags.FEED_POSITION)}\", not a short's")
+    if (of < 2) screen.fail("the feed has one short: there is nothing to swipe to")
     if (up && number >= of) up = false
     if (!up && number <= 1) up = true
     swipe(screen, up)
@@ -150,26 +152,64 @@ internal fun MacrobenchmarkScope.closeLesson() {
   screen.waitUntil("the lesson closed") { !screen.has(AppTags.LESSON_SHEET) && screen.has(AppTags.FEED_PAGER) }
 }
 
-/** Back from the feed to Home. */
+/**
+ * One change across the clips, opened as a learner reaches it from a short: the slip's change chip, the change's page
+ * in Learn, "Watch examples". Today's set holds the shorts that were on the phone when Home first asked for it (F-08-AC3:
+ * during the first sync that may be a single one), while the change of a short of the twenty identical clips has a
+ * short in each of them, and no questions; so the swipes run there, on the same shorts every run. Returns once the feed
+ * names the change and shows a short.
+ */
+internal fun MacrobenchmarkScope.openChangeFeed() {
+  val screen = screen()
+  var mode: String? = null
+  screen.waitUntil("the feed's mode read") { screen.wordsNow(AppTags.FEED_MODE_PICKER).also { mode = it } != null }
+  screen.find(AppTags.CHANGE_CHIP).click()
+  screen.tap(AppTags.PHENOMENON_LIST, AppTags.PHENOMENON_EXAMPLES, Screen.LAUNCH_TIMEOUT_MS)
+  screen.waitUntil(
+    "the feed showing the change, not \"$mode\"",
+    Screen.LAUNCH_TIMEOUT_MS,
+    seen = { screen.words(AppTags.FEED_MODE_PICKER) },
+  ) {
+    screen.wordsNow(AppTags.FEED_MODE_PICKER).let { it != null && it.isNotEmpty() && it != mode } &&
+      screen.has(AppTags.FEED_POSITION)
+  }
+  leaveQuestions(screen)
+  dismissCoachMarks(screen)
+}
+
+/** Home again, from its tab in the bottom bar. */
 internal fun MacrobenchmarkScope.backToHome() {
   val screen = screen()
-  device.pressBack()
+  screen.find(AppTags.TAB_HOME).click()
   screen.find(AppTags.HOME_PAGE, Screen.LAUNCH_TIMEOUT_MS)
 }
 
 /**
  * Dismisses the first visit's coach marks one by one ("Got it"), as a learner does (spec F-01 item 4). Whether one
  * shows is read from the screen once the current short's captions are there: its mark comes in the same state. Each
- * "Got it" returns once its mark gave way to the next one (other words) or to none.
+ * "Got it" returns once its mark gave way to the next one (other words) or to none, seen on two reads in a row: the
+ * playing short changes the screen all the time, and a read it spoiled must not pass for a change (a second tap on a
+ * mark that is still going away would do nothing).
  */
 private fun dismissCoachMarks(screen: Screen) {
   check(pageContent(screen) == AppTags.CAPTIONS) { "the feed is not on a short" }
   repeat(COACH_MARKS) {
     if (!screen.has(AppTags.COACH_GOT_IT)) return
-    val mark = screen.words(AppTags.COACH)
+    var mark: String? = null
+    screen.waitUntil("the coach mark read") { screen.wordsNow(AppTags.COACH).also { mark = it } != null }
     screen.find(AppTags.COACH_GOT_IT).click()
+    var reads = 0
     screen.waitUntil("the coach mark \"$mark\" dismissed", seen = { screen.words(AppTags.COACH) }) {
-      screen.words(AppTags.COACH) != mark
+      val gone = try {
+        when (val now = screen.wordsNow(AppTags.COACH)) {
+          null -> !screen.has(AppTags.COACH_GOT_IT)
+          else -> now.isNotEmpty() && now != mark
+        }
+      } catch (changed: StaleObjectException) {
+        false
+      }
+      reads = if (gone) reads + 1 else 0
+      reads >= 2
     }
   }
   if (screen.has(AppTags.COACH_GOT_IT)) screen.fail("a coach mark is still on screen after $COACH_MARKS")

@@ -8,6 +8,7 @@ import com.mapineda48.phonotrainer.baselineprofile.StudyLibrary.afterInstall
 import com.mapineda48.phonotrainer.baselineprofile.awaitHome
 import com.mapineda48.phonotrainer.baselineprofile.backToHome
 import com.mapineda48.phonotrainer.baselineprofile.launchIntent
+import com.mapineda48.phonotrainer.baselineprofile.openChangeFeed
 import com.mapineda48.phonotrainer.baselineprofile.openLessonAndBack
 import com.mapineda48.phonotrainer.baselineprofile.openTodaysSet
 import com.mapineda48.phonotrainer.baselineprofile.swipeShorts
@@ -19,7 +20,8 @@ import org.junit.runner.RunWith
  * Records the app's Baseline Profile (architecture 16.5 and 21.6, Android review M9: a sideloaded APK gets no cloud
  * profile) on the `nonMinifiedQa` build, which runs this package only: the first launch with pairing and the first sync
  * (after Macrobenchmark's reinstall, [StudyLibrary]), then cold start to Home with twenty clips, the feed opened from
- * Today's set, a lesson opened from a short and twenty swipes. `./gradlew :app:generateBaselineProfile` (through
+ * Today's set, a lesson opened from a short, one change across the clips opened from the short's slip (through its page
+ * in Learn) and twenty swipes there, then Home again. `./gradlew :app:generateBaselineProfile` (through
  * `with_fake_computer.py`, under the GMD lock) writes the result to `app/src/main/generated/baselineProfiles/`, which
  * is committed; `androidx.profileinstaller` installs it with the APK.
  *
@@ -41,13 +43,14 @@ class BaselineProfileGenerator {
     awaitHome()
     openTodaysSet()
     openLessonAndBack()
+    openChangeFeed()
     val forward = swipeShorts(SWIPES)
     check(forward > 0) { "the feed had no second page" }
     backToHome()
   }
 
   private companion object {
-    /** Architecture 21.6: "Watch with 20 swipes", back and forth within Today's set, so every run fits in it. */
+    /** Architecture 21.6: "Watch with 20 swipes", in one change of the twenty clips (back at its last short). */
     const val SWIPES = 20
   }
 }

@@ -11,7 +11,8 @@ internal object AppTags {
   // OnboardingTags
   const val SKIP = "onboarding.welcome.skip"
 
-  // ShellTags: destination(key)
+  // ShellTags: destination(key), and the bottom bar's tabs
+  const val TAB_HOME = "shell.tab.home"
   const val WELCOME = "destination.welcome"
   const val HOME = "destination.home"
   const val CONNECT = "destination.connect"
@@ -50,13 +51,21 @@ internal object AppTags {
   const val LIBRARY_COUNT = "library.list.count"
   const val LIBRARY_ON_PHONE = "library.list.filter.ON_THIS_PHONE"
 
+  // LearnTags: a change's page, and its "Watch examples"
+  const val PHENOMENON_LIST = "learn.phenomenon.list"
+  const val PHENOMENON_EXAMPLES = "learn.phenomenon.examples"
+
   // WatchTags and UiTags (:core:ui)
+  const val FEED_MODE_PICKER = "watch.feed.modePicker"
   const val FEED_PAGER = "watch.feed.pager"
   const val FEED_POSITION = "watch.feed.position"
   const val FEED_NEXT = "watch.feed.next"
   const val FEED_PREVIOUS = "watch.feed.previous"
   const val QUESTION = "watch.question.card"
   const val SLIP = "watch.card.slip"
+
+  /** The change chip of the current short's slip; it opens the change's page in Learn. */
+  const val CHANGE_CHIP = "ui.chip.change"
 
   /** A short's captions; the current short's coach mark ([COACH]) sits in them and comes with the same state. */
   const val CAPTIONS = "watch.card.captions"

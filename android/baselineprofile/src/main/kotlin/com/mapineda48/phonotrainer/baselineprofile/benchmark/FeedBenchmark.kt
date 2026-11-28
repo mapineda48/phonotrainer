@@ -7,6 +7,7 @@ import com.mapineda48.phonotrainer.baselineprofile.AppTags
 import com.mapineda48.phonotrainer.baselineprofile.StudyLibrary.afterInstall
 import com.mapineda48.phonotrainer.baselineprofile.awaitHome
 import com.mapineda48.phonotrainer.baselineprofile.launchIntent
+import com.mapineda48.phonotrainer.baselineprofile.openChangeFeed
 import com.mapineda48.phonotrainer.baselineprofile.openTodaysSet
 import com.mapineda48.phonotrainer.baselineprofile.swipeShorts
 import org.junit.Rule
@@ -16,8 +17,9 @@ import org.junit.runners.Parameterized
 
 /**
  * NFR-02's "≥ 95 % of frames on time during swipes", on the `benchmarkQa` build, without and with the Baseline Profile
- * ([Compilation]). Each iteration opens Today's set from Home (not measured), then swipes ten times between the set's
- * shorts ([swipeShorts]), so every iteration sees the same pages.
+ * ([Compilation]). Each iteration opens Today's set from Home and, from its short, one change across the twenty clips
+ * ([openChangeFeed]; not measured), then swipes ten times between that change's shorts ([swipeShorts]), one clip's
+ * media after another, back and forth from where the last iteration left the change.
  *
  * The frames are read from `dumpsys gfxinfo` (`jankyFrameCount` of `totalFrameCount`, and the frame-time
  * percentiles): `FrameTimingMetric` reads SurfaceFlinger's frame timeline, which the managed emulator does not record
@@ -42,6 +44,7 @@ class FeedBenchmark(private val compilation: Compilation) {
       startActivityAndWait(launchIntent())
       awaitHome()
       openTodaysSet()
+      openChangeFeed()
     },
   ) {
     swipeShorts(SWIPES)

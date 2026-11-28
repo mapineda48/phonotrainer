@@ -95,10 +95,17 @@ internal class Screen(val device: UiDevice) {
 
   /** Every text and content description of the node tagged [tag] and of the nodes inside it ("" when absent). */
   fun words(tag: String): String = try {
-    device.findObject(By.res(tag))?.let { node -> buildList { collect(node) }.distinct().joinToString(" ") }.orEmpty()
+    wordsNow(tag).orEmpty()
   } catch (changed: StaleObjectException) {
     ""
   }
+
+  /**
+   * [words] of the node tagged [tag], or null when it is not on screen; a node that changes while it is read throws
+   * [StaleObjectException], which the waits ([holds]) count as "not yet".
+   */
+  fun wordsNow(tag: String): String? =
+    device.findObject(By.res(tag))?.let { node -> buildList { collect(node) }.distinct().joinToString(" ") }
 
   private fun MutableList<String>.collect(node: UiObject2) {
     node.text?.takeIf { it.isNotBlank() }?.let(::add)
@@ -179,11 +186,14 @@ internal class Screen(val device: UiDevice) {
 
   /** Fails with [message] and the tags on screen. */
   fun fail(message: String): Nothing {
-    val onScreen = try {
-      device.findObjects(By.res(Pattern.compile(".+"))).mapNotNull { it.resourceName }.distinct().joinToString(", ")
-    } catch (changed: StaleObjectException) {
-      "(the screen changed while it was read)"
-    }
+    // A playing short changes the screen all the time: a few reads, for one that saw it whole.
+    val onScreen = (1..FAIL_READS).firstNotNullOfOrNull {
+      try {
+        device.findObjects(By.res(Pattern.compile(".+"))).mapNotNull { it.resourceName }.distinct().joinToString(", ")
+      } catch (changed: StaleObjectException) {
+        null
+      }
+    } ?: "(the screen changed while it was read)"
     throw AssertionError("$message\nOn screen: $onScreen")
   }
 
@@ -200,6 +210,7 @@ internal class Screen(val device: UiDevice) {
 
     /** A timed wait reads the screen at least this often when no accessibility event comes ([timed]). */
     private const val EVENT_WAIT_MS = 50L
+    private const val FAIL_READS = 5
 
     /** A node counts as on screen when this much of it shows (a line of text, a third of a 48 dp target). */
     private const val MIN_VISIBLE_DP = 16
