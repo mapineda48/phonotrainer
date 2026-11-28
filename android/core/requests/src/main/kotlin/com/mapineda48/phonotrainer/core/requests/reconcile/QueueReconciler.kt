@@ -8,9 +8,11 @@ import com.mapineda48.phonotrainer.core.domain.model.RequestId
 import com.mapineda48.phonotrainer.core.domain.model.RequestState
 import com.mapineda48.phonotrainer.core.domain.model.remote.RemoteJob
 import com.mapineda48.phonotrainer.core.domain.model.remote.RemoteLibrary
+import com.mapineda48.phonotrainer.core.domain.model.remote.RemoteStatus
 import com.mapineda48.phonotrainer.core.domain.spi.RequestReconciler
 import com.mapineda48.phonotrainer.core.requests.store.QueueCore
 import com.mapineda48.phonotrainer.core.requests.store.QueueLive
+import com.mapineda48.phonotrainer.core.requests.rules.Codes
 import com.mapineda48.phonotrainer.core.requests.rules.OpKind
 import com.mapineda48.phonotrainer.core.requests.rules.OpState
 import com.mapineda48.phonotrainer.core.requests.rules.QueueEvent
@@ -59,6 +61,10 @@ internal class QueueReconciler @Inject constructor(
   override suspend fun onJob(job: RemoteJob) = lock.withLock {
     if (!job.own) return@withLock
     live.job(job)
+    // An interruption is applied from the listing, which takes this phone's jobs in the order the computer accepted
+    // them, so the automatic re-runs keep that order; the job channel's snapshot after a restart comes in job-id order
+    // (QT-12). The channel's report changed the catalogue, so the pass it asks for lists at once.
+    if (job.status == RemoteStatus.ERROR && job.error?.code == Codes.INTERRUPTED) return@withLock
     apply(job, runCatching { pairing.current()?.serverId?.value }.getOrNull())
   }
 
@@ -67,7 +73,7 @@ internal class QueueReconciler @Inject constructor(
     val row = core.requests.byJob(id.value) ?: return@withLock
     // A re-run replaces its old job: the old job's `deleted` event arrives with the new job (architecture 8.6).
     if (core.ops.pendingFor(row.id).any { it.kind == OpKind.RERUN.name && it.jobId == id.value }) return@withLock
-    core.apply(RequestId(row.id), QueueEvent.JobGone)
+    core.apply(RequestId(row.id), QueueEvent.JobGone(id.value))
   }
 
   override suspend fun onClipOnPhone(id: JobId) = lock.withLock {
@@ -88,8 +94,11 @@ internal class QueueReconciler @Inject constructor(
         // A re-run whose answer was lost: its key is the operation's id (architecture 8.6).
         job.clientRequestId != null -> {
           val op = core.ops.rerunWithKey(job.clientRequestId!!.value)?.takeIf { it.requestId == row.id } ?: return
+          // The request moves to the new job before its re-run ends, as the sender does: an operation is done only
+          // once its request is on the job it made, so the old job's `deleted` event never finds it there unguarded.
+          val moved = core.apply(id, QueueEvent.RerunAccepted(job.id.value, op.audioOnly))
           if (op.state == OpState.PENDING.name) core.finish(op, OpState.DONE)
-          core.apply(id, QueueEvent.RerunAccepted(job.id.value, op.audioOnly)) ?: return
+          moved ?: return
         }
         else -> return
       }

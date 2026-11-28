@@ -83,8 +83,13 @@ internal sealed interface QueueEvent {
   /** A re-run was refused with a reason (`source_gone`, `refused_address`…). */
   data class RerunRefused(val code: String, val message: String?) : QueueEvent
 
-  /** The job no longer exists on the computer (a `deleted` event, `unknown_job`). */
-  data object JobGone : QueueEvent
+  /**
+   * Job [jobId] no longer exists on the computer (a `deleted` event, `unknown_job`). It ends only a request still on that
+   * job with no re-run of it waiting: a re-run replaces its old job, and the computer sends the old job's `deleted`
+   * event as it answers the re-run, so the event may be applied after the request moved to the new job (architecture
+   * 8.6; QT-5, QT-12).
+   */
+  data class JobGone(val jobId: String) : QueueEvent
 }
 
 /** Facts a transition needs that are not in the row. */
@@ -204,7 +209,7 @@ internal object RequestMachine {
       QueueEvent.Blocked -> if (state == RequestState.SENDING) Step(row.with(RequestState.WAITING)) else null
       QueueEvent.StopSending ->
         if (state == RequestState.SENDING) Step(row.with(RequestState.WAITING).copy(held = true), listOf(Effect.AbortUpload)) else null
-      is QueueEvent.Job -> if (state in ACCEPTED) job(row, state, event, now) else null
+      is QueueEvent.Job -> if (state in ACCEPTED) job(row, state, event, now, context.rerunPending) else null
       QueueEvent.DownloadStarted ->
         if (state == RequestState.READY_ON_COMPUTER) Step(row.with(RequestState.GETTING_ON_PHONE)) else null
       QueueEvent.OnPhone -> if (state in ON_COMPUTER || state == RequestState.READY_ON_COMPUTER ||
@@ -271,7 +276,7 @@ internal object RequestMachine {
       } else {
         null
       }
-      QueueEvent.JobGone -> if (row.jobId != null) {
+      is QueueEvent.JobGone -> if (row.jobId != null && row.jobId == event.jobId && !context.rerunPending) {
         Step(null, listOf(Effect.DropOps(OpKind.entries.toSet()), Effect.DeleteFiles, Effect.ReleaseSource))
       } else {
         null
@@ -356,7 +361,7 @@ internal object RequestMachine {
     listOf(Effect.DeleteFiles, Effect.ReleaseSource),
   )
 
-  private fun job(row: RequestEntity, state: RequestState, event: QueueEvent.Job, now: Long): Step? {
+  private fun job(row: RequestEntity, state: RequestState, event: QueueEvent.Job, now: Long, rerunPending: Boolean): Step? {
     val titled = event.title?.let(Titles::clean)?.takeIf { it.isNotEmpty() && it != row.titleHint }
       ?.let { row.copy(titleHint = it) } ?: row
     val changedTitle = titled !== row
@@ -375,7 +380,7 @@ internal object RequestMachine {
           Step(titled.with(RequestState.READY_ON_COMPUTER).copy(readyAt = titled.readyAt ?: now))
         else -> null
       }
-      RemoteStatus.ERROR -> jobError(titled, state, event)
+      RemoteStatus.ERROR -> jobError(titled, state, event, rerunPending)
       RemoteStatus.CANCELLED -> when (state) {
         in ON_COMPUTER, RequestState.CANCEL_WAITING -> Step(
           titled.with(RequestState.CANCELLED).copy(lastErrorCode = Codes.CANCELLED, lastErrorMessage = event.errorMessage),
@@ -388,12 +393,16 @@ internal object RequestMachine {
     return result ?: if (changedTitle) Step(titled) else null
   }
 
-  private fun jobError(row: RequestEntity, state: RequestState, event: QueueEvent.Job): Step? {
+  private fun jobError(row: RequestEntity, state: RequestState, event: QueueEvent.Job, rerunPending: Boolean): Step? {
     val code = event.errorCode?.takeIf { it.isNotBlank() } ?: Codes.UNKNOWN
     val job = row.jobId
     return when (state) {
       in ON_COMPUTER ->
-        if (code == Codes.INTERRUPTED && !row.autoRerunUsed && job != null) {
+        if (rerunPending) {
+          // The re-run of this job already waits in the outbox: the same failure reported again (by the next listing,
+          // or by the job channel as well as the listing), never a second one (QT-5).
+          null
+        } else if (code == Codes.INTERRUPTED && !row.autoRerunUsed && job != null) {
           // One automatic re-run per request (QT-5): "Starting again on your computer".
           Step(row.copy(autoRerunUsed = true), listOf(Effect.Enqueue(OpKind.RERUN, job), Effect.Trigger))
         } else {

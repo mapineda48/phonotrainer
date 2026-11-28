@@ -66,6 +66,13 @@ class ClipFactsTest {
   }
 
   @Test
+  fun aSummaryThatSaysZeroNeverHidesTheMediasLength() {
+    assertThat(ClipFacts.durationS(job(summaryS = 0.0, mediaS = 260.6), null, null)).isEqualTo(260.6)
+    assertThat(ClipFacts.durationS(job(summaryS = 0.0, mediaS = 260.6), 1_000, 2_000)).isEqualTo(260.6)
+    assertThat(ClipFacts.durationS(job(summaryS = 0.0, mediaS = 0.0), 250_500, 2_000)).isEqualTo(250.5)
+  }
+
+  @Test
   fun aSeparationIsOffSkippedOrUnknownAsTheJobSaysAndAFinishedAnalysisDecides() {
     assertThat(ClipFacts.separation(true, job(separateDialogue = false, separation = SeparationNote.OFF), null, null))
       .isEqualTo(SeparationNote.OFF)

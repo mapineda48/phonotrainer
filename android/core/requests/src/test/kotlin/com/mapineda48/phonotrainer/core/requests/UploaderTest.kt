@@ -84,6 +84,21 @@ class UploaderTest {
   }
 
   @Test
+  fun eachFileIsAnnouncedAsItsUploadStartsAndARunWithNothingToSendAnnouncesNone() = queueTest { queue ->
+    // Where a visible transfer enters the foreground (spec F-23): never for a run with nothing to send.
+    val idle = FakeForeground()
+    assertThat(queue.uploader.run(idle)).isEqualTo(UploadRun.IDLE)
+    assertThat(idle.started).isEmpty()
+
+    queue.waitingFile(FakeMediaBytes.video(size = 10_000, salt = 7), name = "First.mp4")
+    queue.waitingFile(FakeMediaBytes.video(size = 10_000, salt = 8), name = "Second.mp4")
+    val sending = FakeForeground()
+    queue.uploader.run(sending)
+    assertThat(sending.started.map { it.title }).containsExactly("First.mp4", "Second.mp4").inOrder()
+    assertThat(sending.started.map { it.doneBytes }).containsExactly(0L, 0L)
+  }
+
+  @Test
   fun anInterruptedUploadRestartsFromZeroWithTheSameKeyUntilTheNewestBodyWins() = queueTest { queue ->
     val bytes = FakeMediaBytes.video(size = 40_000, salt = 2)
     val id = queue.waitingFile(bytes)

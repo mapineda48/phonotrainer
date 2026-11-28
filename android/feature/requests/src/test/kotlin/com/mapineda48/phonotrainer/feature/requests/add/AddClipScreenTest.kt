@@ -97,12 +97,21 @@ private class RecordingNavigator : Navigator {
   val went = mutableListOf<NavKey>()
   var backs = 0
 
+  /** Every call in order: a key navigated to, or [BACK]. */
+  val calls = mutableListOf<Any>()
+
   override fun navigate(key: NavKey) {
     went += key
+    calls += key
   }
 
   override fun back() {
     backs++
+    calls += BACK
+  }
+
+  companion object {
+    const val BACK = "back"
   }
 
   override fun switchTab(tab: Tab) = Unit
@@ -261,6 +270,20 @@ class AddClipScreenTest {
     compose.waitForIdle()
     assertThat(registry.launched).hasSize(1)
     assertThat(picked.inspected).hasSize(1)
+  }
+
+  @Test
+  fun seeRequestsPutsRequestsInTheFinishedFormsPlace() {
+    // Left below Requests, this entry would share its content key with the next "Add a clip" (an equal AddClipKey),
+    // which would then show this form's "Added" panel (the queue torture suite's AddClipFromRequestsTest).
+    clipboard.text = "https://youtu.be/abc"
+    route()
+    compose.onNodeWithTag(RequestsTags.ADD_PASTE).performClick()
+    compose.onNodeWithTag(RequestsTags.ADD_SUBMIT).performScrollTo().performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag(RequestsTags.ADD_SEE_REQUESTS).performScrollTo().performClick()
+
+    assertThat(navigator.calls).containsExactly(RecordingNavigator.BACK, RequestsKey).inOrder()
   }
 
   @Test

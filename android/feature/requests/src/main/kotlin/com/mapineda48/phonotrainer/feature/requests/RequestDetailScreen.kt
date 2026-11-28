@@ -203,18 +203,19 @@ private fun bareLink(link: String): String = link.trim().substringAfter("://").r
 private fun sourceLine(state: RequestDetailUiState, request: Request): String {
   val resources = LocalResources.current
   val length = RequestDetailRules.length(request.durationS)
+  val separator = stringResource(R.string.detail_separator)
   return when (request.kind) {
     RequestKind.LINK -> listOfNotNull(
       stringResource(RequestRowCopy.siteWord(request.site)),
       request.link?.let { if (state.linkExpanded) it.trim() else RequestRowCopy.shortLink(it) },
       length,
-    ).joinToString(" · ")
+    ).joinToString(separator)
     RequestKind.FILE -> listOfNotNull(
       request.fileName?.takeIf { it.isNotBlank() && it != request.title },
       stringResource(if (RequestRowCopy.isVideo(request) == false) R.string.add_file_kind_audio else R.string.add_file_kind_video),
       request.fileBytes?.takeIf { it > 0 }?.let { RequestRowCopy.bytes(it, resources) },
       length,
-    ).joinToString(" · ")
+    ).joinToString(separator)
   }
 }
 
@@ -422,7 +423,8 @@ private fun StageRow(stage: RequestStageState, number: Int) {
   val colors = PhonoTheme.colors
   val current = stage.state == StepState.CURRENT
   val name = stringResource(RequestRowStages.name(stage.stage))
-  val status = listOfNotNull(stringResource(RequestRowStages.statusWord(stage.state)), stage.detail).joinToString(" · ")
+  val status = listOfNotNull(stringResource(RequestRowStages.statusWord(stage.state)), stage.detail)
+    .joinToString(stringResource(R.string.detail_separator))
   Row(
     modifier = Modifier
       .fillMaxWidth()

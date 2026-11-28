@@ -110,8 +110,8 @@ internal class SyncOrchestrator @Inject constructor(
     }
     meta.setWifiBackoffMs(0)
     // 2. Outbox, 3. links: before any listing, so a cancel reaches the computer before new requests (F-20-AC5).
-    if (guarded("sync.send_failed", false) { sender.get().sendOperations().blocked }) return PassOutcome.Blocked
-    if (guarded("sync.send_failed", false) { sender.get().sendLinks().blocked }) return PassOutcome.Blocked
+    if (guarded("sync.send_failed", false) { sender.get().sendOperations().blocked }) return sendBlocked()
+    if (guarded("sync.send_failed", false) { sender.get().sendLinks().blocked }) return sendBlocked()
     // 4. Listing.
     val library = when (val answer = client.library()) {
       is ApiResult.Ok -> answer.value
@@ -160,6 +160,16 @@ internal class SyncOrchestrator @Inject constructor(
       if (outcome == IndexOutcome.Corrupt) log.w("sync.clip_data_corrupt")
       downloader.markOnPhoneIfComplete(id)
     }
+  }
+
+  /**
+   * A send met a queue-wide pause (the credential rejected, phone access off, an update needed): the probe says which,
+   * as for a refused listing, so the status shows it ("Connect again") even while the open job channel would keep it
+   * "Connected" (QT-8).
+   */
+  private suspend fun sendBlocked(): PassOutcome {
+    status.checkNow()
+    return PassOutcome.Blocked
   }
 
   private suspend fun refused(answer: ApiResult.Refused): PassOutcome {

@@ -197,7 +197,10 @@ private suspend fun intakeProgress(core: QueueCore, live: QueueLive, id: String?
 
 /**
  * The uploads (`uploads`, architecture 8.5): a visible transfer when the learner started it in the foreground (it may
- * then send files of any size), ordinary background work otherwise, where a file starts only if it fits one run.
+ * then send files of any size), ordinary background work otherwise, where a file starts only if it fits one run. The
+ * visible transfer starts with the run's first file, not with the run ([UploadForeground.starting]), and only if the app
+ * is in the foreground then: a run that finds nothing to send (one appended behind the run that sent everything) never
+ * starts the `dataSync` service or shows "Transfers" (spec F-23).
  */
 @HiltWorker
 internal class UploadWorker @AssistedInject constructor(
@@ -209,10 +212,7 @@ internal class UploadWorker @AssistedInject constructor(
   private val log: PhonoLog,
 ) : CoroutineWorker(context, params) {
   override suspend fun doWork(): Result {
-    val foreground = WorkerForeground()
-    if (inputData.getBoolean(QueueWorkNames.KEY_USER_VISIBLE, false) && visibility.visible()) {
-      foreground.promote(TransferProgress(title = "", doneBytes = 0, totalBytes = null, items = 1))
-    }
+    val foreground = WorkerForeground(userVisible = inputData.getBoolean(QueueWorkNames.KEY_USER_VISIBLE, false))
     return try {
       uploader.run(foreground)
       Result.success()
@@ -229,11 +229,19 @@ internal class UploadWorker @AssistedInject constructor(
     TransferProgress(title = "", doneBytes = 0, totalBytes = null, items = 1),
   )
 
-  private inner class WorkerForeground : UploadForeground {
+  private inner class WorkerForeground(private val userVisible: Boolean) : UploadForeground {
     private var promoted = false
     private var permissionMissingLogged = false
+    private var askedAtStart = false
 
     override fun appVisible(): Boolean = visibility.visible()
+
+    override suspend fun starting(progress: TransferProgress) {
+      // Asked once, at the first file that starts while the app is in the foreground (read now, not when the run began).
+      if (!userVisible || promoted || askedAtStart || !visibility.visible()) return
+      askedAtStart = true
+      promote(progress)
+    }
 
     override suspend fun promote(progress: TransferProgress): Boolean {
       if (promoted) return true

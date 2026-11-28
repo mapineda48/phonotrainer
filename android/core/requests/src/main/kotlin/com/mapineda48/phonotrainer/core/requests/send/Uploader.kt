@@ -55,6 +55,13 @@ internal interface UploadForeground {
   fun appVisible(): Boolean
 
   /**
+   * The upload of [progress]'s file starts now (its copy is here and within the computer's limit; nothing is declared
+   * yet). A run the learner started in the foreground becomes a visible transfer here, at its first file, so a run with
+   * nothing to send never starts the service or shows "Transfers" (spec F-23).
+   */
+  suspend fun starting(progress: TransferProgress)
+
+  /**
    * Runs the work as a visible transfer; false when Android does not allow it now (the app left the foreground, or on
    * Android 14 and later the app does not hold `FOREGROUND_SERVICE_DATA_SYNC`).
    */
@@ -138,6 +145,7 @@ internal class Uploader @Inject constructor(
       return Next.CONTINUE
     }
     val sha256 = row.fileSha256 ?: return Next.CONTINUE.also { core.apply(id, QueueEvent.CopyMissing) }
+    foreground.starting(progress(row, 0))
     val result = try {
       coroutineScope {
         val sending = async { send(row, copy, bytes, sha256) }
