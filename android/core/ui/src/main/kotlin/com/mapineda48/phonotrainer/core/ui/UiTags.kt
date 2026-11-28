@@ -11,4 +11,7 @@ object UiTags {
   const val LOADING = "ui.loading"
   const val EMPTY_ACTION = "ui.empty.action"
   const val CHANGE_CHIP = "ui.chip.change"
+
+  /** A `PhonoSheet`'s drag handle: a click and TalkBack's "Dismiss", "Expand" and "Collapse". */
+  const val SHEET_HANDLE = "ui.sheet.handle"
 }
