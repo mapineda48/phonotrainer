@@ -57,7 +57,7 @@ class LessonBenchmark(private val compilation: Compilation) {
   companion object {
     const val ITERATIONS = 15
 
-    /** The trace sections, named as the metrics report them (`lessonOpenMs`, `lessonOpenAgainMs`). */
+    /** The trace sections; the metrics add the mode: `lessonOpenFirstMs`, `lessonOpenAgainFirstMs`. */
     const val FIRST = "lessonOpen"
     const val AGAIN = "lessonOpenAgain"
 

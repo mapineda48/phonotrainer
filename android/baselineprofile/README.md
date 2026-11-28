@@ -32,7 +32,7 @@ What each benchmark reports (`*-benchmarkData.json`), without (`NONE`) and with 
 | --- | --- |
 | `StartupBenchmark` | `timeToInitialDisplayMs`; `timeToFullDisplayMs` once Home reports itself fully drawn |
 | `FeedBenchmark` | `gfxFrameJankPercent`, `gfxFrameTime50thPercentileMs` … `99th` (from `dumpsys gfxinfo`) |
-| `LessonBenchmark` | `lessonOpenMs` (the first lesson of a process), `lessonOpenAgainMs`: tap on the slip to the lesson's word |
+| `LessonBenchmark` | `lessonOpenFirstMs` (the first lesson of a process), `lessonOpenAgainFirstMs`: tap on the slip to the lesson's word |
 
 ## Running
 
