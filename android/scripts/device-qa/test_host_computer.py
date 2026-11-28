@@ -328,6 +328,27 @@ class Protocol(unittest.TestCase):
         registry.active = 1                            # a phone forgot this computer: its device is revoked
         self.assertEqual("phones: 1", hc.phones_line(registry))
 
+    def test_the_end_of_a_pipe_stops_the_server_and_the_end_of_a_file_does_not(self):
+        read, write = os.pipe()
+        with os.fdopen(read, encoding="utf-8") as pipe:
+            self.assertEqual(hc.PIPE, hc.input_kind(pipe))
+            os.write(write, b"status\n")
+            os.close(write)                            # the harness is gone (ended, or its Gradle daemon was killed)
+            server = StandInServer()
+            hc.operator(server, StandInStore(), StandInRegistry(active=0), hc.Console(io.StringIO()), stdin=pipe)
+            self.assertTrue(server.should_exit)
+        with tempfile.TemporaryFile("w+", encoding="utf-8") as file:
+            file.write("status\n")
+            file.seek(0)
+            self.assertEqual(hc.OTHER, hc.input_kind(file))
+            server = StandInServer()
+            hc.operator(server, StandInStore(), StandInRegistry(active=0), hc.Console(io.StringIO()), stdin=file)
+            self.assertFalse(server.should_exit, "a file read to its end is no reason to stop")
+        server = StandInServer()
+        hc.operator(server, StandInStore(), StandInRegistry(active=0), hc.Console(io.StringIO()),
+                    stdin=io.StringIO(""))
+        self.assertFalse(server.should_exit, "an input with no descriptor is not a pipe")
+
     def test_a_running_fake_computer_reads_both_status_lines(self):
         running = hc.Running.__new__(hc.Running)       # no process: the lines come from a queue, commands go nowhere
         running.lines, running.output, running.errors = queue.Queue(), [], []
@@ -371,7 +392,7 @@ class RunningFakeComputer(unittest.TestCase):
             self.assertIn(line, done.stdout)
         self.assert_nothing_left()
 
-    def test_sigterm_stops_it_cleanly_and_a_closed_pipe_does_not(self):
+    def test_sigterm_stops_it_cleanly(self):
         running = hc.Running(PYTHON, ["--parent", self.parent.name], cwd=self.start.name)
         self.addCleanup(running.stop)
         info = running.wait_ready()
@@ -381,15 +402,31 @@ class RunningFakeComputer(unittest.TestCase):
         self.assertIn(f"emulator: {hc.EMULATOR_HOST}:{info.port}", running.output)
         self.assertRegex(info.code, r"^[0-9]{6}$")
         self.assertEqual((1, 0), running.status(), "the seeded clip, and no phone paired yet")
-        running.process.stdin.close()                  # a harness that never writes commands
-        time.sleep(0.5)
-        self.assertIsNone(running.process.poll())
         hello = hc.Phone(info.host, info.port).request("GET", "/api/phone/hello", sign=False)
         self.assertEqual(200, hello.status)
         self.assertEqual(0, running.stop(signum=signal.SIGTERM))
         self.assertIn("stopped: the throwaway directory was deleted", running.output)
         self.assertEqual([], running.errors)
         self.assert_nothing_left()
+
+    def test_a_harness_that_goes_without_quit_stops_it_cleanly(self):
+        # The harness's end of the pipe closes, as when the Gradle daemon that runs it is killed. Started with the
+        # interpreter that has the server's packages, and with this one, which on Windows runs that one as a child
+        # sharing the pipe (host_computer.run_as_child) when it lacks them.
+        for python in dict.fromkeys([PYTHON, sys.executable]):
+            with self.subTest(python=python):
+                running = hc.Running(python, ["--parent", self.parent.name], cwd=self.start.name,
+                                     environ={k: v for k, v in os.environ.items() if k != hc.REEXEC_MARK})
+                self.addCleanup(running.stop)
+                info = running.wait_ready()
+                hello = hc.Phone(info.host, info.port).request("GET", "/api/phone/hello", sign=False)
+                self.assertEqual(200, hello.status)
+                running.process.stdin.close()
+                self.assertEqual(0, running.process.wait(timeout=60))
+                running.expect_line("stopped:", 30)
+                self.assertIn("stopped: the throwaway directory was deleted", running.output)
+                self.assertEqual([], running.errors)
+                self.assert_nothing_left()
 
 
 if __name__ == "__main__":

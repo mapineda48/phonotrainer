@@ -30,8 +30,11 @@ Standard output, one line each, for a harness (the pairing code goes nowhere els
     ready
 
 Standard input: `pair` prints a new pairing code, `status` two lines, the jobs and the paired phones that are not
-revoked (`jobs: 3 (done 2, error 1)`, then `phones: 1`), `quit` stops (so do Ctrl-C, SIGTERM, Ctrl-Break on Windows
-and, on a terminal, Ctrl-D).
+revoked (`jobs: 3 (done 2, error 1)`, then `phones: 1`), `quit` stops. So do Ctrl-C, SIGTERM, Ctrl-Break on Windows,
+and the end of the input when it is a terminal (Ctrl-D) or a pipe: a harness that ends or is killed without `quit` (a
+Gradle daemon that dies) closes its end of the pipe, and the fake computer stops and deletes its throwaway directory
+instead of staying behind. A file or the null device as input is read to its end, and then it keeps serving until a
+signal (`host_computer.py < /dev/null &`).
 
 Usage: host_computer.py [--port 0] [--analysis-seconds 1] [--lan [--interface NAME]] [--parent DIR] [--python PATH]
        host_computer.py --self-check   starts one, runs a phone session against it over HTTP, stops it, checks cleanup
@@ -58,6 +61,7 @@ import secrets
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -406,7 +410,10 @@ class Console:
 
     def say(self, line: str) -> None:
         with self.lock:
-            print(line, file=self.stream or sys.stdout, flush=True)
+            try:
+                print(line, file=self.stream or sys.stdout, flush=True)
+            except (OSError, ValueError):
+                pass                                   # nobody reads it any more (a harness that ended)
 
 
 def wait_for_job(store, job_id: str, statuses: set[str], timeout: float) -> str:
@@ -561,6 +568,22 @@ def new_code_line(registry) -> str:
     return f"pairing code: {registry.create_code().code} (valid for 5 minutes, single use)"
 
 
+TERMINAL, PIPE, OTHER = "terminal", "pipe", "other"
+
+
+def input_kind(stream) -> str:
+    """How the operator's input ends: a terminal (Ctrl-D), a pipe or socket (its writer closed it, as a harness's end
+    closes when the harness ends or is killed; on Windows too, where an anonymous pipe reads as a FIFO), or anything
+    else: a file or the null device, read to its end, or no descriptor at all."""
+    try:
+        if stream.isatty():
+            return TERMINAL
+        mode = os.fstat(stream.fileno()).st_mode
+    except (OSError, ValueError):
+        return OTHER
+    return PIPE if stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode) else OTHER
+
+
 def operator(server, store, registry, console: Console, stdin=None) -> None:
     """Announce readiness once the server listens, then follow the commands on standard input."""
     while not server.started and not server.should_exit:
@@ -570,16 +593,18 @@ def operator(server, store, registry, console: Console, stdin=None) -> None:
     console.say(new_code_line(registry))
     console.say("ready")
     stdin = stdin or sys.stdin
-    interactive = stdin.isatty()
+    kind = input_kind(stdin)
     while True:
         try:
             line = stdin.readline()
         except (OSError, ValueError):
-            return
+            line = ""                                  # an input that cannot be read ends like a closed one
         if not line:
-            if interactive:
-                server.should_exit = True              # Ctrl-D on a terminal
-            return                                     # a closed pipe: keep serving until a signal
+            if kind in (TERMINAL, PIPE):
+                # Ctrl-D on a terminal, or nobody writes to the pipe any more: a harness that ended without `quit`
+                # (a killed Gradle daemon closes its end) would otherwise leave this server and its directory behind.
+                server.should_exit = True
+            return                                     # a file or the null device: keep serving until a signal
         command = line.strip().lower()
         if command in ("quit", "exit", "q"):
             server.should_exit = True
@@ -765,11 +790,15 @@ class Running:
                     self.process.send_signal(signal.CTRL_BREAK_EVENT)
                 else:
                     self.process.send_signal(signum)
-            except (BrokenPipeError, OSError):
-                pass
+            except (OSError, ValueError):
+                pass                                   # its input is closed already: the wait below, then a kill
             try:
                 self.process.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
+                if WINDOWS:
+                    # Its children too: the interpreter it runs again as a child, and the one a virtual
+                    # environment's python.exe launcher starts; kill() would end only this process.
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.process.pid)], capture_output=True)
                 self.process.kill()
                 self.process.wait()
         for stream in (self.process.stdin, self.process.stdout, self.process.stderr):
