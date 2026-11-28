@@ -3,7 +3,6 @@ package com.mapineda48.phonotrainer.feature.lesson
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -20,10 +19,9 @@ import com.mapineda48.phonotrainer.core.testing.screen.ScreenVariant
  * The accessibility audit of architecture 18 (labels and 48 × 48 dp targets, the rules of `:core:testing`'s
  * `A11yAudit`) for the lesson, which scrolls and opens sheets. Each clickable node is first scrolled into view, so it
  * is measured with its real touch bounds (a minimum interactive size included) rather than the part the scroll
- * leaves visible. Two shared defects are left out and reported to the integrator (hand-off of WP-18):
- * - the drag handle of `PhonoSheet` (the wordless node with "Dismiss"; WP-17's audit leaves it out too);
- * - the options of WP-03's `SegmentedControl`, 42 dp tall inside a 48 dp row (design 9.1), which the shared rule
- *   counts per option.
+ * leaves visible. A sheet's drag handle is audited like every control: `PhonoSheet` gives it a label and a 48 × 48 dp
+ * target (CR-A11Y-1). One shared defect is left out and reported to the integrator (hand-off of WP-18): the options of
+ * WP-03's `SegmentedControl`, 42 dp tall inside a 48 dp row (design 9.1), which the shared rule counts per option.
  */
 internal object LessonAudit {
   private const val MIN_TOUCH_DP = 48f
@@ -45,13 +43,8 @@ internal object LessonAudit {
       SemanticsProperties.Selected in node.config &&
       node.size.height >= SEGMENT_DP * density.density - 1f
 
-  private fun isSheetHandle(node: SemanticsNode): Boolean =
-    SemanticsActions.Dismiss in node.config &&
-      node.config.getOrNull(SemanticsProperties.ContentDescription).isNullOrEmpty() &&
-      node.config.getOrNull(SemanticsProperties.Text).isNullOrEmpty()
-
   private fun problemOf(node: SemanticsNode, density: Density): String? {
-    if (isSheetHandle(node) || isSegment(node, density)) return null
+    if (isSegment(node, density)) return null
     val config = node.config
     val label = listOfNotNull(
       config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" "),
