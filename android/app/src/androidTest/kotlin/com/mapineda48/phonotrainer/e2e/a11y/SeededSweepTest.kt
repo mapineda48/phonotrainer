@@ -468,9 +468,9 @@ class SeededSweepTest {
       check(++mark <= MAX_COACH_MARKS) { "a coach mark is still on screen after $MAX_COACH_MARKS were dismissed" }
       val words = coachWords()
       sweep.audit("Watch, coach mark $mark ($words)")
-      // By its click action (TalkBack's double-tap): the mark is the captions' footer, so on a short whose slip and
-      // captions fill the card it waits below their fold, and a touch would need the captions scrolled to it first.
-      compose.onNodeWithTag(UiTags.COACH_GOT_IT, useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+      // A touch, as a learner gives it: the mark floats over the picture (on a portrait short, on its caption slip), on
+      // screen whatever the captions show.
+      compose.onNodeWithTag(UiTags.COACH_GOT_IT).performClick()
       compose.waitUntil(PhonoRobot.TIMEOUT_MS) { coachWords() != words }
     }
   }
