@@ -17,9 +17,12 @@ import com.mapineda48.phonotrainer.core.domain.model.TrackFallback
 import com.mapineda48.phonotrainer.core.player.feed.FeedPlayerPool
 import com.mapineda48.phonotrainer.core.player.support.PlayerHarness
 import com.mapineda48.phonotrainer.core.player.support.Noisy
+import com.mapineda48.phonotrainer.core.player.support.PlaybackThreadHold
 import com.mapineda48.phonotrainer.core.player.support.PlayerHarness.Media
+import com.mapineda48.phonotrainer.core.player.support.holdsFor
 import com.mapineda48.phonotrainer.core.player.support.onMain
 import com.mapineda48.phonotrainer.core.player.support.waitFor
+import com.mapineda48.phonotrainer.core.player.support.waitForPlaybackThread
 import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -170,7 +173,7 @@ class FeedPlayerPoolTest {
     harness.clip(job, true, 1_200L to 1_900L, 2_200L to 3_800L)
     start(harness.item(harness.media(job), 1_000, 4_000, firstSegment = 0, lastSegment = 1), autoplay = false)
     onMain { pool.seekTo(1_300) }
-    waitFor("the clip's phrases") { harness.content.data.isNotEmpty() }
+    waitFor("the clip's phrases") { pool.clipDataRead() }
     onMain {
       pool.setLoop(LoopMode.PHRASE)
       pool.play()
@@ -188,7 +191,7 @@ class FeedPlayerPoolTest {
     harness.clip(job, true, 1_200L to 1_900L, 2_200L to 3_800L)
     start(harness.item(harness.media(job), 1_000, 4_000, firstSegment = 0, lastSegment = 1), autoplay = false)
     onMain { pool.seekTo(2_500) }
-    Thread.sleep(300) // the clip's phrases load
+    waitFor("the clip's phrases") { pool.clipDataRead() }
 
     onMain { pool.replayPhrase() }
     waitFor("the replay to start") { pool.positionMs() in 2_200..2_400 && pool.state.value.playing }
@@ -239,9 +242,40 @@ class FeedPlayerPoolTest {
     Noisy.send()
 
     waitFor("the pause after the earphones were unplugged", timeoutMs = 4_000) { !pool.state.value.playing }
+    // The state says paused as soon as the player takes the pause; its position reaches where the audio stopped once
+    // the player's playback thread has applied it.
+    waitForPlaybackThread(onMain { pool.currentPlayer()!! })
     val paused = position()
-    Thread.sleep(500)
-    assertThat(position()).isEqualTo(paused) // and it does not resume by itself
+    holdsFor("the short to stay paused where the audio stopped (it does not resume by itself)", 500) {
+      pool.positionMs() == paused && !pool.state.value.playing
+    }
+    assertThat(onMain { harness.arbiter.owner.value }).isNull()
+  }
+
+  @Test
+  fun becomingNoisyPausesWhereTheAudioStoppedWhenThePlayerAppliesItLate() {
+    // A loaded phone: the state says paused before the playback thread has stopped the audio, and the position read
+    // in between is short of where it stops (becomingNoisyPauses once read 567 and then 576 on a loaded emulator).
+    harness.clip(job, true)
+    start(harness.item(harness.media(job), 0, 8_000))
+    waitPlayedPast(500)
+    val player = onMain { pool.currentPlayer()!! }
+
+    val hold = PlaybackThreadHold(player)
+    val beforeApplied = try {
+      Noisy.send()
+      waitFor("the pause after the earphones were unplugged", timeoutMs = 4_000) { !pool.state.value.playing }
+      position()
+    } finally {
+      hold.release()
+    }
+
+    waitForPlaybackThread(player)
+    val paused = position()
+    assertThat(paused).isAtLeast(beforeApplied)
+    holdsFor("the short to stay paused where the audio stopped (it does not resume by itself)", 500) {
+      pool.positionMs() == paused && !pool.state.value.playing
+    }
     assertThat(onMain { harness.arbiter.owner.value }).isNull()
   }
 
@@ -340,9 +374,10 @@ class FeedPlayerPoolTest {
     onMain { pool.setQueue(listOf(harness.item(arrived, 0, 5_000), harness.item(arrived, 5_000, 10_000, firstSegment = 1)), 0) }
 
     // The short that is playing does not switch by itself.
-    Thread.sleep(400)
+    holdsFor("the playing short to keep the mix", 400) {
+      pool.state.value.trackFallback == TrackFallback.DIALOGUE_NOT_ON_PHONE && pool.state.value.playing
+    }
     assertThat(harness.heard(pool).dominantAfter(Media.TONES)).isEqualTo(Media.MIX_HZ)
-    assertThat(onMain { pool.state.value.trackFallback }).isEqualTo(TrackFallback.DIALOGUE_NOT_ON_PHONE)
 
     onMain { pool.settle(1, autoplay = true) }
     waitFor("the next short") { pool.state.value.index == 1 && pool.positionMs() > 5_300 }
