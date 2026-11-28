@@ -748,8 +748,9 @@ class SavedList:
                 if current is not None:
                     if all(current[name] == item[name] for name in ITEM_FIELDS):
                         continue                          # the same change again
+                    # rule 5: later, or equal and an unsave (whatever the stored state)
                     wins = item["at"] > current["at"] or (
-                        item["at"] == current["at"] and current["saved"] and not item["saved"])
+                        item["at"] == current["at"] and not item["saved"])
                     if not wins:
                         outvoted.append(key)              # the stored entry is newer
                         continue

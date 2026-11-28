@@ -555,7 +555,12 @@ def test_last_change_wins_and_a_tie_keeps_the_unsave(saved_setup):
     # a save at the same time loses, and its sender is told the item's state
     lost = exchange(a, app, [change(job, at=T0 - 100)], cursor=first.json()["cursor"])
     assert items(lost) == [change(job, saved=False, at=T0 - 100)]
-    later = exchange(a, app, [change(job, at=T0 - 50)], cursor=lost.json()["cursor"])
+    # an unsave tying a stored unsave applies too (rule 5: "equal and it is an unsave")
+    other_unsave = change(job, saved=False, at=T0 - 100, label=None)
+    tied = exchange(b, app, [other_unsave], cursor=lost.json()["cursor"])
+    assert items(tied) == [other_unsave]
+    assert tied.json()["cursor"] != lost.json()["cursor"]
+    later = exchange(a, app, [change(job, at=T0 - 50)], cursor=tied.json()["cursor"])
     assert items(later) == [change(job, at=T0 - 50)]
 
 
