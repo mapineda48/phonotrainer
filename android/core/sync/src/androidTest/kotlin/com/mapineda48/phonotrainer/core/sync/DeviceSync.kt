@@ -104,7 +104,8 @@ internal class DeviceSync : AutoCloseable {
   private val removal = ClipRemoval(
     db, db.clipDao(), files, FakeClipLeases(), Provider { emptySet() }, Provider { reconciler }, FakeUserMessages(), PhonoLog.NONE,
   )
-  val catalogue = CatalogueReconciler(db, db.clipDao(), db.artifactDao(), meta, removal, FakeUserMessages(), clock, PhonoLog.NONE)
+  val catalogue =
+    CatalogueReconciler(db, db.clipDao(), db.artifactDao(), meta, removal, FakeUserMessages(), pairing, clock, PhonoLog.NONE)
   val downloader = Downloader(
     db, db.clipDao(), db.artifactDao(), files, transfer, status, pairing,
     FakeSettingsRepository().apply { state.value = state.value.copy(downloadVideos = false) },

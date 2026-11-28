@@ -77,6 +77,14 @@ interface ClipDao {
   @Query("UPDATE clip SET origin = 'FORGOTTEN_COMPUTER' WHERE origin = 'ACTIVE' AND server_id = :serverId")
   suspend fun tagForgotten(serverId: String): Int
 
+  /**
+   * This phone is paired again with the computer it forgot (spec 7.4: same server id, everything kept): that
+   * computer's `FORGOTTEN_COMPUTER` clips are its `ACTIVE` clips again, for its listings to update and delete; clips of
+   * any other computer stay forgotten. Returns how many came back.
+   */
+  @Query("UPDATE clip SET origin = 'ACTIVE' WHERE origin = 'FORGOTTEN_COMPUTER' AND server_id = :serverId")
+  suspend fun restoreForgotten(serverId: String): Int
+
   @Query("DELETE FROM clip WHERE job_id IN (:jobIds)")
   suspend fun delete(jobIds: List<String>): Int
 

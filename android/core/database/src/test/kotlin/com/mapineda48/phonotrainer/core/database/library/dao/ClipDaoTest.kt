@@ -104,6 +104,20 @@ class ClipDaoTest {
   }
 
   @Test
+  fun pairingAgainWithAForgottenComputerGivesBackOnlyThatComputersForgottenClips() = runTest {
+    clips.insert(clip("a", origin = "FORGOTTEN_COMPUTER"))
+    clips.insert(clip("a2", library = "lib_old", origin = "FORGOTTEN_COMPUTER"))
+    clips.insert(clip("b", library = "lib_b", origin = "OTHER_LIBRARY"))
+    clips.insert(clip("c", server = "srv_b", origin = "FORGOTTEN_COMPUTER"))
+
+    assertThat(clips.restoreForgotten("srv_a")).isEqualTo(2)
+
+    assertThat(clips.all().associate { it.jobId to it.origin }).containsExactly(
+      "a", "ACTIVE", "a2", "ACTIVE", "b", "OTHER_LIBRARY", "c", "FORGOTTEN_COMPUTER",
+    )
+  }
+
+  @Test
   fun theLearnersChoicesAboutThisPhonesCopy() = runTest {
     clips.insert(clip("a").copy(onPhoneAt = 9))
 
