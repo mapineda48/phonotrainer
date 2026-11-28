@@ -147,6 +147,8 @@ internal class ComputerCore(
   val truncations = mutableListOf<FaultRule>()
   val corruptions = mutableListOf<FaultRule>()
   val stalls = mutableListOf<FaultRule>()
+  /** `FakeComputer.revokeDeviceOn`: a matching request revokes every paired phone before the computer reads it. */
+  val revocations = mutableListOf<FaultRule>()
   val calls = mutableListOf<RecordedCall>()
 
   var bindHost = "127.0.0.1"
@@ -203,6 +205,9 @@ internal class ComputerCore(
     sweepIdleBodies()
     expireUploads()
     takeRule(faults, call.method, call.rawPath)?.let { return faultResponse(it) }
+    takeRule(revocations, call.method, call.rawPath)?.let {
+      devices.values.filter { it.revokedAtMillis == null }.forEach { it.revokedAtMillis = clock.nowMillis() }
+    }
     if (apiVersion < API_VERSION_CORE) return oldServer(call)
     val route = try {
       admit(call)

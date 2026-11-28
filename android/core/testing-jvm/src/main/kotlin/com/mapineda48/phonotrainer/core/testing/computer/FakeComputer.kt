@@ -252,6 +252,17 @@ class FakeComputer(
     }
   }
 
+  /**
+   * The next request whose path matches [path] (as [failNext] matches; [method] optional) revokes every paired phone
+   * just before the computer reads it, as `phonotrainer phone revoke` run at that moment would: that request, if it is
+   * signed, and every later one get `401 credential_rejected`, while the requests before it were answered as usual.
+   * A test makes one call the first to meet the revocation, where the phone's calls follow each other too closely
+   * for [revokeDevice] between them (QT-8: a file's upload, right after the listing of the pass that scheduled it).
+   */
+  fun revokeDeviceOn(path: String, method: String? = null) = locked {
+    core.revocations += FaultRule(method, path, times = 1)
+  }
+
   /** A different computer at this address (QT-11): a new server id and, by default, no paired phones. */
   fun changeServerId(forgetDevices: Boolean = true) = locked {
     core.serverId = core.newId("srv_")

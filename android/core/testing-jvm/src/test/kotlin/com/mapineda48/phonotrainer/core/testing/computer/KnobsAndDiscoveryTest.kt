@@ -224,6 +224,25 @@ class KnobsAndDiscoveryTest {
   }
 
   @Test
+  fun aRevocationSetOnARouteLandsJustBeforeTheFirstRequestThatTakesIt() {
+    val other = TestPhone(computer, computer.pairDevice("Other"))
+    computer.revokeDeviceOn("/api/phone/uploads", method = "POST")
+
+    // The requests before it are answered as usual, a GET of the same path included.
+    assertThat(phone.get("/api/phone/library").code).isEqualTo(200)
+    assertThat(phone.get("/api/phone/uploads").errorCode).isNotEqualTo("credential_rejected")
+    assertThat(computer.pairedDevices.none { it.revoked }).isTrue()
+
+    // The declaration meets the revocation, and so does everything after it, from every phone.
+    val bytes = ByteArray(1_000) { it.toByte() }
+    assertThat(phone.declare(TestPhone.newKey(), "VID_0002.mp4", bytes).errorCode).isEqualTo("credential_rejected")
+    assertThat(computer.pairedDevices.all { it.revoked }).isTrue()
+    assertThat(phone.get("/api/phone/library").errorCode).isEqualTo("credential_rejected")
+    assertThat(other.get("/api/phone/health").errorCode).isEqualTo("credential_rejected")
+    assertThat(computer.requests.last { it.path == "/api/phone/uploads" && it.method == "POST" }.status).isEqualTo(401)
+  }
+
+  @Test
   fun phoneAccessCanComeBack() {
     computer.phoneAccessOff()
     assertThat(phone.get("/api/phone/hello").json["phone_access"]!!.prim().boolean).isFalse()
