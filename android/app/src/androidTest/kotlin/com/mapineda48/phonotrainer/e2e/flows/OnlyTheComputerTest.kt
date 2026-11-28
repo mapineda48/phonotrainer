@@ -38,7 +38,7 @@ class OnlyTheComputerTest : FlowTest() {
     hilt.inject()
     runBlocking { seeder.pair() }
 
-    assertThat(ledger.hearsTheClient).isTrue()
+    assertWithMessage("the client gives its calls to the ledger (CR-NET-XAC1)").that(ledger.hearsTheClient).isTrue()
     assertThat(ledger.connections.distinct()).containsExactly(computer.address)
     assertThat(ledger.requests.map { it.path }).containsAtLeast(HELLO, PAIR, HEALTH)
     assertThat(ledger.requests.filter { it.path == PAIR }.map { it.signed }).containsExactly(false)
