@@ -22,7 +22,8 @@ in the root `README.md`, "Phone access (Android client)").
 ## Requirements
 
 - JDK 17 or newer to run Gradle (the build compiles with a JDK 17 toolchain and provisions one if it is missing).
-- The Android SDK with `ANDROID_HOME` set (or `sdk.dir` in an ignored `local.properties`): platform 37, build tools,
+- The Android SDK with `ANDROID_HOME` set (or `sdk.dir` in an ignored `local.properties`): platform 37, build tools
+  35.0.0 or newer (`zipalign -P`), the SDK Command-line Tools (`apkanalyzer`; `sdkmanager "cmdline-tools;latest"`),
   and, for the managed-device tests, the emulator and the `aosp_atd` API 36 x86_64 system image (Gradle downloads it
   on the first run). On Windows the SDK usually lives in `%LOCALAPPDATA%\Android\Sdk`, and the emulator needs the
   **Windows Hypervisor Platform** optional feature, with virtualization on in the firmware: from an administrator
@@ -45,9 +46,9 @@ Every Gradle command runs from `android/` (`.\gradlew.bat` in place of `./gradle
 
 | Command | What it does |
 |---|---|
-| `./gradlew check` | unit and Robolectric tests of every module, lint, the licence check (`verifyLicences`) and its own tests |
+| `./gradlew check` | unit and Robolectric tests of every module, lint, the licence check (`verifyLicences`) and its own tests, and the release dependency check (`verifyReleaseDependencies`) |
 | `./gradlew lintDebug` | lint with warnings as errors and no baseline (`config/lint/lint.xml` lists the few ignored checks and why) |
-| `./gradlew assembleDebug assembleRelease` | the debug APK and the R8-minified release APK |
+| `./gradlew assembleDebug assembleRelease` | the debug APK and the R8-minified release APK, which `verifyReleaseApk` then measures and checks for 16 KB pages ("Release checks") |
 | `./gradlew :core:content:verifyDidacticContent` | the bundled didactic content still matches the web client's sources |
 | `./gradlew pixel9Api36DebugAndroidTest` | the end-to-end suite of `:app` on a headless managed emulator (no phone needed) |
 | `./gradlew :qasmoke:pixel9Api36QaAndroidTest` | the black-box smoke of the release-like `qa` APK on the managed emulator |
@@ -89,6 +90,71 @@ or doubled backslashes.
 properties file kept elsewhere, pass `-Pphonotrainer.keystoreProperties=<path>`. Never commit the keystore, the
 properties file or a password; the hygiene check and `android/.gitignore` refuse them. Only release-signed builds are
 installed on the test phone, so a later release can always update it in place; `versionCode` only ever increases.
+
+## Release checks
+
+Three checks keep the release build what the spec says it is; each failure names what to change.
+
+| Check | Runs with | Fails when |
+|---|---|---|
+| `verifyReleaseDependencies` | `./gradlew check` | the release runtime classpath holds an analytics, crash-reporting, advertising, telemetry-export or cloud SDK (X-AC1): Firebase, the measuring and advertising parts of Play services, Sentry, Bugsnag, Crashlytics, Amplitude, Mixpanel, Segment, AppsFlyer, Adjust, New Relic, the OpenTelemetry exporters, the AWS and Azure SDKs and more (the denylist is `build-logic/.../release/TrackingSdkDenylist.kt`); the failure names the chain of libraries that brought it in |
+| `verifyLicences` | `./gradlew check` | the libraries, fonts and icons and `THIRD-PARTY-NOTICES.md` section 7 disagree ("Licences" below; X-AC3) |
+| `verifyReleaseApk` | every `assembleRelease` (it finalizes it) | the release APK is over 40 MB (NFR-03: file size, and download size as `apkanalyzer` estimates it), `zipalign -c -P 16 -v 4` refuses it, or a 64-bit native library has a loadable segment aligned to less than 16 KB (Android's 16 KB page sizes) |
+
+`verifyReleaseApk` stays out of `check` because it needs the R8 build; every gate that builds the release APK (the
+definition of done, `make android-check`, CI's build job) runs it. Its numbers are printed and kept in
+`app/build/reports/release/verifyReleaseApk.txt`, the list `verifyReleaseDependencies` checked in
+`app/build/reports/release/verifyReleaseDependencies.txt`.
+
+## Version N and N+1 (the update test, X-AC7)
+
+A later release must install over an earlier one and keep every request, clip and setting. To test it with one tree,
+`-Pphonotrainer.versionCode=<n>` and `-Pphonotrainer.versionName=<name>` replace `app/build.gradle.kts`'s version in
+every variant of that build, and `:app:stageReleaseApk` and `:app:stageQaApk` copy the APK to
+`app/build/outputs/apk-versions/phonotrainer-<build type>-<versionCode>-<versionName>[-unsigned].apk`, so two runs leave
+version N and version N+1 side by side:
+
+```sh
+# N, the version app/build.gradle.kts gives; then N+1, the same tree with the next versionCode
+./gradlew :app:stageReleaseApk
+./gradlew :app:stageReleaseApk -Pphonotrainer.versionCode=2 -Pphonotrainer.versionName=0.1.0-update
+```
+
+Both runs sign with the same key: release builds with the key of `keystore.properties` (or of the file
+`-Pphonotrainer.keystoreProperties` names, for example a throwaway key for an emulator), `qa` builds with this
+computer's debug key. Without `keystore.properties` the release APKs are unsigned and cannot be installed.
+
+**On the managed emulator, automated** (`:qasmoke`'s `UpdateInPlaceTest`, under the GMD lock): version N is the `qa`
+APK the managed device is given, version N+1 travels in the test APK; the test skips the Welcome and Connect's first
+run, chooses the "Color-vision friendly" palette and shares a link that waits on the unpaired phone, installs N+1 with
+`pm install -r`, and checks that the install was an update and that the app opens on Home with the palette and the
+waiting request still there.
+
+```sh
+./gradlew :app:stageQaApk -Pphonotrainer.versionCode=2 -Pphonotrainer.versionName=0.1.0-update
+python3 scripts/device-qa/gmd_lock.py -- ./gradlew :qasmoke:pixel9Api36QaAndroidTest \
+  -Pphonotrainer.updateApk=app/build/outputs/apk-versions/phonotrainer-qa-2-0.1.0-update.apk \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.mapineda48.phonotrainer.qasmoke.UpdateInPlaceTest
+```
+
+Do not pass `-Pphonotrainer.versionCode` to the second command: it would make version N the same as N+1. Without
+`-Pphonotrainer.updateApk` the runner leaves the test out (`notClass`), so a plain `:qasmoke` run is unchanged.
+
+**With downloaded clips, on an emulator and on the test phone** (QA, work-plan WP-25; on the phone only release-signed
+builds, with the release key):
+1. Build N and N+1 as above (`stageReleaseApk`), and check that both carry the same certificate:
+   `apksigner verify --print-certs <APK>` prints the same SHA-256 digest for both.
+2. Install N (`adb install <N APK>`), pair it with a computer (on an emulator, the host-side fake computer of
+   `scripts/device-qa/host_computer.py`), let at least two clips download, change a setting (for example Settings >
+   Colors), and leave at least one request waiting: stop the computer (on the phone, turn its phone access off), then
+   share something. On an emulator that may be a link; on the phone it is a local test file, never a link (QA sends
+   no link to the real computer, spec 8.7 and NFR-14). Write down the Library's clips, the Requests list and the
+   setting.
+3. Install N+1 over it: `adb install -r <N+1 APK>`. `adb shell dumpsys package com.mapineda48.phonotrainer` shows
+   the new `versionCode` and an unchanged `firstInstallTime`.
+4. Open the app: it opens on Home without the Welcome, the Library lists the same clips and plays one without a new
+   download, the Requests list has the waiting request, and the setting is as it was left. Start the computer again
+   (on the phone, phone access on): the waiting request is sent.
 
 ## Plain HTTP to your computer, and how cleartext is confined
 

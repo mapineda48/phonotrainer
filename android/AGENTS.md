@@ -43,7 +43,7 @@ place of `./gradlew` from PowerShell or cmd).
 | --- | --- |
 | `./gradlew :<module>:testDebugUnitTest` (`:<module>:test` for JVM modules) | after every change to the module |
 | `./gradlew check` and `./gradlew lintDebug` | before handing off; lint has no baseline and warnings fail it |
-| `./gradlew assembleDebug`; `./gradlew assembleRelease` | release when dependencies, R8 rules, serialization or reflection changed |
+| `./gradlew assembleDebug`; `./gradlew assembleRelease` | release when dependencies, R8 rules, serialization or reflection changed (it also runs `verifyReleaseApk`: size and 16 KB alignment, README "Release checks") |
 | `./gradlew pixel9Api36DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=com.mapineda48.phonotrainer.e2e.<area>` | when UI, navigation, persistence, DI, media or work scheduling changed |
 | `./gradlew :core:content:verifyDidacticContent` | when `:core:content` or `tools/didactic` changed |
 | `./gradlew :qasmoke:pixel9Api36QaAndroidTest` | the integrator, at merges: the release-like black-box smoke |
