@@ -75,6 +75,7 @@ internal object ClipMapping {
     shortsSeen = shortsSeen,
     shortsTotal = shortsTotal,
     addedAt = Instant.ofEpochMilli(clip.createdAt ?: clip.firstSeenAt),
+    deletedOnComputer = clip.deletedOnComputer,
   )
 
   fun availability(clip: ClipEntity, rows: List<ArtifactEntity>, context: ClipContext): ClipAvailability {
