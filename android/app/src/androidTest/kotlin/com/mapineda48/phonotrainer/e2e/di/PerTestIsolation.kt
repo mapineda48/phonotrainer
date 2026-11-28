@@ -7,6 +7,7 @@ import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.mapineda48.phonotrainer.core.common.files.FileLayout
+import com.mapineda48.phonotrainer.e2e.support.TestNotifications
 import java.util.Collections
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
@@ -15,16 +16,18 @@ import org.junit.runner.notification.RunListener
 
 /**
  * The JUnit listener `HiltTestRunner` adds to every run (architecture 21.5): before each test a fresh test WorkManager
- * (an empty in-memory work database, so no request survives from an earlier test) and no clip files (the clips an
- * earlier test's sync pass downloaded, which its in-memory library database no longer names), after each test the
- * test's application scope is cancelled (so nothing a test's singletons started keeps running into the next test) and
- * every fake computer it started is closed.
+ * (an empty in-memory work database, so no request survives from an earlier test), no clip files (the clips an
+ * earlier test's sync pass downloaded, which its in-memory library database no longer names) and notifications never
+ * allowed (an earlier test's grant taken back, [TestNotifications], so the F-23 question does not depend on which
+ * classes ran first); after each test the test's application scope is cancelled (so nothing a test's singletons
+ * started keeps running into the next test) and every fake computer it started is closed.
  */
 class PerTestIsolation : RunListener() {
   override fun testStarted(description: Description) {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     freshWorkManager(context)
     noClipFiles(context)
+    TestNotifications.takeBack(context)
   }
 
   override fun testFinished(description: Description) {
