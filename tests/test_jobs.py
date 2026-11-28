@@ -625,3 +625,24 @@ def test_job_json_is_saved_while_a_reader_holds_it_on_windows(store, media):
     store._save(job)
     assert reader.closed
     assert json.loads((job.dir / "job.json").read_text(encoding="utf-8"))["error"] == "marker"
+
+
+def test_two_jobs_made_in_the_same_second_never_share_an_id(store, monkeypatch):
+    """The 4 random digits after the second can repeat; the store draws again
+    while the id was given before or names a directory already on disk."""
+    import uuid as uuid_module
+    from datetime import datetime
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 11, 28, 12, 0, 0, tzinfo=tz)
+
+    draws = iter(["abcd", "abcd", "beef", "cafe"])
+    monkeypatch.setattr(jobs, "datetime", Frozen)
+    monkeypatch.setattr(jobs.uuid, "uuid4", lambda: uuid_module.UUID(next(draws) + "0" * 28))
+    first = store._new_id()
+    (store.root / "20261128-120000-beef").mkdir()          # a job directory left by an earlier run
+    second = store._new_id()
+    assert first == "20261128-120000-abcd"
+    assert second == "20261128-120000-cafe"

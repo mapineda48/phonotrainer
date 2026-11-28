@@ -335,6 +335,7 @@ class JobStore:
         self._download_fn = download_fn
         self._lock = threading.RLock()
         self._jobs: dict[str, Job] = {}
+        self._issued: set[str] = set()      # every id _new_id gave, until the process ends
         self._enqueue_seq = itertools.count(1)
         self._enqueue_lock = threading.Lock()
         # Idempotent creation by phones (find by key, then create) happens under
@@ -503,8 +504,18 @@ class JobStore:
 
     # --- creation ------------------------------------------------------------
     def _new_id(self) -> str:
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-        return f"{stamp}-{uuid.uuid4().hex[:4]}"
+        """A fresh job id: the UTC second plus 4 random hex digits, drawn again
+        while it names a job this store issued, knows or finds on disk (two jobs
+        made in one second would otherwise share an id one time in 65,536, and
+        the second would replace the first and share its directory)."""
+        with self._lock:
+            while True:
+                stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+                job_id = f"{stamp}-{uuid.uuid4().hex[:4]}"
+                if (job_id not in self._issued and job_id not in self._jobs
+                        and not (self.root / job_id).exists()):
+                    self._issued.add(job_id)
+                    return job_id
 
     def create(self, media_path: str | Path, options: dict | None = None,
                source: str | None = None) -> Job:
