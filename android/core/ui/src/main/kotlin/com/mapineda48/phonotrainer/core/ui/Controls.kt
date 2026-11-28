@@ -1,14 +1,19 @@
 package com.mapineda48.phonotrainer.core.ui
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.PreviewLightDark
@@ -22,6 +27,7 @@ import com.mapineda48.phonotrainer.core.designsystem.component.PhonoPreviewSurfa
 import com.mapineda48.phonotrainer.core.designsystem.component.PhonoText
 import com.mapineda48.phonotrainer.core.designsystem.component.SheetHandle
 import com.mapineda48.phonotrainer.core.designsystem.icons.PhonoIcons
+import com.mapineda48.phonotrainer.core.designsystem.theme.PhonoSizes
 import com.mapineda48.phonotrainer.core.designsystem.theme.PhonoSpacing
 import com.mapineda48.phonotrainer.core.designsystem.theme.PhonoTheme
 import com.mapineda48.phonotrainer.core.designsystem.theme.SheetShape
@@ -106,12 +112,30 @@ fun PhonoSheet(
     contentColor = colors.ink,
     tonalElevation = 0.dp,
     scrimColor = colors.scrim,
-    dragHandle = { SheetHandle() },
+    dragHandle = { SheetDragHandle() },
   ) {
     Column(
       modifier = Modifier.padding(horizontal = PhonoSpacing.gutter, vertical = PhonoSpacing.s8),
       content = content,
     )
+  }
+}
+
+/**
+ * The handle of [PhonoSheet]. Material 3 makes a modal sheet's drag handle a control (a click that expands or dismisses
+ * the sheet, and TalkBack's "Dismiss"), so the handle of design 9.9 sits in a 48 dp target and carries Material's own
+ * label, "Drag handle" (A-03, A-04; CR-A11Y-1). Material merges these semantics into its control.
+ */
+@Composable
+private fun SheetDragHandle() {
+  val label = stringResource(R.string.ui_sheet_handle)
+  Box(
+    modifier = Modifier
+      .sizeIn(minWidth = PhonoSizes.minTarget, minHeight = PhonoSizes.minTarget)
+      .semantics { contentDescription = label },
+    contentAlignment = Alignment.Center,
+  ) {
+    SheetHandle()
   }
 }
 

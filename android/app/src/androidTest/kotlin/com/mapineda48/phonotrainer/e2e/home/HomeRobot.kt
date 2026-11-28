@@ -2,6 +2,7 @@ package com.mapineda48.phonotrainer.e2e.home
 
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -103,6 +104,23 @@ class HomeRobot(private val compose: ComposeTestRule, val phono: PhonoRobot) {
   fun shelfCardTop(id: JobId): Float = compose.onNode(shelfCard(id)).fetchSemanticsNode().positionInRoot.y
 
   /**
+   * Where the page and the shelf card of [id] are now, and how tall "New on this phone" is, read in one main-thread
+   * turn, as [watchFromShelf] reads them.
+   */
+  fun shelfPlace(id: JobId): ShelfTap {
+    val page = compose.onNodeWithTag(HomeTags.PAGE).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+    val card = compose.onNode(shelfCard(id)).fetchSemanticsNode()
+    val new = newBlock()
+    var place: ShelfTap? = null
+    compose.runOnIdle { place = ShelfTap(page.value(), card.positionInRoot.y, new?.size?.height ?: 0) }
+    return checkNotNull(place)
+  }
+
+  /** "New on this phone", or null while Home does not show it. */
+  private fun newBlock(): SemanticsNode? =
+    compose.onAllNodes(hasTestTag(HomeTags.block("new"))).fetchSemanticsNodes().firstOrNull()
+
+  /**
    * "Watch" on the shelf card of [id] (F-03-AC8's play action: the card's custom action, as TalkBack offers it), after
    * scrolling the card on screen. Returns where the page and the card were at the tap, read on the main thread in the
    * same turn as the action, so no frame falls between them: Back must show the card there. A reading taken before this
@@ -115,9 +133,10 @@ class HomeRobot(private val compose: ComposeTestRule, val phono: PhonoRobot) {
     val card = compose.onNode(shelfCard(id)).fetchSemanticsNode()
     val label = app.getString(com.mapineda48.phonotrainer.core.ui.R.string.clip_watch)
     val watch = card.config[SemanticsActions.CustomActions].single { it.label == label }
+    val new = newBlock()
     var tap: ShelfTap? = null
     compose.runOnIdle {
-      tap = ShelfTap(scroll = page.value(), cardTop = card.positionInRoot.y)
+      tap = ShelfTap(page.value(), card.positionInRoot.y, new?.size?.height ?: 0)
       watch.action()
     }
     compose.waitForIdle()
@@ -146,8 +165,14 @@ class HomeRobot(private val compose: ComposeTestRule, val phono: PhonoRobot) {
     return checkNotNull(key)
   }
 
-  /** Where the page ([scroll], its scroll value) and the tapped shelf card ([cardTop], its top on screen) were at a tap. */
-  data class ShelfTap(val scroll: Float, val cardTop: Float)
+  /**
+   * Where the page ([scroll], its scroll value) and the tapped shelf card ([cardTop], its top on screen) were at a tap,
+   * and the height of "New on this phone" then ([newHeight], in pixels; 0 without it).
+   */
+  data class ShelfTap(val scroll: Float, val cardTop: Float, val newHeight: Int) {
+    /** How far down the page the card is: it grows only when the blocks above the shelf do. */
+    val inPage: Float get() = scroll + cardTop
+  }
 
   companion object {
     /** Waits that include a sync pass and the indexer. */

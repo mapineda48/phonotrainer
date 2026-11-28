@@ -227,10 +227,11 @@ internal class StatusEngine @Inject constructor(
       }
       is MachineEffect.Schedule -> {
         timerJob?.cancel()
+        // The wait is elapsed time, measured from now; the tick says which deadline it was armed for.
         timerJob = effect.at?.let { at ->
           scope.launch {
             delay(Duration.between(clock.now(), at).toMillis().coerceAtLeast(0))
-            submit(MachineInput.Tick)
+            submit(MachineInput.Tick(at))
           }
         }
       }

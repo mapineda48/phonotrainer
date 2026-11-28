@@ -38,6 +38,7 @@ import com.mapineda48.phonotrainer.core.designsystem.component.Kicker
 import com.mapineda48.phonotrainer.core.designsystem.component.LinkButton
 import com.mapineda48.phonotrainer.core.designsystem.component.PhonoSwitch
 import com.mapineda48.phonotrainer.core.designsystem.component.PhonoText
+import com.mapineda48.phonotrainer.core.designsystem.component.focusRing
 import com.mapineda48.phonotrainer.core.designsystem.icons.PhonoIcons
 import com.mapineda48.phonotrainer.core.designsystem.theme.PhonoSizes
 import com.mapineda48.phonotrainer.core.designsystem.theme.PhonoSpacing
@@ -61,9 +62,9 @@ import com.mapineda48.phonotrainer.core.ui.marks.MarkLines
 /**
  * One short of the Shorts tab (spec F-05 item 2, render `16`): the italic numeral, the spotlight chip with its word in
  * its mark ("Linking in “pick it up”") or "No labelled change here: listen to the rhythm.", the time range and the
- * count of marked words, and "Seen" (check + word) or "Next". Tapping it opens the feed In order at this short; with no
- * [onOpen] (a clip deleted on the computer, whose shorts the feed left out) it is not a control. TalkBack reads the row
- * as one sentence.
+ * count of marked words, and "Seen" (check + word) or "Next". Tapping it opens the feed In order at this short, and the
+ * keyboard sees the app's focus ring around it (design 11, A-13); with no [onOpen] (a clip deleted on the computer,
+ * whose shorts the feed left out) it is not a control. TalkBack reads the row as one sentence.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -94,6 +95,7 @@ internal fun ShortRow(row: ShortRowState, onOpen: (() -> Unit)?) {
     Row(
       modifier = Modifier
         .fillMaxWidth()
+        .then(if (onOpen != null) Modifier.focusRing() else Modifier)
         .heightIn(min = PhonoSizes.minTarget)
         .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
         .testTag(LibraryTags.short(short.id))
@@ -177,8 +179,9 @@ private fun Modifier.rowSemantics(sentence: String, open: Pair<String, () -> Uni
 
 /**
  * A row of "Changes in this clip" (spec F-05 item 4): the family icon, the change's name and practice badge, its count;
- * tapping it opens the feed in that change limited to this clip (F-05-AC1). With no [onOpen] (a clip deleted on the
- * computer) it only says what the clip has: no control and no chevron.
+ * tapping it opens the feed in that change limited to this clip (F-05-AC1), and the keyboard sees the app's focus ring
+ * around it (design 11, A-13). With no [onOpen] (a clip deleted on the computer) it only says what the clip has: no
+ * control and no chevron.
  */
 @Composable
 internal fun ChangeRow(change: ChangeRowState, onOpen: (() -> Unit)?) {
@@ -192,6 +195,7 @@ internal fun ChangeRow(change: ChangeRowState, onOpen: (() -> Unit)?) {
     Row(
       modifier = Modifier
         .fillMaxWidth()
+        .then(if (onOpen != null) Modifier.focusRing() else Modifier)
         .heightIn(min = PhonoSizes.row)
         .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
         .testTag(LibraryTags.change(change.label))
@@ -298,7 +302,8 @@ internal fun OnThisPhone(
       video?.let {
         Fact(stringResource(R.string.clip_page_size_video), ClipCardCopy.bytes(it, resources), Modifier.testTag(LibraryTags.SIZE_VIDEO))
       }
-      if (pack == null && video == null) {
+      // The same rule as the Shorts tab's note of a clip deleted on the computer, so the two tabs agree.
+      if (ClipRules.nothingStored(detail)) {
         PhonoText(stringResource(R.string.clip_page_nothing_here), style = MaterialTheme.typography.bodyMedium, color = PhonoTheme.colors.ink2)
       }
       if (!detail.deletedOnComputer) PhoneActions(clip, onKeep, onDownloadVideo, onRemoveVideo, onRemove)

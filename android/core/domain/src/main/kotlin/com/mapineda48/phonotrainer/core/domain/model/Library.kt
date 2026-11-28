@@ -54,6 +54,12 @@ data class ClipSummary(
   val shortsSeen: Int,
   val shortsTotal: Int,
   val addedAt: Instant,
+  /**
+   * Deleted on the computer while a screen holds it open: the sync engine keeps it until the learner leaves that
+   * screen (spec F-05 States, 7.9, QT-10), so its Library row and shelf card offer nothing that needs it
+   * (CR-FOLLOWUP-LIB-1). The same flag as [ClipDetail.deletedOnComputer].
+   */
+  val deletedOnComputer: Boolean = false,
 )
 
 // Work-plan Appendix A.2: library, sync and storage (WP-08, WP-15, WP-16, WP-24).

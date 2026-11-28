@@ -7,6 +7,7 @@ import com.mapineda48.phonotrainer.core.network.api.AddressPolicy
 import com.mapineda48.phonotrainer.core.network.api.AllowedPeers
 import com.mapineda48.phonotrainer.core.network.api.ArtifactTransfer
 import com.mapineda48.phonotrainer.core.network.api.ClockOffset
+import com.mapineda48.phonotrainer.core.network.api.ComputerCallObserver
 import com.mapineda48.phonotrainer.core.network.api.ComputerClient
 import com.mapineda48.phonotrainer.core.network.api.ComputerNetworkBinder
 import com.mapineda48.phonotrainer.core.network.api.JobChannel
@@ -25,12 +26,15 @@ import com.mapineda48.phonotrainer.core.network.service.ApiFactory
 import com.mapineda48.phonotrainer.core.network.signing.PairingRequestSigner
 import com.mapineda48.phonotrainer.core.network.transfer.HttpArtifactTransfer
 import dagger.Binds
+import dagger.BindsOptionalOf
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import java.util.Optional
 import javax.inject.Singleton
 import okhttp3.ConnectionPool
+import okhttp3.EventListener
 
 /**
  * The HTTP stack of architecture 5 (WP-05b). The address policy and the binder come from [NetworkPolicyModule], which
@@ -64,6 +68,7 @@ internal object NetworkModule {
     pool: ConnectionPool,
     timeouts: NetworkTimeouts,
     log: PhonoLog,
+    @ComputerCallObserver observer: Optional<EventListener.Factory>,
   ): ComputerHttp = ComputerHttp.create(
     guard = guard,
     signer = PairingRequestSigner(store, clock, clockOffset),
@@ -73,11 +78,25 @@ internal object NetworkModule {
     pool = pool,
     timeouts = timeouts,
     debugLog = HttpDebugLog.interceptor(log),
+    observer = observer.orElse(null),
   )
 
   @Provides
   @Singleton
   fun apiFactory(http: ComputerHttp): ApiFactory = ApiFactory(http)
+}
+
+/**
+ * The end-to-end test set's listener of every call (architecture 21.5, spec X-AC1): `TestNetworkModule` binds it to
+ * prove that only the fake computer's address is ever contacted. No build of the app binds one, so the client then has
+ * the guard's listener alone.
+ */
+@Module
+@InstallIn(SingletonComponent::class)
+internal interface NetworkSeams {
+  @BindsOptionalOf
+  @ComputerCallObserver
+  fun callObserver(): EventListener.Factory
 }
 
 @Module

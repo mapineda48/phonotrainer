@@ -67,6 +67,11 @@ data class RequestEntity(
   @ColumnInfo(name = "accepted_at") val acceptedAt: Long? = null,
   @ColumnInfo(name = "rerun_count", defaultValue = "0") val rerunCount: Int = 0,
   @ColumnInfo(name = "auto_rerun_used", defaultValue = "0") val autoRerunUsed: Boolean = false,
+  /**
+   * The job's last reported `separation` (server-contract 6.3: OFF, SKIPPED, or a value this app does not know), null
+   * when it reported none; kept for when the job's live facts are gone (a restart, offline "Last known").
+   */
+  @ColumnInfo(name = "job_separation") val jobSeparation: String? = null,
   /** Bytes the computer confirmed (v1-complete). */
   @ColumnInfo(name = "upload_offset") val uploadOffset: Long? = null,
   @ColumnInfo(name = "sent_at") val sentAt: Long? = null,

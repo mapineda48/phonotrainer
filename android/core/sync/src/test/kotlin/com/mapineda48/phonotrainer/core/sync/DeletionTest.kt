@@ -2,10 +2,12 @@ package com.mapineda48.phonotrainer.core.sync
 
 import com.google.common.truth.Truth.assertThat
 import com.mapineda48.phonotrainer.core.database.library.entity.ClipEntity
+import com.mapineda48.phonotrainer.core.domain.model.ClipQuery
 import com.mapineda48.phonotrainer.core.domain.model.SyncReason
 import com.mapineda48.phonotrainer.core.domain.model.UserMessageKind
 import com.mapineda48.phonotrainer.core.testing.computer.JobSeed
 import com.mapineda48.phonotrainer.core.testing.computer.JobStatus
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -43,6 +45,23 @@ class DeletionTest {
     assertThat(h.files.clipDir(id.value)!!.exists()).isFalse()
     assertThat(h.hooks.removed).containsExactly(setOf(id))
     assertThat(h.messages.posted.map { it.kind to it.args }).containsExactly(UserMessageKind.CLIPS_REMOVED to listOf("1"))
+  }
+
+  @Test
+  fun aClipDeletedOnTheComputerWhileOpenSaysSoInItsSummary() = sync { h ->
+    // CR-FOLLOWUP-LIB-2: the Library row and the Home shelf card read ClipSummary.deletedOnComputer (WP-16).
+    val id = h.computer.addFinishedClip("Ordering coffee")
+    val other = h.computer.addFinishedClip("At the station")
+    h.syncAndDownload()
+    assertThat(h.clipRepository.clips(ClipQuery()).first().map { it.deletedOnComputer }).containsExactly(false, false)
+    h.leases.open += id
+
+    h.removal.deletedOnComputer(listOf(id.value))
+
+    val listed = h.clipRepository.clips(ClipQuery()).first().associateBy { it.id }
+    assertThat(listed.getValue(id).deletedOnComputer).isTrue()
+    assertThat(listed.getValue(other).deletedOnComputer).isFalse()
+    assertThat(h.clipRepository.clip(id).first()!!.summary.deletedOnComputer).isTrue()
   }
 
   @Test

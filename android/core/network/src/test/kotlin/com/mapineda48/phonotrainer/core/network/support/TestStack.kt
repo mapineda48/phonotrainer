@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import okhttp3.Dns
+import okhttp3.EventListener
 import okhttp3.Interceptor
 
 /** The address policy of the tests: the release ranges plus the loopback the fake computer listens on. */
@@ -165,6 +166,7 @@ internal class TestStack(
   val store: InMemoryPairingStore = InMemoryPairingStore(),
   policy: AddressPolicy = LoopbackPolicy,
   phoneClock: Clock? = null,
+  observer: EventListener.Factory? = null,
 ) : AutoCloseable {
   val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   val clock: Clock = phoneClock ?: PhoneClock { computer.clock.now() }
@@ -184,6 +186,7 @@ internal class TestStack(
     timeouts = timeouts,
     debugLog = debugLog,
     dns = dns,
+    observer = observer,
   )
   val apis = ApiFactory(http)
   val client = HttpComputerClient(apis, peers, verified, clockOffset, store)

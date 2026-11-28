@@ -24,6 +24,7 @@ import com.mapineda48.phonotrainer.core.domain.model.SyncReason
 import com.mapineda48.phonotrainer.core.sync.engine.DownloadRunner
 import com.mapineda48.phonotrainer.core.sync.engine.PassOutcome
 import com.mapineda48.phonotrainer.core.sync.transfer.RunOutcome
+import com.mapineda48.phonotrainer.core.sync.transfer.RunProgress
 import com.mapineda48.phonotrainer.core.sync.work.DownloadWorker
 import com.mapineda48.phonotrainer.core.sync.work.SyncWorkNames
 import com.mapineda48.phonotrainer.core.sync.work.SyncWorker
@@ -79,11 +80,21 @@ class WorkersTest {
     visible: Boolean,
     updater: RecordingForegroundUpdater,
     runner: DownloadRunner = realRunner(),
+    foreground: SettableForeground = SettableForeground(visible),
   ): DownloadWorker = TestListenableWorkerBuilder<DownloadWorker>(context)
     .setInputData(workDataOf(SyncWorkNames.KEY_USER_VISIBLE to true))
     .setForegroundUpdater(updater)
-    .setWorkerFactory(SyncWorkerFactory({ orchestrator }, { runner }, { work }, { meta }, SettableForeground(visible), log))
+    .setWorkerFactory(SyncWorkerFactory({ orchestrator }, { runner }, { work }, { meta }, foreground, log))
     .build()
+
+  /**
+   * The harness's real download run, after the app went to [visible]: the start-up check, the probe and the plan run
+   * before the first file starts, long enough for the learner to leave the app or come back to it.
+   */
+  private fun SyncHarness.runnerAfter(app: SettableForeground, visible: Boolean) = DownloadRunner { starting, progress ->
+    app.state.value = visible
+    downloader.run(starting, progress)
+  }
 
   @Test
   fun aBackgroundSyncBringsAClipThatFinishedWhileTheAppWasClosedAndUpdatesLastSynced() = sync { h ->
@@ -155,6 +166,61 @@ class WorkersTest {
     assertThat(updater.asked.first().notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
       .isEqualTo("Ordering coffee")
     assertThat(h.clipRepository.clips(ClipQuery()).first().single().availability).isEqualTo(ClipAvailability.OnThisPhone)
+  }
+
+  @Test
+  @Config(sdk = [35])
+  fun theFirstProgressAfterThePromotionWaitsForTheIntervalInsteadOfNotifyingAgain() = sync { h ->
+    // The promotion's notification already shows the file: the progress that follows at once (the run reports each
+    // file as it starts) and any other within the next second change nothing.
+    shadowOf(context as Application).grantPermissions(Manifest.permission.FOREGROUND_SERVICE_DATA_SYNC)
+    val updater = RecordingForegroundUpdater()
+    val runner = DownloadRunner { starting, progress ->
+      val file = RunProgress("Ordering coffee", doneBytes = 0, totalBytes = 1_000, filesLeft = 1)
+      starting(file)
+      progress(file)
+      progress(file.copy(doneBytes = 500))
+      RunOutcome.DONE
+    }
+
+    assertThat(h.downloadWorker(visible = true, updater, runner).doWork()).isEqualTo(ListenableWorker.Result.success())
+
+    assertThat(updater.asked).hasSize(1)
+  }
+
+  @Test
+  @Config(sdk = [35])
+  fun aVisibleRunWhoseAppLeftTheForegroundBeforeItsFirstFileNeverAsksForTheService() = sync { h ->
+    // Past Android's grace period the service would be refused: the foreground is read as the file starts, not when
+    // the run started, and the download still happens as ordinary work.
+    shadowOf(context as Application).grantPermissions(Manifest.permission.FOREGROUND_SERVICE_DATA_SYNC)
+    h.computer.addFinishedClip("Ordering coffee", video = false)
+    h.orchestrator.pass(SyncReason.PAIRED, userVisible = true)
+    val app = SettableForeground(visible = true)
+    val updater = RecordingForegroundUpdater()
+
+    h.downloadWorker(visible = true, updater, h.runnerAfter(app, visible = false), app).doWork()
+
+    assertThat(updater.asked).isEmpty()
+    assertThat(h.clipRepository.clips(ClipQuery()).first().single().availability).isEqualTo(ClipAvailability.OnThisPhone)
+  }
+
+  @Test
+  @Config(sdk = [35])
+  fun aVisibleRunAsksForTheServiceWhenTheAppIsInTheForegroundAsItsFileStarts() = sync { h ->
+    // The learner started it from the app, which was in the background when WorkManager started the run and is in the
+    // foreground again when its file starts: then it may become a visible transfer.
+    shadowOf(context as Application).grantPermissions(Manifest.permission.FOREGROUND_SERVICE_DATA_SYNC)
+    h.computer.addFinishedClip("Ordering coffee", video = false)
+    h.orchestrator.pass(SyncReason.PAIRED, userVisible = true)
+    val app = SettableForeground(visible = false)
+    val updater = RecordingForegroundUpdater()
+
+    h.downloadWorker(visible = false, updater, h.runnerAfter(app, visible = true), app).doWork()
+
+    assertThat(updater.asked).isNotEmpty()
+    assertThat(updater.asked.first().notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+      .isEqualTo("Ordering coffee")
   }
 
   @Test

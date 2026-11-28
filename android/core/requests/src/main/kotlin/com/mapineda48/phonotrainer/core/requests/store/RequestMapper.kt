@@ -91,10 +91,12 @@ internal object ClipFacts {
   /**
    * The clip's length in seconds: the job's `summary.duration_s` or `media.duration_s` (server-contract 6.3), else the
    * catalogue's copy of it, else the length this phone read from its own copy of a file; null while none is known (a
-   * link before the computer reports it).
+   * link before the computer reports it). Each source counts only with a length above zero, so a summary that says 0
+   * never hides the media's length.
    */
   fun durationS(live: RemoteJob?, catalogueMs: Long?, fileMs: Long?): Double? =
-    (live?.summary?.durationS ?: live?.media?.durationS)?.takeIf { it > 0 }
+    live?.summary?.durationS?.takeIf { it > 0 }
+      ?: live?.media?.durationS?.takeIf { it > 0 }
       ?: catalogueMs?.takeIf { it > 0 }?.let { it / MILLIS_PER_SECOND }
       ?: fileMs?.takeIf { it > 0 }?.let { it / MILLIS_PER_SECOND }
 
@@ -102,14 +104,15 @@ internal object ClipFacts {
    * The job's `separation` (server-contract 6.3): [SeparationNote.OFF] when the option was off,
    * [SeparationNote.SKIPPED] when the computer skipped it, [SeparationNote.UNKNOWN] for a value this app does not know,
    * null when it ran or is still to come. For a finished job `analysis.dialogue_separation` is authoritative; without
-   * the job's live facts, the request's own [separateDialogue] and the catalogue's "separation applied" of a finished
-   * job say it.
+   * the job's live facts, the request's own [separateDialogue], the catalogue's "separation applied" of a finished job,
+   * and else the note the job last reported ([stored], kept with the request, CR-WP22-3) say it.
    */
   fun separation(
     separateDialogue: Boolean,
     live: RemoteJob?,
     catalogueStatus: String?,
     catalogueApplied: Boolean?,
+    stored: String? = null,
   ): SeparationNote? {
     if (live != null) {
       val analysis = live.analysis
@@ -122,8 +125,8 @@ internal object ClipFacts {
     }
     return when {
       !separateDialogue -> SeparationNote.OFF
-      catalogueStatus == RemoteStatus.DONE.name && catalogueApplied == false -> SeparationNote.SKIPPED
-      else -> null
+      catalogueStatus == RemoteStatus.DONE.name -> if (catalogueApplied == false) SeparationNote.SKIPPED else null
+      else -> stored?.let { name -> SeparationNote.entries.firstOrNull { it.name == name } ?: SeparationNote.UNKNOWN }
     }
   }
 }
@@ -138,7 +141,7 @@ internal class RequestMapper(private val words: RequestWords) {
     // A clip that started to come to this phone reads "Getting it on this phone" before its row says so.
     val state = if (stored == RequestState.READY_ON_COMPUTER && view.packTransfers > 0) RequestState.GETTING_ON_PHONE else stored
     val live = row.jobId?.let(facts.jobs::get)
-    val separation = ClipFacts.separation(row.separateDialogue, live, view.jobStatus, view.jobHasDialogue)
+    val separation = ClipFacts.separation(row.separateDialogue, live, view.jobStatus, view.jobHasDialogue, row.jobSeparation)
     val connected = facts.status is ComputerStatus.Connected
     val copyKept = row.copyComplete && row.copyFile != null
     val actionFacts = ActionFacts(

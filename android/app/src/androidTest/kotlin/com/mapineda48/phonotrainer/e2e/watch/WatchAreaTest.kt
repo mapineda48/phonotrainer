@@ -16,9 +16,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import com.google.common.truth.Truth.assertThat
 import com.mapineda48.phonotrainer.core.common.log.PhonoLog
-import com.mapineda48.phonotrainer.core.domain.api.ProgressRepository
 import com.mapineda48.phonotrainer.core.domain.api.SettingsRepository
-import com.mapineda48.phonotrainer.core.domain.api.ShortRepository
 import com.mapineda48.phonotrainer.core.domain.model.JobId
 import com.mapineda48.phonotrainer.core.domain.model.MotionChoice
 import com.mapineda48.phonotrainer.core.domain.model.Track
@@ -38,7 +36,6 @@ import com.mapineda48.phonotrainer.feature.watch.WatchTags
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import javax.inject.Inject
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Rule
@@ -72,9 +69,6 @@ class WatchAreaTest {
 
   @Inject lateinit var log: PhonoLog
 
-  @Inject lateinit var shorts: ShortRepository
-
-  @Inject lateinit var progress: ProgressRepository
 
   private val phono = PhonoRobot(compose)
   private val watch = WatchRobot(compose, phono)
@@ -204,12 +198,7 @@ class WatchAreaTest {
     var withSpotlight = 0
     start(before = {
       val id = seed("replay", phrases = SHORT_CLIP_PHRASES)
-      val all = shorts.shorts(id).first()
-      all.forEach { short ->
-        val length = (short.playEndMs - short.playStartMs).coerceAtLeast(1)
-        progress.recordPlayed(short.id, playedMs = length, lengthMs = length)
-      }
-      withSpotlight = all.count { it.spotlight != null }
+      withSpotlight = seeder.markSeen(id).count { it.spotlight != null }
     })
     assertThat(withSpotlight).isGreaterThan(0)
     phono.open(WatchKey(FeedStart.TodaySet))

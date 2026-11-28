@@ -776,6 +776,9 @@ interface ClockOffset { val offsetS: StateFlow<Long>; fun update(serverTime: Lon
 interface ComputerNetworkBinder { fun bind(networkHandle: Long?) }  // fed by :core:connectivity with Network.getNetworkHandle();
                                                  // :core:network rebuilds the Network with Network.fromNetworkHandle (API 28+),
                                                  // so the API stays JVM and no core module depends on :core:network
+@Qualifier annotation class ComputerCallObserver // qualifies an optional okhttp3.EventListener.Factory that :core:network adds to
+                                                 // every call after the cleartext guard's listener; only the end-to-end test set
+                                                 // binds it (its NetworkLedger, X-AC1, decisions I-25; CR-NET-XAC1)
 ```
 
 ### 4.4 Extension points in `:core:ui` (`ui/extension/`, bound with `@BindsOptionalOf`)

@@ -39,6 +39,9 @@ enum class ClipNotice {
   OLDER_RULES,
 }
 
+/** What a Shorts tab with no row says ([ClipRules.shortsNote]). */
+internal enum class ShortsNote { COMES_WITH_CLIP, NO_SHORTS_YET, NOTHING_STORED, SHORTS_NOT_HERE }
+
 /** One row of the Shorts tab (spec F-05 item 2). [words] is the spotlight's text when the clip data is readable. */
 @Immutable
 internal data class ShortRowState(
@@ -147,6 +150,30 @@ internal object ClipRules {
     return when (audio?.state) {
       ArtifactLocalState.DOWNLOADING, ArtifactLocalState.PAUSED -> audio.percent ?: bringing.percent
       else -> bringing.percent
+    }
+  }
+
+  /**
+   * Nothing of the clip is stored on this phone: no verified file of its study pack and no video. The "On this phone"
+   * block then says "Nothing of this clip is on this phone.", and only then does the Shorts tab of a clip deleted on
+   * the computer say so too: a clip deleted while its study pack came may have its clip data here, sized in that block,
+   * but never its shorts, since the corpus no longer indexes it.
+   */
+  fun nothingStored(detail: ClipDetail): Boolean = (detail.studyPackBytes ?: 0) <= 0 && (detail.videoBytes ?: 0) <= 0
+
+  /**
+   * The sentence of a Shorts tab that has no row, or null while it has rows or is still reading them: "The transcript
+   * comes with the clip." (not on this phone yet) or "This clip has no shorts yet."; for a clip deleted on the computer,
+   * which never gets them, "Nothing of this clip is on this phone." when the "On this phone" block says the same
+   * ([nothingStored]), otherwise "This clip's shorts aren't on this phone.".
+   */
+  fun shortsNote(detail: ClipDetail?, shorts: ShortsState): ShortsNote? {
+    val empty = shorts == ShortsState.NotHere || (shorts as? ShortsState.Ready)?.rows?.isEmpty() == true
+    return when {
+      !empty -> null
+      detail?.deletedOnComputer == true -> if (nothingStored(detail)) ShortsNote.NOTHING_STORED else ShortsNote.SHORTS_NOT_HERE
+      shorts == ShortsState.NotHere -> ShortsNote.COMES_WITH_CLIP
+      else -> ShortsNote.NO_SHORTS_YET
     }
   }
 

@@ -1850,15 +1850,17 @@ host_fake_computer (complete).
   - the download function raises `DownloadError("downloads are disabled on the fake computer")`, so no link can ever
     reach a site (spec D-36), whatever a test does;
   - it seeds one finished synthetic clip (imported through the store, not through HTTP) and prints a pairing code to
-    stdout for the test harness, which passes it to the instrumented test as a run argument; it is never written to
-    a file;
+    stdout (and a new one for each `pair` on its standard input) for the test harness, which hands each instrumented
+    test a fresh code on request (`:qasmoke`'s harness, decisions I-36); it is never written to a file;
   - `create_app(phone=…)`, `PhoneSettings` and the `JobStore` seams are a stable entry point that WP-01 keeps
     importable (10.1); `test_host_fake_computer.py` (11.3) guards it.
 - The smoke test pairs through the manual address `10.0.2.2:<port>` (the emulator's alias of the host's loopback;
   discovery does not cross the emulator's network), probes, lists, downloads and verifies the seeded clip's study
   pack, uploads a synthetic two-second WAV, cancels the job it created and waits for `cancelled`, re-runs it, cancels
-  the re-run and waits for `cancelled`, deletes it (a `cancelled` job is deletable, 6.7), and unpairs. It never sends a
-  link. Every [emulator] step of device QA (work-plan WP-25) uses the same host-side fake computer.
+  the re-run and waits for `cancelled`, deletes it (a `cancelled` job is deletable, 6.7), and unpairs. It runs in
+  `:qasmoke` on the `qa` APK (architecture 21.6). This sequence never sends a link; `:qasmoke`'s separate link test
+  sends one on the reserved `.example` domain, which the fake computer's downloader refuses before any connection
+  (spec D-36). Every [emulator] step of device QA (work-plan WP-25) uses the same host-side fake computer.
 - One optional run with the real pipeline (`phonotrainer ui --phone-access` on a throwaway workspace, configuration
   directory and working directory, local files only) is part of WP-25's real-computer pass, never of CI.
 - **Complete (CR-01)**. `FakeComputer` gains 6.11 and 6.12 with the same codes and merge rules, the capability flags,

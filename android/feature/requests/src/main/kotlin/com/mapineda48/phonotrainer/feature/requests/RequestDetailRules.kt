@@ -26,8 +26,11 @@ internal enum class Milestone(@StringRes val label: Int, @DrawableRes val icon: 
 /** One milestone as the timeline draws it: done (with its time), current (since its time) or next. */
 internal data class MilestoneRow(val milestone: Milestone, val state: StepState, val at: Instant?)
 
-/** The rules of the request detail (spec F-20 item 2; design 10.2 P-04, render `18`). Pure. */
-internal object RequestDetailRules {
+/**
+ * The rules of the request detail (spec F-20 item 2; design 10.2 P-04, render `18`). Pure. Public for the end-to-end
+ * tests, which read a line as the screen writes it ([length]); the rest stays inside the module.
+ */
+object RequestDetailRules {
   /**
    * The milestone timeline of [request]: "Added on this phone" → "Sent to your computer" → "Waiting in line" →
    * "Analyzing" → "Ready on your computer" → "On this phone", each with its time from `Request.createdAt` and
@@ -35,7 +38,7 @@ internal object RequestDetailRules {
    * something happens there (preparing the file, sending, in line, analyzing, getting it on this phone); the rest are
    * next. A failure or a cancel keeps what it reached, with nothing current.
    */
-  fun timeline(request: Request): List<MilestoneRow> {
+  internal fun timeline(request: Request): List<MilestoneRow> {
     val times = mapOf(
       Milestone.ADDED to request.createdAt,
       Milestone.SENT to request.timeline.sentAt,
@@ -74,14 +77,14 @@ internal object RequestDetailRules {
   }
 
   /** Whether "What your computer is doing" shows: the computer has (or is about to start again) the analysis. */
-  fun showsStages(request: Request, failure: Boolean): Boolean {
+  internal fun showsStages(request: Request, failure: Boolean): Boolean {
     if (failure) return false
     if (request.rerunPending) return true
     return request.state in ACCEPTED
   }
 
   /** Whether the estimate and the first-run note show: it is on the computer and not done yet. */
-  fun onComputer(request: Request): Boolean =
+  internal fun onComputer(request: Request): Boolean =
     request.rerunPending || request.state == RequestState.SENT || request.state == RequestState.IN_LINE ||
       request.state == RequestState.ANALYZING
 
@@ -90,18 +93,18 @@ internal object RequestDetailRules {
    * takes about as long as the clip (about 4 min)."; before that, for a link, "…once it's downloaded."; for a file
    * whose duration is unknown, nothing.
    */
-  fun estimateMinutes(durationS: Double?): Int? =
+  internal fun estimateMinutes(durationS: Double?): Int? =
     durationS?.takeIf { it > 0 }?.let { ((it + SECONDS_PER_MINUTE - 1) / SECONDS_PER_MINUTE).toInt().coerceAtLeast(1) }
 
   /** Whether the link-only estimate line applies: a link whose duration is not known yet. */
-  fun linkEstimate(request: Request): Boolean = request.kind == RequestKind.LINK && estimateMinutes(request.durationS) == null
+  internal fun linkEstimate(request: Request): Boolean = request.kind == RequestKind.LINK && estimateMinutes(request.durationS) == null
 
   /** The clip's length on the source line (spec F-20 item 2): "4:10", "1:02:03"; null while it is not known. */
   fun length(durationS: Double?): String? =
     durationS?.takeIf { it > 0 }?.let { duration((it * MILLIS_PER_SECOND).toLong()) }
 
   /** A milestone's time: "9:02" today, "Oct 9, 9:02" on another day (in the learner's zone). */
-  fun time(at: Instant, now: Instant, zone: ZoneId): String {
+  internal fun time(at: Instant, now: Instant, zone: ZoneId): String {
     val local = at.atZone(zone)
     val sameDay = local.toLocalDate() == now.atZone(zone).toLocalDate()
     return (if (sameDay) TODAY else OTHER_DAY).format(local)

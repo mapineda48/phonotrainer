@@ -70,8 +70,12 @@ internal sealed interface MachineInput {
 
   data object ChannelAlive : MachineInput
 
-  /** The time of the next scheduled step has come. */
-  data object Tick : MachineInput
+  /**
+   * The timer armed for [due] ([MachineEffect.Schedule]) has run out. The timer counts elapsed time, so when [due] is
+   * the deadline the machine is waiting for, it is reached whatever the wall clock says: a clock set back, or the
+   * end-to-end tests' clock that only tests move, never holds "Checking" past its 5 s re-probe (SC-10).
+   */
+  data class Tick(val due: Instant) : MachineInput
 }
 
 /** What the effect runner does after a step, in order. */
@@ -84,7 +88,7 @@ internal sealed interface MachineEffect {
 
   data object CancelRediscovery : MachineEffect
 
-  /** Wake the machine with [MachineInput.Tick] at [at]; null: nothing is scheduled. */
+  /** Wake the machine with [MachineInput.Tick] once the time until [at] has elapsed; null: nothing is scheduled. */
   data class Schedule(val at: Instant?) : MachineEffect
 
   /** A polite announcement of a transition to `Connected`, `Offline` or `NotReachable` (spec 7.5, A-04). */
@@ -162,7 +166,9 @@ internal data class Transition(val state: MachineState, val effects: List<Machin
  *    versions → `ComputerTooOld` / `AppTooOld`; phone access off or not approved → `NotReachable` with
  *    `PhoneAccessOff`; a VPN that blocks the binding → `NotReachable` with `VpnBlocks`.
  * 6. Probes on start, resume and network change; every 30 s in the foreground while anything is pending, every 2 min
- *    otherwise; on demand ("Check now", before sends); in the background only on demand, never on mobile data.
+ *    otherwise; on demand ("Check now", before sends); in the background only on demand, never on mobile data. These
+ *    intervals, the 5 s re-probe and the 10 s of `Looking` are elapsed time: a deadline is reached when its timer runs
+ *    out ([MachineInput.Tick]), even if the wall clock was set back meanwhile.
  * 7. Announcements only for transitions to `Connected`, `Offline` and `NotReachable`, and never twice in a row for the
  *    same one (`Connected` → `Checking` → `Connected` says nothing: "no flicker").
  */
@@ -180,10 +186,10 @@ internal object ProbeMachine {
       is MachineInput.RediscoveryDone -> step.rediscoveryDone(input.id, input.result)
       MachineInput.ChannelLost -> step.channelLost()
       MachineInput.ChannelAlive -> step.channelAlive()
-      MachineInput.Tick -> step.tick()
+      is MachineInput.Tick -> step.tick(input.due)
     }
-    // A tick always re-arms the timer: a deadline the wall clock has not reached yet (the clock was set back) waits on.
-    return step.finish(state, rearm = input == MachineInput.Tick)
+    // A tick always re-arms the timer: a tick of a timer that was replaced just before it ran out fires nothing early.
+    return step.finish(state, rearm = input is MachineInput.Tick)
   }
 
   /** A failure the computer's address may explain, so a re-discovery is worth it (not a VPN, not phone access). */
@@ -340,16 +346,23 @@ internal object ProbeMachine {
       if (s.status is ComputerStatus.Connected) s = s.copy(lastSeen = now)
     }
 
-    fun tick() {
-      val until = s.lookingUntil
-      if (until != null && !now.isBefore(until)) {
+    /**
+     * The timer for [due] ran out. When [due] is the deadline the machine waits for, that much time has elapsed since
+     * it was armed, so the deadlines up to it have come even if the wall clock is behind (set back, or not moving); a
+     * tick of an earlier timer, replaced since, is measured on the wall clock alone. What is due is decided before
+     * anything is done: ending `Looking` schedules the next probe from the wall clock, and that one is not due yet.
+     */
+    fun tick(due: Instant) {
+      val reached = if (due == s.wakeAt) maxOf(now, due) else now
+      val lookingEnds = s.lookingUntil?.let { !reached.isBefore(it) } == true
+      val probeDue = s.probeAt?.takeUnless { reached.isBefore(it) }
+      if (lookingEnds) {
         s = s.copy(lookingUntil = null)
         if (s.status == ComputerStatus.Looking) afterFailedLook()
       }
-      val at = s.probeAt
-      if (at != null && !now.isBefore(at)) {
+      if (probeDue != null && s.probeAt == probeDue) {
         s = s.copy(probeAt = null)
-        if (s.notBefore?.isAfter(now) == true) {
+        if (s.notBefore?.isAfter(reached) == true) {
           s = s.copy(probeAt = s.notBefore)
         } else {
           startProbe()

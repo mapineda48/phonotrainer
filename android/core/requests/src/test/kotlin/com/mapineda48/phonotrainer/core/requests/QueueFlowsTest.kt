@@ -323,6 +323,70 @@ class QueueFlowsTest {
   }
 
   @Test
+  fun oneInterruptionReportedByTwoListingsIsReRunOnceAndNeverNeedsTheLearner() = queueTest { queue ->
+    // QT-5: a second listing (or the job channel) reports the same interruption before its re-run is sent.
+    val id = queue.add("https://youtu.be/abc123def45")
+    queue.sync()
+    queue.computer.progress(queue.request(id).jobId!!, JobStage.TRANSCRIBE, 40)
+    queue.reconciler.reconcile(queue.listing())
+    queue.computer.restart()
+
+    queue.reconciler.reconcile(queue.listing())
+    queue.reconciler.reconcile(queue.listing())
+
+    val request = queue.request(id)
+    assertThat(request.state).isEqualTo(RequestState.ANALYZING)
+    assertThat(request.rerunPending).isTrue()
+    assertThat(queue.repository.counts().first().needsAttention).isEqualTo(0)
+    assertThat(queue.notifier.attention).isEmpty()
+    queue.sender.sendOperations()
+    assertThat(queue.computer.requests.count { it.path.endsWith("/rerun") }).isEqualTo(1)
+    assertThat(queue.computer.jobs).hasSize(1)
+  }
+
+  @Test
+  fun theJobChannelLeavesAnInterruptionToTheListingSoTheReRunsKeepTheQueuesOrder() = queueTest { queue ->
+    // QT-12: after a restart the job channel's snapshot reports the interrupted jobs in its own order (by job id), here
+    // the reverse of the order the computer accepted them; the re-runs still go in the queue's order, once each.
+    val ids = listOf("https://youtu.be/aaaaaaaaaaa", "https://youtu.be/bbbbbbbbbbb", "https://youtu.be/ccccccccccc").map { queue.add(it) }
+    queue.sync()
+    val oldJobs = ids.map { queue.request(it).jobId!! }
+    queue.computer.restart()
+    val snapshot = queue.listing().jobs.filter { it.id in oldJobs }.sortedByDescending { oldJobs.indexOf(it.id) }
+
+    snapshot.forEach { queue.reconciler.onJob(it) }
+    ids.forEach { assertThat(queue.request(it).rerunPending).isFalse() }
+    queue.reconciler.reconcile(queue.listing())
+    ids.forEach { assertThat(queue.request(it).rerunPending).isTrue() }
+    queue.sender.sendOperations()
+
+    val reruns = queue.computer.requests.filter { it.path.endsWith("/rerun") }.map { it.path }
+    assertThat(reruns).containsExactlyElementsIn(oldJobs.map { "/api/phone/jobs/${it.value}/rerun" }).inOrder()
+    assertThat(queue.notifier.attention).isEmpty()
+  }
+
+  @Test
+  fun aReRunWhoseOldJobsDeletionArrivesWithTheAnswerKeepsItsRequest() = queueTest { queue ->
+    // QT-5, QT-12: the computer deletes the replaced job as it answers the re-run, and the job channel may deliver that
+    // `deleted` event the moment this phone records the re-run as sent.
+    val id = queue.add("https://youtu.be/abc123def45")
+    queue.sync()
+    val old = queue.request(id).jobId!!
+    queue.computer.restart()
+    queue.reconciler.reconcile(queue.listing())
+    assertThat(queue.request(id).rerunPending).isTrue()
+    queue.afterOpUpdate = { op -> if (op.kind == "RERUN" && op.state == "DONE") queue.reconciler.onJobDeleted(old) }
+
+    queue.sender.sendOperations()
+
+    val request = queue.repository.request(id).first()
+    assertThat(request).isNotNull()
+    assertThat(request!!.jobId).isNotEqualTo(old)
+    assertThat(queue.computer.job(request.jobId!!)!!.rerunOf).isEqualTo(old)
+    assertThat(request.rerunPending).isFalse()
+  }
+
+  @Test
   fun aListingFromAnotherComputerChangesNothing() = queueTest { queue ->
     val id = queue.add("https://youtu.be/abc123def45")
     queue.sync()
@@ -456,6 +520,15 @@ class QueueFlowsTest {
     queue.computer.progress(jobs.getValue(skipped), JobStage.TRANSCRIBE, 50, separationSkipped = true)
     queue.reconciler.reconcile(queue.listing())
     assertThat(queue.request(skipped).state).isEqualTo(RequestState.ANALYZING)
+    assertThat(queue.request(skipped).progress!!.separation).isEqualTo(SeparationNote.SKIPPED)
+    assertThat(queue.request(off).progress!!.separation).isEqualTo(SeparationNote.OFF)
+    assertThat(queue.request(separated).progress!!.separation).isNull()
+
+    // A restart while they still run: nothing is known live, and the catalogue cannot tell a skip from a step to come;
+    // the note the job last reported, kept with the request, still says it ("Last known").
+    queue.live.listing(emptyList())
+    queue.catalogueClip(jobs.getValue(skipped), "Skipped", null, status = "RUNNING")
+    queue.catalogueClip(jobs.getValue(separated), "Separated", null, status = "RUNNING")
     assertThat(queue.request(skipped).progress!!.separation).isEqualTo(SeparationNote.SKIPPED)
     assertThat(queue.request(off).progress!!.separation).isEqualTo(SeparationNote.OFF)
     assertThat(queue.request(separated).progress!!.separation).isNull()

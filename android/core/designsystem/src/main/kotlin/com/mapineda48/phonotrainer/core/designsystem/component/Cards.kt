@@ -9,15 +9,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -30,6 +27,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
@@ -38,6 +36,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.mapineda48.phonotrainer.core.designsystem.icons.PhonoIcons
 import com.mapineda48.phonotrainer.core.designsystem.theme.PhonoColors
@@ -105,24 +104,34 @@ fun PaperCard(
     } else {
       Modifier
     }
-    Row(
+    // The card is as tall as its content measures, never its intrinsic height: content that wraps (a FlowRow of chips)
+    // reports an intrinsic height short of what it lays out, and a card fixed at it would lose its last lines
+    // (CR-A11Y-3). So the alert bar is drawn along the measured height instead of filling a row of intrinsic height.
+    Column(
       modifier = Modifier
         .fillMaxWidth()
         .then(clickable)
         .paperDepth(colors, shape)
         .clip(shape)
         .background(colors.sheet)
-        .height(IntrinsicSize.Min),
-    ) {
-      if (variant == CardVariant.ALERT) Box(Modifier.width(4.dp).fillMaxHeight().background(colors.ink))
-      Column(
-        modifier = Modifier.weight(1f).padding(contentPadding),
-        verticalArrangement = Arrangement.spacedBy(PhonoSpacing.s10),
-        content = content,
-      )
-    }
+        .then(if (variant == CardVariant.ALERT) Modifier.alertBar(colors.ink) else Modifier)
+        .padding(contentPadding),
+      verticalArrangement = Arrangement.spacedBy(PhonoSpacing.s10),
+      content = content,
+    )
   }
 }
+
+/** The width of the alert variant's ink bar (design 9.1). */
+private val AlertBarWidth = 4.dp
+
+/** The alert variant's ink bar at the start, the card's whole height, and the room it takes from the content. */
+private fun Modifier.alertBar(ink: Color): Modifier =
+  drawBehind {
+    val width = AlertBarWidth.toPx()
+    val left = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - width
+    drawRect(ink, topLeft = Offset(left, 0f), size = Size(width, size.height))
+  }.padding(start = AlertBarWidth)
 
 @Composable
 private fun StackSheet(modifier: Modifier, degrees: Float, shape: Shape) {
@@ -172,8 +181,8 @@ fun DoubleRule(modifier: Modifier = Modifier) {
     val thick = 2.dp.toPx()
     val gap = 3.dp.toPx()
     val thin = 1.dp.toPx()
-    drawRect(ink, size = androidx.compose.ui.geometry.Size(size.width, thick))
-    drawRect(ink, topLeft = Offset(0f, thick + gap), size = androidx.compose.ui.geometry.Size(size.width, thin))
+    drawRect(ink, size = Size(size.width, thick))
+    drawRect(ink, topLeft = Offset(0f, thick + gap), size = Size(size.width, thin))
   }
 }
 

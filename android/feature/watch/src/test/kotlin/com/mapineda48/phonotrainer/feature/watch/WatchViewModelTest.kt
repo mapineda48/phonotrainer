@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation3.runtime.NavKey
 import com.google.common.truth.Truth.assertThat
+import com.mapineda48.phonotrainer.core.domain.api.ProgressRepository
 import com.mapineda48.phonotrainer.core.domain.api.SetRepository
 import com.mapineda48.phonotrainer.core.domain.model.Advice
 import com.mapineda48.phonotrainer.core.domain.model.AnswerResult
@@ -102,6 +103,15 @@ class WatchViewModelTest {
   private val sets = FakeSetRepository()
   private val setCalls = RecordingSets(sets)
   private val progress = FakeProgressRepository()
+
+  /** Every short whose played time the feed reports, in order (the fake only keeps the seen ones). */
+  private val played = mutableListOf<ShortId>()
+  private val progressCalls = object : ProgressRepository by progress {
+    override suspend fun recordPlayed(id: ShortId, playedMs: Long, lengthMs: Long) {
+      played += id
+      progress.recordPlayed(id, playedMs, lengthMs)
+    }
+  }
   private val saved = FakeSavedRepository()
   private val settings = FakeSettingsRepository()
   private val coach = FakeCoachMarkRepository()
@@ -169,7 +179,7 @@ class WatchViewModelTest {
     clips = clips,
     messages = messages,
     sets = setCalls,
-    progress = progress,
+    progress = progressCalls,
     saved = this.saved,
     settingsRepository = settings,
     coachMarks = coach,
@@ -396,7 +406,7 @@ class WatchViewModelTest {
   @Test
   fun replayTheMixOnTheNothingLeftEndCardAsksForAReplayOfTheSeenShorts() {
     arrangeClip()
-    setCalls.replay = todaySet().copy(id = 9, kind = StudySetKind.EXTRA)
+    sets.replay = todaySet().copy(id = 9, kind = StudySetKind.EXTRA)
     val vm = viewModel(FeedStart.TodaySet)
     assertThat(vm.state.value.pages).containsExactly(FeedPage.End(EndKind.NOTHING_LEFT))
     val before = vm.state.value.generation
@@ -416,7 +426,7 @@ class WatchViewModelTest {
   fun anotherSetWithNothingNewDueShowsTheNothingLeftEndCard() {
     arrangeClip()
     sets.todayState.value = todaySet(completed = true)
-    setCalls.replay = todaySet().copy(id = 9, kind = StudySetKind.EXTRA)
+    sets.replay = todaySet().copy(id = 9, kind = StudySetKind.EXTRA)
     val vm = viewModel(FeedStart.TodaySet)
     assertThat(vm.state.value.currentPage).isEqualTo(FeedPage.End(EndKind.SET_SUMMARY))
 
@@ -428,19 +438,24 @@ class WatchViewModelTest {
     assertThat(vm.state.value.empty).isNull()
   }
 
-  /** No short eligible at all (every clip gone): the replay answers null and the feed says what is missing. */
+  /**
+   * No short eligible at all (every clip gone): the replay answers null and the feed says what is missing. The empty
+   * state has no pager, so the feed asks for no scroll that nothing would ever perform.
+   */
   @Test
   fun replayTheMixWithNothingPlayableLeftShowsTheEmptyState() {
     occurrences.totalsState.value = CorpusTotals(1, 4, 20, 3)
     val vm = viewModel(FeedStart.TodaySet)
     assertThat(vm.state.value.pages).containsExactly(FeedPage.End(EndKind.NOTHING_LEFT))
-    // The end card stays while playable shorts remain.
+    // The end card stays while playable shorts remain, and its pager performs the feed's scroll.
     vm.replayMix()
     assertThat(vm.state.value.pages).containsExactly(FeedPage.End(EndKind.NOTHING_LEFT))
+    vm.state.value.scroll?.let(vm::scrolled)
     occurrences.totalsState.value = CorpusTotals(0, 0, 0, 0)
     vm.replayMix()
     assertThat(vm.state.value.empty).isEqualTo(FeedEmpty.FirstRun)
     assertThat(vm.state.value.pages).isEmpty()
+    assertThat(vm.state.value.scroll).isNull()
     assertThat(setCalls.calls).containsExactly("replayMix", "replayMix")
   }
 
@@ -564,6 +579,143 @@ class WatchViewModelTest {
     vm.onPageSettled(10)
     assertThat(content.openLeases).containsExactly(other)
     assertThat(progress.opened).containsExactly(job, other).inOrder()
+  }
+
+  /**
+   * QT-10 (spec 7.9): the feed holds its clip only while the learner is on it. Away from Watch (another tab, Home, the
+   * app in the background) it holds nothing, so a clip deleted on the computer meanwhile goes with its notice rather
+   * than once another feed replaces this one; back on the feed it holds the clip on screen again.
+   */
+  @Test
+  fun leavingTheFeedReleasesItsLeaseAndComingBackTakesItAgain() {
+    arrangeClip()
+    val vm = viewModel()
+    vm.onPageSettled(0)
+    assertThat(content.openLeases).containsExactly(job)
+
+    vm.setVisible(false)
+    assertThat(content.openLeases).isEmpty()
+
+    vm.setVisible(true)
+    assertThat(content.openLeases).containsExactly(job)
+    assertThat(content.leaseCount(job)).isEqualTo(1)
+  }
+
+  /**
+   * A clip removed while the learner was away (QT-10): back on the feed its shorts are gone at once, as at a swipe
+   * (F-06 States), and the short now in their place plays with the lease on its own clip. The removed short's visit is
+   * not reported, so no progress comes back for a clip that left the phone.
+   */
+  @Test
+  fun aClipRemovedWhileTheLearnerWasAwayLeavesTheFeedOnReturn() {
+    arrangeClip()
+    arrangeClip(other, count = 2)
+    shorts.sequenceFor = { mode -> FeedSequence(mode, shorts.shortsById.value.values.flatten(), 0) }
+    val vm = viewModel(FeedStart.ChangeMode(flapping, onlyClip = null))
+    vm.onPageSettled(0)
+    repeat(3) {
+      player.position += SeenTracker.PERIOD_MS
+      advance(SeenTracker.PERIOD_MS)
+    }
+    vm.setVisible(false)
+    shorts.shortsById.value = shorts.shortsById.value - job
+    player.commands.clear()
+
+    vm.setVisible(true)
+
+    val state = vm.state.value
+    assertThat(state.shortPages.map { it.id }).containsExactly(ShortId(other, 0), ShortId(other, 2)).inOrder()
+    assertThat(state.current).isEqualTo(0)
+    assertThat(content.openLeases).containsExactly(other)
+    assertThat(player.commands).containsAtLeast("setQueue:2:0", "setVisible:true", "settle:0:true").inOrder()
+    assertThat(played).isEmpty()
+  }
+
+  /**
+   * A configuration change (rotation, split screen, a theme or font-scale switch) recreates the activity, so Watch
+   * stops and its route leaves the composition, but the learner never left the feed (spec 5.2): the pool stops its
+   * decoders as at any stop, and the feed keeps the clip on screen leased, so a clip deleted on the computer meanwhile
+   * stays until the learner leaves (QT-10). A real leave afterwards releases it, back on the feed or not.
+   */
+  @Test
+  fun aConfigurationChangeKeepsTheClipLeasedUntilTheLearnerReallyLeaves() {
+    arrangeClip()
+    val vm = viewModel()
+    vm.onPageSettled(0)
+
+    // The recreation's stop, then its disposal of the old route.
+    vm.setVisible(false, changingConfigurations = true)
+    vm.setVisible(false, changingConfigurations = true)
+    assertThat(player.visibility).containsExactly(false)
+    assertThat(content.openLeases).containsExactly(job)
+
+    // The recreated activity starts: the same lease, not a second one.
+    vm.setVisible(true)
+    assertThat(player.visibility).containsExactly(false, true).inOrder()
+    assertThat(content.openLeases).containsExactly(job)
+    assertThat(content.leaseCount(job)).isEqualTo(1)
+
+    vm.setVisible(false)
+    assertThat(content.openLeases).isEmpty()
+
+    // A real leave right after a recreation's stop, before the feed shows again, also lets go.
+    vm.setVisible(true)
+    vm.setVisible(false, changingConfigurations = true)
+    assertThat(content.openLeases).containsExactly(job)
+    vm.setVisible(false)
+    assertThat(content.openLeases).isEmpty()
+  }
+
+  /**
+   * Back on the feed a moment too early: its removal had begun while the feed held nothing, so the clip goes although
+   * the feed took its lease again (QT-10). Its shorts leave the feed as soon as they go, as when the learner comes back
+   * after the removal, and the short now in their place plays; the gone short's visit is not reported.
+   */
+  @Test
+  fun aClipThatGoesJustAfterTheLearnerCameBackLeavesTheFeedAtOnce() {
+    arrangeClip()
+    arrangeClip(other, count = 2)
+    shorts.sequenceFor = { mode -> FeedSequence(mode, shorts.shortsById.value.values.flatten(), 0) }
+    val vm = viewModel(FeedStart.ChangeMode(flapping, onlyClip = null))
+    vm.onPageSettled(0)
+    vm.setVisible(false)
+    vm.setVisible(true)
+    repeat(3) {
+      player.position += SeenTracker.PERIOD_MS
+      advance(SeenTracker.PERIOD_MS)
+    }
+    assertThat(content.openLeases).containsExactly(job)
+    player.commands.clear()
+
+    shorts.shortsById.value = shorts.shortsById.value - job
+
+    val state = vm.state.value
+    assertThat(state.shortPages.map { it.id }).containsExactly(ShortId(other, 0), ShortId(other, 2)).inOrder()
+    assertThat(state.current).isEqualTo(0)
+    assertThat(content.openLeases).containsExactly(other)
+    assertThat(player.commands).containsAtLeast("setQueue:2:0", "settle:0:true").inOrder()
+    assertThat(played).isEmpty()
+  }
+
+  /**
+   * The rule the case above departs from (F-06 States): while the feed held the clip all along, a clip that goes
+   * anyway (not through a deletion on the computer, which waits for the lease) leaves at the next swipe, not under
+   * the learner's eyes.
+   */
+  @Test
+  fun aClipThatGoesWhileTheFeedHeldItAllAlongLeavesAtTheNextSwipe() {
+    arrangeClip()
+    arrangeClip(other, count = 2)
+    shorts.sequenceFor = { mode -> FeedSequence(mode, shorts.shortsById.value.values.flatten(), 0) }
+    val vm = viewModel(FeedStart.ChangeMode(flapping, onlyClip = null))
+    vm.onPageSettled(0)
+
+    shorts.shortsById.value = shorts.shortsById.value - job
+
+    assertThat(vm.state.value.shortPages).hasSize(12)
+    assertThat(vm.state.value.current).isEqualTo(0)
+    vm.onPageSettled(1)
+    assertThat(vm.state.value.shortPages.map { it.id }).containsExactly(ShortId(other, 0), ShortId(other, 2)).inOrder()
   }
 
   @Test
@@ -797,16 +949,15 @@ class WatchViewModelTest {
 }
 
 /**
- * The study fake as the feed sees it, recording which set call it makes. "Another set" and "Replay the mix" are two
- * calls (CR-WP14-1); [replay] is what "Replay the mix" answers, whatever the fake does for the other call.
+ * The study fake as the feed sees it, recording which set call it makes: "Another set" and "Replay the mix" are two
+ * calls (CR-WP14-1). What each answers stays the fake's ([FakeSetRepository.another], [FakeSetRepository.replay]).
  */
 private class RecordingSets(private val fake: FakeSetRepository) : SetRepository by fake {
   val calls = mutableListOf<String>()
-  var replay: StudySet? = null
 
   override suspend fun anotherSet(): StudySet? = fake.anotherSet().also { calls += "anotherSet" }
 
-  override suspend fun replayMix(): StudySet? = replay.also { calls += "replayMix" }
+  override suspend fun replayMix(): StudySet? = fake.replayMix().also { calls += "replayMix" }
 }
 
 /** The end cards' set buttons stay in the feed: no destination is involved. */

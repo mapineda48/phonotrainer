@@ -79,6 +79,25 @@ class PassTest {
   }
 
   @Test
+  fun aSendThatMeetsAQueueWidePauseLetsTheProbeSayWhichWhileTheChannelIsOpen() = sync { h ->
+    // QT-8: the computer refuses this phone as an operation or a link is sent. The open job channel let the pass skip
+    // its probe, and keeps the status "Connected" while it lives: only a probe hears "Connect again".
+    h.channel.state.value = true
+    h.sender.operations = SendReport(sent = 0, refused = 0, transient = 0, blocked = true)
+
+    assertThat(h.orchestrator.pass(SyncReason.SYNC_NOW)).isEqualTo(PassOutcome.Blocked)
+    assertThat(h.status.checks).isEqualTo(1)
+
+    h.sender.operations = SendReport(sent = 0, refused = 0, transient = 0, blocked = false)
+    h.sender.links = SendReport(sent = 0, refused = 0, transient = 0, blocked = true)
+    h.events.clear()
+
+    assertThat(h.orchestrator.pass(SyncReason.SYNC_NOW)).isEqualTo(PassOutcome.Blocked)
+    assertThat(h.status.checks).isEqualTo(2)
+    assertThat(h.events).containsExactly("operations", "links").inOrder()
+  }
+
+  @Test
   fun anOpenChannelProvesTheComputerAliveSoThePassSkipsItsProbe() = sync { h ->
     h.channel.state.value = true
 

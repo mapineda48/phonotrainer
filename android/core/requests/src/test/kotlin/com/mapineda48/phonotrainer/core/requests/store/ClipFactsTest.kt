@@ -66,6 +66,13 @@ class ClipFactsTest {
   }
 
   @Test
+  fun aSummaryThatSaysZeroNeverHidesTheMediasLength() {
+    assertThat(ClipFacts.durationS(job(summaryS = 0.0, mediaS = 260.6), null, null)).isEqualTo(260.6)
+    assertThat(ClipFacts.durationS(job(summaryS = 0.0, mediaS = 260.6), 1_000, 2_000)).isEqualTo(260.6)
+    assertThat(ClipFacts.durationS(job(summaryS = 0.0, mediaS = 0.0), 250_500, 2_000)).isEqualTo(250.5)
+  }
+
+  @Test
   fun aSeparationIsOffSkippedOrUnknownAsTheJobSaysAndAFinishedAnalysisDecides() {
     assertThat(ClipFacts.separation(true, job(separateDialogue = false, separation = SeparationNote.OFF), null, null))
       .isEqualTo(SeparationNote.OFF)
@@ -88,5 +95,16 @@ class ClipFactsTest {
     // A job not finished yet says nothing about it in the catalogue: nothing is claimed.
     assertThat(ClipFacts.separation(true, null, "RUNNING", false)).isNull()
     assertThat(ClipFacts.separation(true, null, null, null)).isNull()
+  }
+
+  @Test
+  fun withoutTheJobARunningJobsSkipIsTheNoteItLastReported() {
+    // CR-WP22-3: after a restart, or offline ("Last known"), the note kept with the request says it.
+    assertThat(ClipFacts.separation(true, null, "RUNNING", false, stored = "SKIPPED")).isEqualTo(SeparationNote.SKIPPED)
+    assertThat(ClipFacts.separation(true, null, null, null, stored = "SKIPPED")).isEqualTo(SeparationNote.SKIPPED)
+    assertThat(ClipFacts.separation(true, null, "RUNNING", false, stored = "SOMETHING_NEW")).isEqualTo(SeparationNote.UNKNOWN)
+    // A finished job's analysis still decides, and the learner's own "off" comes first.
+    assertThat(ClipFacts.separation(true, null, "DONE", true, stored = "SKIPPED")).isNull()
+    assertThat(ClipFacts.separation(false, null, "RUNNING", false, stored = "SKIPPED")).isEqualTo(SeparationNote.OFF)
   }
 }

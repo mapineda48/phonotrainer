@@ -14,6 +14,7 @@ import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.TaskAction
+import org.gradle.work.DisableCachingByDefault
 import org.gradle.kotlin.dsl.register
 
 /**
@@ -104,6 +105,7 @@ internal object ModuleRules {
 }
 
 /** Checks one module against [ModuleRules]; its report lists the dependencies it checked. */
+@DisableCachingByDefault(because = "Comparing a module's declared edges with the rules is quicker than a cache lookup")
 abstract class CheckModuleDependencies : DefaultTask() {
   @get:Input
   abstract val modulePath: Property<String>
