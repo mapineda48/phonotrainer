@@ -93,7 +93,8 @@ fun Project.registerReleaseDependencyCheck(
   classpath: Configuration,
 ): TaskProvider<VerifyReleaseDependencies> = tasks.register<VerifyReleaseDependencies>(name) {
   group = "verification"
-  description = "Fails when the release runtime classpath holds an analytics, crash-reporting, advertising or cloud SDK (X-AC1)."
+  description = "Fails when the release runtime classpath holds an analytics, crash-reporting, advertising or " +
+    "cloud SDK (X-AC1)."
   rootComponent.set(classpath.incoming.resolutionResult.rootComponent)
   classpathName.set(classpath.name)
   result.set(layout.buildDirectory.file("reports/release/$name.txt"))

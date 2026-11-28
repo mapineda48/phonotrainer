@@ -30,12 +30,14 @@ object ApkChecks {
 
   /** The byte count `apkanalyzer apk file-size` or `download-size` prints (without `-h`), or null. */
   fun parseBytes(output: String): Long? =
-    output.lines().map(String::trim).lastOrNull { it.isNotEmpty() }?.takeIf { line -> line.all(Char::isDigit) }?.toLong()
+    output.lines().map(String::trim).lastOrNull { it.isNotEmpty() }
+      ?.takeIf { line -> line.all(Char::isDigit) }?.toLong()
 
   fun sizeProblems(fileBytes: Long, downloadBytes: Long, limit: Long = MAX_INSTALL_BYTES): List<String> = buildList {
-    if (fileBytes > limit) add("The release APK is ${megabytes(fileBytes)} (${fileBytes} bytes), over NFR-03's ${megabytes(limit)}")
+    val over = "over NFR-03's ${megabytes(limit)}"
+    if (fileBytes > limit) add("The release APK is ${megabytes(fileBytes)} ($fileBytes bytes), $over")
     if (downloadBytes > limit) {
-      add("The release APK's download size is ${megabytes(downloadBytes)} (${downloadBytes} bytes), over NFR-03's ${megabytes(limit)}")
+      add("The release APK's download size is ${megabytes(downloadBytes)} ($downloadBytes bytes), $over")
     }
   }
 
@@ -65,7 +67,8 @@ object ApkChecks {
 
   /** One native library of the APK and the alignment of each of its loadable segments. */
   data class NativeLibrary(val path: String, val abi: String, val is64Bit: Boolean, val loadAlignments: List<Long>) {
-    val aligned16k: Boolean get() = loadAlignments.isNotEmpty() && loadAlignments.all { it >= PAGE_16K && it % PAGE_16K == 0L }
+    val aligned16k: Boolean
+      get() = loadAlignments.isNotEmpty() && loadAlignments.all { it >= PAGE_16K && it % PAGE_16K == 0L }
   }
 
   /** Every `lib/<abi>/<name>.so` of [apk]; a file that is not a readable ELF has no alignments. */
@@ -155,6 +158,7 @@ object ApkChecks {
   private fun newest(directories: List<File>): File? = directories.maxWithOrNull { a, b ->
     val x = a.name.split('.', '-').map { it.toIntOrNull() ?: 0 }
     val y = b.name.split('.', '-').map { it.toIntOrNull() ?: 0 }
-    (0 until maxOf(x.size, y.size)).map { x.getOrElse(it) { 0 }.compareTo(y.getOrElse(it) { 0 }) }.firstOrNull { it != 0 } ?: 0
+    (0 until maxOf(x.size, y.size)).map { x.getOrElse(it) { 0 }.compareTo(y.getOrElse(it) { 0 }) }
+      .firstOrNull { it != 0 } ?: 0
   }
 }

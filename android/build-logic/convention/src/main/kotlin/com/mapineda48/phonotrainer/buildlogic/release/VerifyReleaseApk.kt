@@ -88,14 +88,16 @@ abstract class VerifyReleaseApk : DefaultTask() {
       appendLine("Release APK ${apk.name}: versionCode ${output.versionCode}, versionName ${output.versionName}")
       appendLine(
         "Size (apkanalyzer): file ${ApkChecks.megabytes(fileBytes)} ($fileBytes bytes), download " +
-          "${ApkChecks.megabytes(downloadBytes)} ($downloadBytes bytes); NFR-03 limit ${ApkChecks.megabytes(maxBytes.get())}",
+          "${ApkChecks.megabytes(downloadBytes)} ($downloadBytes bytes); " +
+          "NFR-03 limit ${ApkChecks.megabytes(maxBytes.get())}",
       )
       appendLine(
         "zipalign -c -P 16 -v 4 (${zipalign.parentFile.name}): " +
           if (ApkChecks.zipalignProblem(zipalignExit, zipalignOutput) == null) "verification successful" else "FAILED",
       )
       ApkChecks.zipalignNativeLines(zipalignOutput).forEach { appendLine("  $it") }
-      appendLine("Native libraries (loadable segment alignment; 16 KB required for ${ApkChecks.ABIS_64_BIT.joinToString()}):")
+      val required = ApkChecks.ABIS_64_BIT.joinToString()
+      appendLine("Native libraries (loadable segment alignment; 16 KB required for $required):")
       libraries.forEach { library ->
         val aligned = if (library.aligned16k) "16 KB aligned" else "not 16 KB aligned"
         val verdict = if (library.is64Bit) aligned.replaceFirst("not", "NOT") else "$aligned; 32-bit, not required"

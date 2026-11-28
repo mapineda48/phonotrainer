@@ -42,9 +42,12 @@ abstract class StageApk : DefaultTask() {
       ?: throw GradleException("Expected one APK, found ${artifacts.elements.size}")
     val apk = File(output.outputFile)
     // The Android plugin names an APK without a signing configuration `<module>-<build type>-unsigned.apk`.
-    val name = AppVersion.stagedName(buildType.get(), output.versionCode, output.versionName, apk.name.endsWith("-unsigned.apk"))
+    val unsigned = apk.name.endsWith("-unsigned.apk")
+    val name = AppVersion.stagedName(buildType.get(), output.versionCode, output.versionName, unsigned)
     val target = destination.get().asFile.resolve(name)
     apk.copyTo(target, overwrite = true)
-    logger.lifecycle("Staged ${apk.name} (versionCode ${output.versionCode}, versionName ${output.versionName}) as $target")
+    logger.lifecycle(
+      "Staged ${apk.name} (versionCode ${output.versionCode}, versionName ${output.versionName}) as $target",
+    )
   }
 }

@@ -28,7 +28,12 @@ object TrackingSdkDenylist {
   }
 
   /** One external module of the resolved classpath, with the chain of modules that brought it in (outermost first). */
-  data class Component(val group: String, val module: String, val version: String, val via: List<String> = emptyList()) {
+  data class Component(
+    val group: String,
+    val module: String,
+    val version: String,
+    val via: List<String> = emptyList(),
+  ) {
     val coordinates: String get() = "$group:$module:$version"
   }
 

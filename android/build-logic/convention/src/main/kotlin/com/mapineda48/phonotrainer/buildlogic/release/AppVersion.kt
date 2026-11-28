@@ -46,7 +46,7 @@ object AppVersion {
    * version N and N+1 sit side by side.
    */
   fun stagedName(buildType: String, versionCode: Int?, versionName: String?, unsigned: Boolean): String =
-    "phonotrainer-$buildType-${versionCode ?: 0}-${versionName ?: "unnamed"}" + (if (unsigned) "-unsigned" else "") + ".apk"
+    "phonotrainer-$buildType-${versionCode ?: 0}-${versionName ?: "unnamed"}${if (unsigned) "-unsigned" else ""}.apk"
 
   private const val MAX_VERSION_NAME = 40
 
