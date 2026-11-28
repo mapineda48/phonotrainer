@@ -24,6 +24,7 @@ from test_phone_events import receive_until
 from phonotrainer.cli import main
 from phonotrainer.db import Corpus
 from phonotrainer.jobs import JobStore
+from phonotrainer.phone import audit as audit_mod
 from phonotrainer.phone.audit import short_id
 from phonotrainer.phone.config import ConfigDir
 from phonotrainer.phone.identity import ServerIdentity
@@ -452,13 +453,51 @@ def test_the_audit_line_shows_in_the_terminal(uvicorn_logging, phone_server, tmp
         assert secret not in text
 
 
-def test_no_audit_line_for_a_refused_deletion(phone_app, paired, phone_store, media, caplog):
+class _Collect(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.INFO)
+        self.lines: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.lines.append(record.getMessage())
+
+
+def test_no_audit_line_for_a_refused_deletion(phone_app, paired, phone_store, media):
+    # The handler sits on the audit logger itself: the app's lifespan keeps that
+    # logger out of the root logger (propagate = False), where caplog listens.
     signing, _, _ = paired
     job_id = finished_job(phone_store, media)
-    with caplog.at_level(logging.INFO, logger="phonotrainer.audit"):
-        delete_finished(signing, phone_app, job_id, library_id="lib_" + "d" * 26)
-        delete_finished(signing, phone_app, "bad-id")
-    assert [r for r in caplog.records if r.name == "phonotrainer.audit"] == []
+    collect = _Collect()
+    audit_logger = logging.getLogger("phonotrainer.audit")
+    audit_logger.addHandler(collect)
+    try:
+        refused = [
+            delete_finished(signing, phone_app, job_id, library_id="lib_" + "d" * 26),
+            delete_finished(signing, phone_app, job_id, server_id="srv_" + "d" * 26),
+            delete_finished(signing, phone_app, "bad-id"),
+        ]
+        assert [r.status_code for r in refused] == [409, 409, 400]
+        assert collect.lines == []
+        # the same handler does see an accepted deletion: the check above can fail
+        assert delete_finished(signing, phone_app, job_id).status_code == 200
+        assert [line.split(" by ")[0] for line in collect.lines] == [
+            f"Phone deletion: job {job_id} deleted"]
+    finally:
+        audit_logger.removeHandler(collect)
+
+
+def test_the_audit_logger_propagates_again_after_the_last_app_stops(monkeypatch):
+    audit_logger = logging.getLogger("phonotrainer.audit")
+    assert audit_mod._handler is None               # no app of an earlier test still runs
+    monkeypatch.setattr(audit_logger, "propagate", True)
+    before = (True, list(audit_logger.handlers))
+    audit_mod.install()
+    audit_mod.install()
+    assert audit_logger.propagate is False
+    audit_mod.uninstall()
+    assert audit_logger.propagate is False         # one app still runs
+    audit_mod.uninstall()
+    assert (audit_logger.propagate, list(audit_logger.handlers)) == before
 
 
 # --- no path in any answer (S-06) ------------------------------------------------------------

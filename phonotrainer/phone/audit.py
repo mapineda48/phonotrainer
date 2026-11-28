@@ -16,8 +16,9 @@ once. A line names no title, address, token, key or path.
 Under uvicorn's logging configuration an INFO line of a logger it does not
 configure is dropped, so the app's lifespan gives this logger its own stderr
 handler (`install()`, in every mode) and keeps it out of the root logger's
-handlers (`propagate = False`); `uninstall()` removes it at shutdown. Several
-apps in one process (the tests) share the one handler.
+handlers (`propagate = False`); `uninstall()` removes it at shutdown and gives
+the logger back the propagation it had. Several apps in one process (the tests)
+share the one handler.
 """
 
 from __future__ import annotations
@@ -46,16 +47,18 @@ class _StderrHandler(logging.StreamHandler):
 
 _handler: _StderrHandler | None = None
 _installed = 0
+_propagate = True                     # the logger's propagation before install()
 _lock = threading.Lock()
 
 
 def install() -> None:
     """Give the audit logger its stderr handler (once per process; nested
     calls are counted)."""
-    global _handler, _installed
+    global _handler, _installed, _propagate
     with _lock:
         _installed += 1
         if _handler is None:
+            _propagate = audit_log.propagate
             _handler = _StderrHandler()
             _handler.setLevel(logging.INFO)
             _handler.setFormatter(logging.Formatter("%(message)s"))
@@ -65,7 +68,8 @@ def install() -> None:
 
 
 def uninstall() -> None:
-    """Undo one `install()`; the last one removes the handler."""
+    """Undo one `install()`; the last one removes the handler and restores
+    the logger's propagation."""
     global _handler, _installed
     with _lock:
         if _installed == 0:
@@ -73,6 +77,7 @@ def uninstall() -> None:
         _installed -= 1
         if _installed == 0 and _handler is not None:
             audit_log.removeHandler(_handler)
+            audit_log.propagate = _propagate
             _handler = None
 
 
