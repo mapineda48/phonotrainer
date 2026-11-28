@@ -47,8 +47,10 @@ import com.mapineda48.phonotrainer.core.ui.R
  * forgot" / "From another library" tag; and the "More actions" button (ellipsis-vertical).
  *
  * The row opens the Clip page ([onOpen]); a long press is only a shortcut for [onMore]. TalkBack reads the row as one
- * sentence, the same words it shows ([ClipCardCopy.rowSentence]), with "Watch" and "More actions" as actions. The
- * caller's menu goes in [moreMenu], composed next to the button so that a dropdown anchors to it.
+ * sentence, the same words it shows ([ClipCardCopy.rowSentence]), with "Watch" and "More actions" as actions; a clip
+ * deleted on the computer while another screen holds it (`ClipSummary.deletedOnComputer`) has no "Watch", since the feed
+ * has already left its shorts out (spec F-06 States). The caller's menu goes in [moreMenu], composed next to the button
+ * so that a dropdown anchors to it.
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -78,8 +80,8 @@ fun ClipRow(
           role = Role.Button
           onClick(openLabel) { onOpen(); true }
           onLongClick(moreShort) { onMore(); true }
-          customActions = listOf(
-            CustomAccessibilityAction(watchLabel) { onWatch(); true },
+          customActions = listOfNotNull(
+            CustomAccessibilityAction(watchLabel) { onWatch(); true }.takeUnless { clip.deletedOnComputer },
             CustomAccessibilityAction(moreShort) { onMore(); true },
           )
         }

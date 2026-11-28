@@ -96,6 +96,42 @@ class ClipRowTest {
   }
 
   @Test
+  fun aClipDeletedOnTheComputerOffersNoWatchOnItsRowOrCard() {
+    // While another screen holds it (spec F-05 States, 7.9; CR-FOLLOWUP-LIB-1) the feed has already left its shorts out
+    // (spec F-06 States), so "Watch" would open it empty; the row and the card still open the Clip page and the menu.
+    val row = ClipCardSamples.rows.first().let { it.copy(clip = it.clip.copy(deletedOnComputer = true)) }
+    val card = ClipCardSamples.shelf.let { it.copy(clip = it.clip.copy(deletedOnComputer = true)) }
+    var current by mutableStateOf(row)
+    var shelf by mutableStateOf(false)
+    screen.setContent(ScreenVariant.REQUIRED.first()) {
+      if (shelf) {
+        ClipCard(card, onWatch = { asked += "watch" }, onOpen = { asked += "open" }, onMore = { asked += "more" })
+      } else {
+        ClipRow(current, onWatch = { asked += "watch" }, onOpen = { asked += "open" }, onMore = { asked += "more" })
+      }
+    }
+    ScreenVariant.REQUIRED.forEach { variant ->
+      screen.show(variant)
+      assertThat(compose.onNodeWithTag(ClipCardTags.OPEN).actionLabels()).containsExactly("More actions")
+      screen.audit()
+    }
+    compose.onNodeWithTag(ClipCardTags.OPEN).performClick()
+    compose.onNodeWithTag(ClipCardTags.OPEN).fetchSemanticsNode().config[SemanticsActions.CustomActions].single().action()
+
+    shelf = true
+    compose.waitForIdle()
+    assertThat(compose.onNodeWithTag(ClipCardTags.OPEN).actionLabels()).containsExactly("More actions")
+    compose.onNodeWithTag(ClipCardTags.OPEN).performClick()
+
+    // The flag is the only difference: without it the same row offers "Watch".
+    current = ClipCardSamples.rows.first()
+    shelf = false
+    compose.waitForIdle()
+    assertThat(compose.onNodeWithTag(ClipCardTags.OPEN).actionLabels()).containsExactly("Watch", "More actions").inOrder()
+    assertThat(asked).containsExactly("open", "more", "open").inOrder()
+  }
+
+  @Test
   fun aShelfCardReadsAsOneSentenceWithItsFamiliesAndOffersWatch() {
     screen.checkEach(ScreenVariant.REQUIRED, content = {
       ClipCard(ClipCardSamples.shelf, onWatch = { asked += "watch" }, onOpen = { asked += "open" }, onMore = { asked += "more" })

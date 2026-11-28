@@ -88,7 +88,8 @@ object ClipCardTags {
  * 16:10 with the length on an overlay plate (or the audio art, or the poster fallback), the title on two lines,
  * "4 min 21 s · 12 shorts", the family icons with their counts and the availability icon and words. The whole card
  * opens the Clip page ([onOpen]); a long press is a shortcut for [onMore]; TalkBack reads it as one sentence and
- * offers "Watch" and "More actions" as actions.
+ * offers "Watch" and "More actions" as actions, without "Watch" for a clip deleted on the computer while another screen
+ * holds it ([ClipSummary.deletedOnComputer]): the feed has already left its shorts out (spec F-06 States).
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -121,8 +122,8 @@ fun ClipCard(
         role = Role.Button
         onClick(openLabel) { onOpen(); true }
         onLongClick(moreLabel) { onMore(); true }
-        customActions = listOf(
-          CustomAccessibilityAction(watchLabel) { onWatch(); true },
+        customActions = listOfNotNull(
+          CustomAccessibilityAction(watchLabel) { onWatch(); true }.takeUnless { clip.deletedOnComputer },
           CustomAccessibilityAction(moreLabel) { onMore(); true },
         )
       },
