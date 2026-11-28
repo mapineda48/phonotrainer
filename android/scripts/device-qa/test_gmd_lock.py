@@ -1,8 +1,11 @@
 """Tests of gmd_lock.py: mutual exclusion, timeout, exit status, the lock file, util-linux flock interop, the spellings
-of the Gradle wrapper on Windows and the lists of packages or classes that run one item at a time."""
+of the Gradle wrapper on Windows, the lists of packages or classes that run one item at a time, and the reset of a
+stale count of managed devices in use."""
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -13,10 +16,31 @@ import tempfile
 import textwrap
 import time
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gmd_lock  # noqa: E402
+
+_AVD_HOME: tempfile.TemporaryDirectory | None = None
+_SAVED_AVD_HOME: str | None = None
+
+
+def setUpModule() -> None:
+    """Every test, and every script it runs, reads an empty AVD home: never this computer's count of managed devices,
+    which another copy's managed-device run may be using."""
+    global _AVD_HOME, _SAVED_AVD_HOME
+    _AVD_HOME = tempfile.TemporaryDirectory()
+    _SAVED_AVD_HOME = os.environ.get("ANDROID_AVD_HOME")
+    os.environ["ANDROID_AVD_HOME"] = _AVD_HOME.name
+
+
+def tearDownModule() -> None:
+    if _SAVED_AVD_HOME is None:
+        os.environ.pop("ANDROID_AVD_HOME", None)
+    else:
+        os.environ["ANDROID_AVD_HOME"] = _SAVED_AVD_HOME
+    _AVD_HOME.cleanup()
 
 SCRIPT = Path(__file__).resolve().parent / "gmd_lock.py"
 PACKAGE = "-Pandroid.testInstrumentationRunnerArguments.package="
@@ -298,6 +322,157 @@ class ListRuns(unittest.TestCase):
                                  [r["args"] for r in self.runs()])
                 ok = self.run_script(spelling, f"{PACKAGE}{SMOKE}")
                 self.assertEqual(0, ok.returncode, ok.stdout + ok.stderr)
+
+
+# Another process holding the Android Gradle Plugin's lock file the way Java's FileChannel.lock() does.
+AGP_HOLDER = textwrap.dedent("""
+    import os, sys, time
+    sys.path.insert(0, sys.argv[2])
+    import gmd_lock
+    fd = os.open(sys.argv[1], os.O_RDWR)
+    assert gmd_lock._try_record_lock(fd)
+    print("held", flush=True)
+    time.sleep(30)
+""")
+
+TASKLIST = ('"System Idle Process","0","Services","0","8 K"\n'
+            '"qemu-system-x86_64-headless.exe","4242","Console","1","2,114,560 K"\n'
+            '"adb.exe","4300","Console","1","12,000 K"\n')
+PS = "systemd\nnetsimd\nqemu-system-x86\nbash\n"
+
+
+class StaleDeviceCount(unittest.TestCase):
+    """A managed-device run killed while it holds the device leaves the plugin's count behind; under the lock, with no
+    emulator running, it is reset (CR-A11Y-4)."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        # A temporary home, read through the variable the plugin reads on this system.
+        home = {"USERPROFILE" if os.name == "nt" else "HOME": self.tmp.name}
+        self.count = Path(gmd_lock.device_count_file(home))
+        self.count.parent.mkdir(parents=True)
+        self.said: list[str] = []
+
+    def reset(self, emulators) -> bool:
+        return gmd_lock.reset_stale_device_count(self.count, emulators=lambda: emulators, say=self.said.append)
+
+    def test_the_count_file_is_found_where_the_plugin_looks_on_windows_and_on_linux(self):
+        windows = PureWindowsPath("D:/qa-home/.android/avd/gradle-managed/active_gradle_devices")
+        self.assertEqual(windows, gmd_lock.device_count_file({"USERPROFILE": "D:\\qa-home", "HOME": "/x"}, windows=True))
+        linux = PurePosixPath("/srv/qa-home/.android/avd/gradle-managed/active_gradle_devices")
+        self.assertEqual(linux, gmd_lock.device_count_file({"HOME": "/srv/qa-home", "USERPROFILE": "D:\\x"},
+                                                           windows=False))
+        for environ, expected in (({"ANDROID_AVD_HOME": "/avd", "ANDROID_USER_HOME": "/user", "HOME": "/h"}, "/avd"),
+                                  ({"ANDROID_USER_HOME": "/user", "ANDROID_SDK_HOME": "/sdk", "HOME": "/h"}, "/user/avd"),
+                                  ({"ANDROID_PREFS_ROOT": "/prefs", "HOME": "/h"}, "/prefs/.android/avd"),
+                                  ({"ANDROID_SDK_HOME": "/sdk", "HOME": "/h"}, "/sdk/.android/avd")):
+            with self.subTest(environ=environ):
+                self.assertEqual(PurePosixPath(expected), gmd_lock.avd_home(environ, windows=False))
+        self.assertEqual(PureWindowsPath("E:/avd/gradle-managed/active_gradle_devices"),
+                         gmd_lock.device_count_file({"ANDROID_AVD_HOME": "E:\\avd"}, windows=True))
+
+    def test_a_stale_count_with_no_emulator_running_is_reset_and_said(self):
+        self.count.write_bytes(b"MDLockCount 1")
+
+        self.assertTrue(self.reset(emulators=False))
+
+        self.assertEqual(b"MDLockCount 0", self.count.read_bytes(), "written as the plugin writes it")
+        self.assertEqual(1, len(self.said))
+        self.assertIn("said MDLockCount 1 with no emulator running", self.said[0])
+        self.assertIn("reset it to 0", self.said[0])
+
+    def test_the_count_is_left_alone_while_an_emulator_runs_or_when_nothing_is_to_reset(self):
+        self.count.write_bytes(b"MDLockCount 2\n")
+        self.assertFalse(self.reset(emulators=True))
+        self.assertEqual(b"MDLockCount 2\n", self.count.read_bytes())
+        self.assertEqual([], self.said, "a device in use is not news")
+
+        self.assertFalse(self.reset(emulators=None))
+        self.assertEqual(b"MDLockCount 2\n", self.count.read_bytes())
+        self.assertIn("the process list could not be read", self.said[-1])
+
+        self.said.clear()
+        for content in (b"MDLockCount 0", b"not the plugin's count"):
+            with self.subTest(content=content):
+                self.count.write_bytes(content)
+                self.assertFalse(self.reset(emulators=False))
+                self.assertEqual(content, self.count.read_bytes())
+        self.count.unlink()
+        self.assertFalse(self.reset(emulators=False))
+        self.assertFalse(self.count.exists(), "no file is made where the plugin has none")
+        self.assertEqual([], self.said)
+
+    def test_the_count_is_left_alone_while_the_plugin_holds_its_lock(self):
+        self.count.write_bytes(b"MDLockCount 1")
+        lock = self.count.with_name(self.count.name + ".lock")
+        lock.write_bytes(b"")
+        holder = subprocess.Popen([sys.executable, "-B", "-c", AGP_HOLDER, str(lock), str(SCRIPT.parent)],
+                                  stdout=subprocess.PIPE, text=True)
+        self.addCleanup(holder.stdout.close)
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.kill)
+        self.assertEqual("held", holder.stdout.readline().strip())
+
+        with mock.patch.object(gmd_lock, "AGP_LOCK_WAIT", 0.3):
+            self.assertFalse(self.reset(emulators=False))
+        self.assertEqual(b"MDLockCount 1", self.count.read_bytes())
+        self.assertIn("holds its lock", self.said[-1])
+
+        holder.kill()
+        holder.wait()
+        self.assertTrue(self.reset(emulators=False), "the plugin's lock, once free, is taken for the reset")
+        self.assertEqual(b"MDLockCount 0", self.count.read_bytes())
+
+    def test_emulator_processes_are_told_from_the_others_in_both_process_lists(self):
+        for name in ("qemu-system-x86_64.exe", "qemu-system-x86_64-headless.exe", "qemu-system-x86", "emulator",
+                     "EMULATOR.EXE", "/opt/android-sdk/emulator/qemu/linux-x86_64/qemu-system-x86_64",
+                     "C:\\Android\\emulator\\emulator.exe"):
+            with self.subTest(name=name):
+                self.assertTrue(gmd_lock.is_emulator(name))
+        for name in ("netsimd", "emulator64-crash-service", "adb.exe", "python3", "qemu-img", ""):
+            with self.subTest(name=name):
+                self.assertFalse(gmd_lock.is_emulator(name))
+        self.assertEqual(["System Idle Process", "qemu-system-x86_64-headless.exe", "adb.exe"],
+                         gmd_lock.process_names(TASKLIST, windows=True))
+        self.assertEqual(["systemd", "netsimd", "qemu-system-x86", "bash"], gmd_lock.process_names(PS, windows=False))
+
+    def test_the_process_list_is_read_with_tasklist_on_windows_and_ps_elsewhere(self):
+        asked = []
+
+        def run(output: str, code: int = 0):
+            def answer(command, **kwargs):
+                asked.append(command[0])
+                return subprocess.CompletedProcess(command, code, stdout=output, stderr="")
+            return answer
+
+        self.assertTrue(gmd_lock.emulator_running(windows=True, run=run(TASKLIST)))
+        self.assertFalse(gmd_lock.emulator_running(windows=True, run=run('"adb.exe","1","Console","1","8 K"\n')))
+        self.assertTrue(gmd_lock.emulator_running(windows=False, run=run(PS)))
+        self.assertFalse(gmd_lock.emulator_running(windows=False, run=run("bash\nnetsimd\n")))
+        self.assertIsNone(gmd_lock.emulator_running(windows=False, run=run("", code=1)))
+        self.assertEqual(["tasklist", "tasklist", "ps", "ps", "ps"], asked)
+
+        def missing(command, **kwargs):
+            raise FileNotFoundError(command[0])
+
+        self.assertIsNone(gmd_lock.emulator_running(windows=True, run=missing))
+
+    def test_a_run_under_the_lock_starts_with_the_count_reset(self):
+        count = Path(gmd_lock.device_count_file())     # the module's empty AVD home (setUpModule)
+        count.parent.mkdir(parents=True, exist_ok=True)
+        count.write_bytes(b"MDLockCount 1")
+        self.addCleanup(count.unlink)
+        seen = Path(self.tmp.name) / "seen"
+        copy = [sys.executable, "-c", "import shutil, sys; shutil.copyfile(sys.argv[1], sys.argv[2])", str(count),
+                str(seen)]
+        errors = io.StringIO()
+        with mock.patch.object(gmd_lock, "emulator_running", lambda: False), contextlib.redirect_stderr(errors):
+            status = gmd_lock.run_locked(copy, Path(self.tmp.name) / "gmd.lock", timeout=10)
+
+        self.assertEqual(0, status)
+        self.assertEqual(b"MDLockCount 0", seen.read_bytes(), "the run saw the count already reset")
+        self.assertIn("reset it to 0", errors.getvalue())
 
 
 if __name__ == "__main__":
