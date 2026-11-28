@@ -1,7 +1,9 @@
-"""Tests of gmd_lock.py: mutual exclusion, timeout, exit status, the lock file and util-linux flock interop."""
+"""Tests of gmd_lock.py: mutual exclusion, timeout, exit status, the lock file, util-linux flock interop, the spellings
+of the Gradle wrapper on Windows and the lists of packages or classes that run one item at a time."""
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import signal
@@ -17,6 +19,36 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gmd_lock  # noqa: E402
 
 SCRIPT = Path(__file__).resolve().parent / "gmd_lock.py"
+PACKAGE = "-Pandroid.testInstrumentationRunnerArguments.package="
+SMOKE = "com.example.e2e.smoke"
+CONNECT = "com.example.e2e.connect"
+
+# A stand-in for Gradle: appends its arguments, and whether the GMD lock is held while it runs, to $GMD_TEST_LOG as a
+# JSON line; exits 3 when an argument ends with $GMD_TEST_FAIL_ON.
+FAKE_GRADLE = textwrap.dedent("""
+    import json, os, sys
+    from pathlib import Path
+    sys.path.insert(0, os.environ["GMD_TEST_SCRIPTS"])
+    import gmd_lock
+    held = not gmd_lock.is_free(Path(os.environ["GMD_TEST_LOCK"]))
+    with open(os.environ["GMD_TEST_LOG"], "a", encoding="utf-8") as log:
+        log.write(json.dumps({"args": sys.argv[1:], "held": held}) + "\\n")
+    fail = os.environ.get("GMD_TEST_FAIL_ON")
+    sys.exit(3 if fail and any(arg.endswith(fail) for arg in sys.argv[1:]) else 0)
+""")
+
+# The lines of the Gradle wrapper's gradlew.bat that pass the arguments on and return the exit status, with Python and
+# FAKE_GRADLE in place of Java and the wrapper's jar.
+FAKE_GRADLEW_BAT = textwrap.dedent("""
+    @if "%DEBUG%"=="" @echo off
+    setlocal EnableExtensions
+    set DIRNAME=%~dp0
+    endlocal & "{python}" "%DIRNAME%fake_gradle.py" %* & call :exitWithErrorLevel & goto exitWithErrorLevel
+    :exitWithErrorLevel
+    "%COMSPEC%" /c exit %ERRORLEVEL%
+""").lstrip()
+
+FAKE_GRADLEW_SH = '#!/bin/sh\nexec "{python}" "$(dirname "$0")/fake_gradle.py" "$@"\n'
 
 # Another process holding the lock the way this script takes it (flock(2), or msvcrt.locking on Windows).
 HOLDER = textwrap.dedent("""
@@ -39,6 +71,7 @@ class Lock(unittest.TestCase):
         self.lock.parent.mkdir(parents=True, exist_ok=True)
         holder = subprocess.Popen([sys.executable, "-B", "-c", HOLDER, str(self.lock), str(seconds),
                                    str(SCRIPT.parent)], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(holder.stdout.close)
         self.addCleanup(holder.wait)
         self.addCleanup(holder.kill)
         self.assertEqual("held", holder.stdout.readline().strip())
@@ -124,6 +157,147 @@ class Lock(unittest.TestCase):
         expected = [str(folder / "gradlew.bat"), "tasks"] if os.name == "nt" else command
         self.assertEqual(expected, gmd_lock.windows_command(command))
         self.assertEqual([sys.executable, "-c", "pass"], gmd_lock.windows_command([sys.executable, "-c", "pass"]))
+
+    def test_the_status_each_run_returned_is_printed(self):
+        result = self.run_script("--", sys.executable, "-c", "raise SystemExit(4)")
+        self.assertEqual(4, result.returncode)
+        self.assertEqual("gmd_lock: exit 4", result.stdout.strip().splitlines()[-1])
+
+
+class WrapperSpellings(unittest.TestCase):
+    """On Windows the wrapper is written in many ways; each must run gradlew.bat by its absolute path (cmd.exe cannot
+    start `./gradlew.bat`). The mapping is checked here on every system, as Windows would make it."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.folder = Path(self.tmp.name)
+        (self.folder / "gradlew").write_text("#!/bin/sh\n", encoding="utf-8")
+        (self.folder / "gradlew.bat").write_text("@echo off\r\n", encoding="utf-8")
+        here = os.getcwd()
+        os.chdir(self.folder)
+        self.addCleanup(os.chdir, here)
+
+    def test_every_spelling_of_the_wrapper_becomes_the_absolute_batch_file(self):
+        batch = str((self.folder / "gradlew.bat").absolute())
+        spellings = ["./gradlew", "gradlew", ".\\gradlew", "./gradlew.bat", ".\\gradlew.bat", "gradlew.bat",
+                     "./GRADLEW.BAT" if os.name == "nt" else "./gradlew.bat",
+                     str(self.folder / "gradlew"), str(self.folder / "gradlew.bat")]
+        for spelling in spellings:
+            with self.subTest(spelling=spelling):
+                mapped = gmd_lock.windows_command([spelling, "tasks", "-Px=a,b"], windows=True)
+                self.assertEqual(batch.lower(), mapped[0].lower())
+                self.assertEqual(["tasks", "-Px=a,b"], mapped[1:])
+                self.assertNotIn("/" if os.name == "nt" else "\\", mapped[0])
+
+    def test_other_commands_and_other_systems_are_unchanged(self):
+        (self.folder / "tool").mkdir()
+        for command in ([sys.executable, "-c", "pass"], ["./tool", "x"], ["./missing.bat"], ["./gradlew.sh"], []):
+            with self.subTest(command=command):
+                self.assertEqual(command, gmd_lock.windows_command(command, windows=True))
+        self.assertEqual(["./gradlew", "tasks"], gmd_lock.windows_command(["./gradlew", "tasks"], windows=False))
+
+
+class RunPlans(unittest.TestCase):
+    """Android Gradle Plugin 9.4's test engine cuts the runner arguments at every comma, so a list runs one item at a
+    time, and what it would cut silently is refused."""
+
+    def plan(self, *command: str) -> list[tuple[list[str], str | None]]:
+        return [(run.command, run.label) for run in gmd_lock.plan_runs(list(command))]
+
+    def test_a_command_without_a_list_is_one_run_as_given(self):
+        command = ["./gradlew", ":app:pixel9Api36DebugAndroidTest", PACKAGE + SMOKE, "-Pother=a,b", "--console=plain"]
+        self.assertEqual([(command, None)], self.plan(*command))
+
+    def test_a_package_list_is_one_run_per_package_in_order_with_every_other_argument(self):
+        runs = self.plan("./gradlew", "-Dx=1", ":app:t", f"{PACKAGE}{SMOKE},{CONNECT}", "--console=plain")
+        self.assertEqual([
+            (["./gradlew", "-Dx=1", ":app:t", PACKAGE + SMOKE, "--console=plain"], f"package={SMOKE}"),
+            (["./gradlew", "-Dx=1", ":app:t", PACKAGE + CONNECT, "--console=plain"], f"package={CONNECT}"),
+        ], runs)
+
+    def test_a_class_list_and_every_way_gradle_takes_a_project_property(self):
+        name = "android.testInstrumentationRunnerArguments.class"
+        for given, expected in (([f"-P{name}=A, B,"], [[f"-P{name}=A"], [f"-P{name}=B"]]),
+                                (["-P", f"{name}=A,B"], [["-P", f"{name}=A"], ["-P", f"{name}=B"]]),
+                                ([f"--project-prop={name}=A,B"], [[f"--project-prop={name}=A"], [f"--project-prop={name}=B"]]),
+                                (["--project-prop", f"{name}=A,B"], [["--project-prop", f"{name}=A"], ["--project-prop", f"{name}=B"]])):
+            with self.subTest(given=given):
+                runs = self.plan("gradlew.bat", "t", *given)
+                self.assertEqual([["gradlew.bat", "t", *e] for e in expected], [command for command, _ in runs])
+                self.assertEqual(["class=A", "class=B"], [label for _, label in runs])
+
+    def test_what_the_test_engine_would_cut_is_refused(self):
+        runner = "-Pandroid.testInstrumentationRunnerArguments."
+        for command in ([f"{runner}notPackage=a,b"], [f"{runner}notClass=A,B"], [f"{runner}annotation=a,b"],
+                        [f"{runner}package=a=b"], [f"{PACKAGE}a,b", f"{runner}class=A,B"], [f"{PACKAGE}, ,"]):
+            with self.subTest(command=command):
+                with self.assertRaises(gmd_lock.CommandError):
+                    gmd_lock.plan_runs(["./gradlew", "t", *command])
+
+
+class ListRuns(unittest.TestCase):
+    """A list through the script itself: one run per item under one hold of the lock, and the first failure returned."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.folder = Path(self.tmp.name)
+        self.lock = self.folder / "locks" / "gmd.lock"
+        self.log = self.folder / "runs.jsonl"
+        (self.folder / "fake_gradle.py").write_text(FAKE_GRADLE, encoding="utf-8")
+
+    def run_script(self, *command: str, fail_on: str = "") -> subprocess.CompletedProcess:
+        env = dict(os.environ, GMD_TEST_SCRIPTS=str(SCRIPT.parent), GMD_TEST_LOCK=str(self.lock),
+                   GMD_TEST_LOG=str(self.log), GMD_TEST_FAIL_ON=fail_on)
+        return subprocess.run([sys.executable, str(SCRIPT), "--lock-file", str(self.lock), "--", *command],
+                              capture_output=True, text=True, timeout=120, env=env, cwd=self.folder)
+
+    def runs(self) -> list[dict]:
+        if not self.log.exists():
+            return []
+        return [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
+
+    def test_each_package_runs_on_its_own_under_the_lock_and_the_first_failure_is_returned(self):
+        fake = [sys.executable, str(self.folder / "fake_gradle.py")]
+        result = self.run_script(*fake, ":app:t", f"{PACKAGE}{SMOKE},{CONNECT}", fail_on=SMOKE)
+
+        self.assertEqual(3, result.returncode, result.stderr)
+        self.assertEqual([[":app:t", PACKAGE + SMOKE], [":app:t", PACKAGE + CONNECT]], [r["args"] for r in self.runs()])
+        self.assertEqual([True, True], [r["held"] for r in self.runs()])
+        lines = result.stdout.splitlines()
+        self.assertIn(f"gmd_lock: run 1 of 2: package={SMOKE}", lines)
+        self.assertIn(f"gmd_lock: run 2 of 2: package={CONNECT}", lines)
+        self.assertEqual([f"gmd_lock: package={SMOKE}: exit 3", f"gmd_lock: package={CONNECT}: exit 0"], lines[-2:])
+        self.assertTrue(gmd_lock.is_free(self.lock))
+
+    def test_a_list_the_engine_would_cut_runs_nothing(self):
+        result = self.run_script(sys.executable, str(self.folder / "fake_gradle.py"),
+                                 "-Pandroid.testInstrumentationRunnerArguments.notPackage=a,b")
+        self.assertEqual(gmd_lock.EX_USAGE, result.returncode)
+        self.assertIn("notPackage", result.stderr)
+        self.assertEqual([], self.runs())
+
+    def test_the_wrapper_keeps_the_list_whole_and_returns_each_status(self):
+        """Through a real wrapper script: gradlew.bat (cmd.exe) on Windows in every spelling, `./gradlew` elsewhere."""
+        if os.name == "nt":
+            (self.folder / "gradlew.bat").write_text(FAKE_GRADLEW_BAT.format(python=sys.executable), encoding="utf-8",
+                                                     newline="\r\n")
+            spellings = ["./gradlew", "gradlew", ".\\gradlew.bat", "./gradlew.bat", "gradlew.bat"]
+        else:
+            wrapper = self.folder / "gradlew"
+            wrapper.write_text(FAKE_GRADLEW_SH.format(python=sys.executable), encoding="utf-8")
+            wrapper.chmod(0o755)
+            spellings = ["./gradlew"]
+        for spelling in spellings:
+            with self.subTest(spelling=spelling):
+                self.log.unlink(missing_ok=True)
+                result = self.run_script(spelling, "-Pk=v;w", f"{PACKAGE}{SMOKE},{CONNECT}", fail_on=CONNECT)
+                self.assertEqual(3, result.returncode, result.stdout + result.stderr)
+                self.assertEqual([["-Pk=v;w", PACKAGE + SMOKE], ["-Pk=v;w", PACKAGE + CONNECT]],
+                                 [r["args"] for r in self.runs()])
+                ok = self.run_script(spelling, f"{PACKAGE}{SMOKE}")
+                self.assertEqual(0, ok.returncode, ok.stdout + ok.stderr)
 
 
 if __name__ == "__main__":
