@@ -7,6 +7,7 @@ import com.mapineda48.phonotrainer.buildlogic.configureLicenceReport
 import com.mapineda48.phonotrainer.buildlogic.configureManagedDevice
 import com.mapineda48.phonotrainer.buildlogic.configureReleaseChecks
 import com.mapineda48.phonotrainer.buildlogic.configureReleaseSigning
+import com.mapineda48.phonotrainer.buildlogic.configureVersionOverride
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.kotlin.dsl.configure
@@ -15,7 +16,8 @@ import org.gradle.kotlin.dsl.configure
  * `phonotrainer.android.application` (architecture 2.3): the application module. SDK levels, Java 17, the lint
  * policy with `checkDependencies`, R8 and resource shrinking in release, the `qa` build type of architecture 21.6,
  * release signing from the ignored `keystore.properties` (20.5), the licence report and check (20.6), the checks of
- * the release build (X-AC1's dependency list), the managed device and packaging excludes.
+ * the release build (X-AC1's dependency list, NFR-03's size, 16 KB alignment), version N and N+1 for the update test
+ * (X-AC7), the managed device and packaging excludes.
  */
 class AndroidApplicationConventionPlugin : Plugin<Project> {
   override fun apply(target: Project) {
@@ -49,6 +51,7 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
       }
       configureLicenceReport()
       configureReleaseChecks()
+      configureVersionOverride()
     }
   }
 }
