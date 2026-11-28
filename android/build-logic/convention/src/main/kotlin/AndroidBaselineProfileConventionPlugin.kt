@@ -2,9 +2,11 @@ import androidx.baselineprofile.gradle.producer.BaselineProfileProducerExtension
 import com.android.build.api.dsl.TestExtension
 import com.android.build.api.variant.TestAndroidComponentsExtension
 import com.mapineda48.phonotrainer.buildlogic.BaselineProfileBuildTypes
+import com.mapineda48.phonotrainer.buildlogic.HostComputerSetup
 import com.mapineda48.phonotrainer.buildlogic.Sdk
 import com.mapineda48.phonotrainer.buildlogic.library
 import com.mapineda48.phonotrainer.buildlogic.libs
+import com.mapineda48.phonotrainer.buildlogic.useHostComputer
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.kotlin.dsl.configure
@@ -19,10 +21,11 @@ import org.gradle.kotlin.dsl.dependencies
  *   classes' real names, which R8 then rewrites for the minified builds;
  * - `benchmarkQa`: `qa` as it ships (R8 and resource shrinking), profileable; the Macrobenchmark tests measure it.
  *
- * Only those two variants exist. Both run on the managed device (`pixel9Api36`), never on a connected phone:
- * `./gradlew :app:generateBaselineProfile` writes `app/src/main/generated/baselineProfiles/`, and
- * `./gradlew :baselineprofile:allDevicesBenchmarkQaAndroidTest` measures start-up and the feed
- * (`baselineprofile/README.md`).
+ * Only those two variants exist. Both run on the managed device (`pixel9Api36`), never on a connected phone, against
+ * the host-side fake computer with NFR-02's twenty clips, which their device test task starts on this computer
+ * (build-logic `HostComputer.kt`, as for `:qasmoke`): `./gradlew :app:generateBaselineProfile` writes
+ * `app/src/main/generated/baselineProfiles/`, and `./gradlew :baselineprofile:allDevicesBenchmarkQaAndroidTest`
+ * measures start-up, the feed and the lesson (`baselineprofile/README.md`).
  */
 class AndroidBaselineProfileConventionPlugin : Plugin<Project> {
   override fun apply(target: Project) {
@@ -54,6 +57,8 @@ class AndroidBaselineProfileConventionPlugin : Plugin<Project> {
           }
         }
       }
+
+      useHostComputer(HostComputerSetup.BASELINE_PROFILE)
 
       dependencies {
         "implementation"(libs.library("androidx-benchmark-macro-junit4"))

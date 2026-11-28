@@ -61,13 +61,12 @@ check: test
 
 # The Android client (android/README.md): unit tests, lint, the licence and release dependency checks, both APKs (the
 # release one measured and checked for 16 KB pages by verifyReleaseApk), the didactic-content drift check once
-# :core:content exists, the two :baselineprofile variants (nothing else compiles them) with their harness's tests, and
-# the repository hygiene check. The managed-emulator suites are separate
+# :core:content exists, the two :baselineprofile variants (nothing else compiles them), and the repository hygiene
+# check. The managed-emulator suites are separate
 # (./gradlew pixel9Api36DebugAndroidTest, :qasmoke:pixel9Api36QaAndroidTest; gradlew.bat on Windows).
 ANDROID_CONTENT_CHECK := $(if $(wildcard android/core/content/build.gradle.kts),:core:content:verifyDidacticContent)
 ANDROID_BASELINE_PROFILE := :baselineprofile:assembleNonMinifiedQa :baselineprofile:assembleBenchmarkQa
 
 android-check:
 	cd android && $(GRADLEW) check lintDebug assembleDebug assembleRelease $(ANDROID_CONTENT_CHECK) $(ANDROID_BASELINE_PROFILE)
-	cd android && $(PYTHON) -m unittest discover -s baselineprofile
 	cd android && $(PYTHON) scripts/hygiene/check_repo.py

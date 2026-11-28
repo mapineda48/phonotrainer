@@ -17,6 +17,12 @@ internal object HostComputer {
   /** The instrumentation argument (build-logic `HOST_COMPUTER_ARGUMENT`). */
   const val ARGUMENT = "hostComputer"
 
+  /**
+   * How long to wait for an answer, in ms (build-logic `HOST_COMPUTER_TIMEOUT_ARGUMENT`): longer than the harness's
+   * longest start, so a start that failed reaches the test with its reason.
+   */
+  const val TIMEOUT_ARGUMENT = "hostComputerTimeoutMs"
+
   /** What the fake computer's downloader says to every link (`host_computer.py`, `REFUSAL`; server-contract 12). */
   const val REFUSAL = "downloads are disabled on the fake computer"
 
@@ -26,7 +32,7 @@ internal object HostComputer {
   /** Where the emulator reaches the fake computer, as a learner types it, and the job id of its seeded clip. */
   data class Computer(val address: String, val seededClip: String)
 
-  /** The fake computer; the first call starts it on the host (a few seconds: it seeds one finished clip). */
+  /** The fake computer; the first call waits until it is ready on the host (it starts while the device boots). */
   fun computer(): Computer {
     val (address, seed) = ask("computer").split(' ').also { check(it.size == 2) { "unexpected answer $it" } }
     return Computer(address, seed)
@@ -41,15 +47,19 @@ internal object HostComputer {
   fun jobs(): Int = ask("jobs").toInt()
 
   private fun ask(command: String): String {
-    val harness = checkNotNull(InstrumentationRegistry.getArguments().getString(ARGUMENT)) {
+    val arguments = InstrumentationRegistry.getArguments()
+    val harness = checkNotNull(arguments.getString(ARGUMENT)) {
       "No \"$ARGUMENT\" instrumentation argument: run these tests with ./gradlew :qasmoke:pixel9Api36QaAndroidTest, " +
         "whose task starts the host-side fake computer"
+    }
+    val answerMs = checkNotNull(arguments.getString(TIMEOUT_ARGUMENT)?.toIntOrNull()) {
+      "No \"$TIMEOUT_ARGUMENT\" instrumentation argument beside \"$ARGUMENT\""
     }
     val host = harness.substringBeforeLast(':')
     val port = harness.substringAfterLast(':').toInt()
     Socket().use { socket ->
       socket.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
-      socket.soTimeout = ANSWER_TIMEOUT_MS
+      socket.soTimeout = answerMs
       socket.getOutputStream().apply {
         write("$command\n".toByteArray(StandardCharsets.UTF_8))
         flush()
@@ -63,7 +73,4 @@ internal object HostComputer {
 
   private const val CODE_DIGITS = 6
   private const val CONNECT_TIMEOUT_MS = 10_000
-
-  /** The first command waits for the fake computer to start and seed its clip. */
-  private const val ANSWER_TIMEOUT_MS = 240_000
 }

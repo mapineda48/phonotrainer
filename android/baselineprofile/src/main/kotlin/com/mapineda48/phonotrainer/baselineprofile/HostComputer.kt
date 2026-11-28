@@ -6,16 +6,23 @@ import java.net.Socket
 import java.nio.charset.StandardCharsets
 
 /**
- * The host-side fake computer (server-contract 12) as these tests reach it: through the harness that
- * `with_fake_computer.py` runs on the host, at the address the instrumentation argument [ARGUMENT] carries
- * (`10.0.2.2:<port>`, the emulator's alias of the host's loopback). One command per connection, one line back; the
- * protocol of `:qasmoke`'s harness.
+ * The host-side fake computer (server-contract 12) as these tests reach it: through the harness that the device test
+ * task runs on the host (build-logic `HostComputer.kt`, as for `:qasmoke`), at the address the instrumentation
+ * argument [ARGUMENT] carries (`10.0.2.2:<port>`, the emulator's alias of the host's loopback). One command per
+ * connection, one line back.
  *
  * The fake computer is the real server code with synthetic analyses and a downloader that refuses every link, on
  * throwaway directories; nothing a test does here reaches a site or the owner's computer (spec D-36).
  */
 internal object HostComputer {
+  /** The instrumentation argument (build-logic `HOST_COMPUTER_ARGUMENT`). */
   const val ARGUMENT = "hostComputer"
+
+  /**
+   * How long to wait for an answer, in ms (build-logic `HOST_COMPUTER_TIMEOUT_ARGUMENT`): longer than the harness's
+   * longest start, its twenty clips included, so a start that failed reaches the test with its reason.
+   */
+  const val TIMEOUT_ARGUMENT = "hostComputerTimeoutMs"
 
   /** Where the emulator reaches the fake computer, as a learner types it, and the job id of its seeded clip. */
   data class Computer(val address: String, val seededClip: String)
@@ -32,14 +39,19 @@ internal object HostComputer {
   }
 
   private fun ask(command: String): String {
-    val harness = checkNotNull(InstrumentationRegistry.getArguments().getString(ARGUMENT)) {
-      "No \"$ARGUMENT\" instrumentation argument: run through baselineprofile/with_fake_computer.py (README.md there)"
+    val arguments = InstrumentationRegistry.getArguments()
+    val harness = checkNotNull(arguments.getString(ARGUMENT)) {
+      "No \"$ARGUMENT\" instrumentation argument: run these tests with their Gradle task (README.md here), " +
+        "which starts the host-side fake computer"
+    }
+    val answerMs = checkNotNull(arguments.getString(TIMEOUT_ARGUMENT)?.toIntOrNull()) {
+      "No \"$TIMEOUT_ARGUMENT\" instrumentation argument beside \"$ARGUMENT\""
     }
     val host = harness.substringBeforeLast(':')
     val port = harness.substringAfterLast(':').toInt()
     Socket().use { socket ->
       socket.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
-      socket.soTimeout = ANSWER_TIMEOUT_MS
+      socket.soTimeout = answerMs
       socket.getOutputStream().apply {
         write("$command\n".toByteArray(StandardCharsets.UTF_8))
         flush()
@@ -53,10 +65,4 @@ internal object HostComputer {
 
   private const val CODE_DIGITS = 6
   private const val CONNECT_TIMEOUT_MS = 10_000
-
-  /**
-   * The first command waits for the fake computer to start and finish its clips, which the harness gives up after
-   * its START_TIMEOUT_S (510 s) and then answers why; this waits longer, so the reason reaches the test.
-   */
-  private const val ANSWER_TIMEOUT_MS = 600_000
 }

@@ -14,7 +14,7 @@ import androidx.benchmark.macro.MacrobenchmarkScope
  * the first sync), the path every sideloaded install starts with.
  */
 internal object StudyLibrary {
-  /** NFR-02's library; `with_fake_computer.py --clips` gives the fake computer as many. */
+  /** NFR-02's library; build-logic's `HostComputerSetup.BASELINE_PROFILE` gives the fake computer as many. */
   const val CLIPS = 20
 
   /** The install times of the install the library was last made on. */
