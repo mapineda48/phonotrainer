@@ -132,6 +132,13 @@ class IpaChartScreenTest {
   }
 
   @Test
+  fun theSymbolSheetPassesTheAuditAtTheLargestTextHandleIncluded() =
+    // The sheet's drag handle is a control like the others (CR-A11Y-1): LearnAudit checks its label and its 48 dp.
+    screen.checkEachInList(null, content = { IpaChartScreen(chart("ɾ", tap()), IpaChartActions()) }) {
+      compose.onNodeWithTag(LearnTags.IPA_SHEET).assertExists()
+    }
+
+  @Test
   fun theSelectedSymbolIsMarkedSelected() {
     screen.setContent { IpaChartScreen(chart("ɾ", tap()), IpaChartActions()) }
     scrollTo(LearnTags.symbol("ɾ"))

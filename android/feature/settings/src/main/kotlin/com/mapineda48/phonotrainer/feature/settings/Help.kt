@@ -110,14 +110,18 @@ internal fun HelpScreen(actions: HelpActions, modifier: Modifier = Modifier, leg
     }
     item(key = "how") { HowItWorks(Modifier.padding(top = PhonoSpacing.s16)) }
   }
-  if (legend) {
-    PhonoSheet(onDismiss = { legend = false }, title = stringResource(R.string.help_marks), modifier = Modifier.testTag(SettingsTags.HELP_LEGEND)) {
-      LegendContent()
-    }
+  if (legend) LegendSheet(onDismiss = { legend = false })
+}
+
+/** "What do the marks mean?" (spec F-22 "Help"): the marks legend in its sheet, as the short's More sheet opens it. */
+@Composable
+internal fun LegendSheet(onDismiss: () -> Unit) {
+  PhonoSheet(onDismiss = onDismiss, title = stringResource(R.string.help_marks), modifier = Modifier.testTag(SettingsTags.HELP_LEGEND)) {
+    LegendContent()
   }
 }
 
-/** The legend sheet's content on its own (screen tests): WP-03's `MarksLegend`, scrolling at large text. */
+/** The legend sheet's content: WP-03's `MarksLegend`, scrolling at large text. */
 @Composable
 internal fun LegendContent(modifier: Modifier = Modifier) {
   Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = PhonoSpacing.s24)) { MarksLegend() }

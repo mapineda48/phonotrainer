@@ -49,7 +49,8 @@ import org.junit.Test
  * opens the lesson, and closing it comes back paused at the same time (F-07-AC6); the end card stops the feed; with
  * every short seen, the Mix's "Replay the mix" plays a set of the seen shorts (F-06 item 9); a tab switch keeps the
  * position (F-06-AC12); a dialogue track arriving during the feed (the computer finishes it, a sync pass brings it)
- * plays from the next short, with the line gone (F-06-AC13).
+ * plays from the next short, with the line gone (F-06-AC13); each coach mark of a first visit is in view while the
+ * short plays and "Got it" takes a touch (F-01-AC4).
  */
 @OptIn(ExperimentalTestApi::class)
 @HiltAndroidTest
@@ -171,6 +172,31 @@ class WatchAreaTest {
     assertThat(progressWords()).isEqualTo(at)
   }
 
+  /**
+   * F-01-AC4 on the real player: each coach mark of a first visit is on screen while the short plays, its "Got it" a
+   * whole target a touch reaches, and the touch neither pauses nor skips the short (spec F-01 item 4). The marks once
+   * waited under the phrases, inside captions that follow the word being said, below their fold.
+   */
+  @Test
+  fun eachCoachMarkIsInViewWhileTheShortPlaysAndGotItTakesATouch() {
+    start()
+    val id = runBlocking { seed("coach") }
+    watch.openInOrder(id)
+    watch.waitForPlaying(true)
+    val short = watch.current()
+    val marks = mutableListOf(watch.touchGotIt())
+    // A touch that reached the picture would pause the short once the picture's double-tap window (300 ms) closed: the
+    // short plays on, the same one, for two more seconds of its progress bar.
+    val from = watch.elapsedSeconds()
+    compose.waitUntil(PhonoRobot.TIMEOUT_MS) { !watch.playing() || watch.elapsedSeconds() >= from + PLAYS_ON_S }
+    assertThat(watch.playing()).isTrue()
+    assertThat(watch.current()).isEqualTo(short)
+    // The next marks, one at a time: each shows, with its own words, and takes a touch; then none is left.
+    repeat(COACH_MARKS - 1) { marks += watch.touchGotIt() }
+    assertThat(marks.toSet()).hasSize(COACH_MARKS)
+    assertThat(watch.coachWords()).isNull()
+  }
+
   @Test
   fun theEndCardStopsTheFeed() {
     start()
@@ -268,5 +294,11 @@ class WatchAreaTest {
 
     /** Shorts in a set (spec F-08 item 1). */
     const val SET_SHORTS = 8
+
+    /** The Watch coach marks (spec F-01 item 4). */
+    const val COACH_MARKS = 4
+
+    /** How long a short plays on after a touch on its coach mark, in seconds of its progress bar. */
+    const val PLAYS_ON_S = 2
   }
 }

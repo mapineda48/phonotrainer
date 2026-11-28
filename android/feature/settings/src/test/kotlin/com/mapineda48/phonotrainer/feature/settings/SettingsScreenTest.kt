@@ -178,17 +178,18 @@ class SettingsScreenTest {
     compose.onNodeWithTag(SettingsTags.MIX_SHEET).assertDoesNotExist()
   }
 
-  /** The sheet's content on its own: the shared sheet's drag handle has no label (WP-03's, known; see WatchAudit). */
+  /** The sheet as Settings opens it, audited with its drag handle (labelled and 48 × 48 dp since CR-A11Y-1). */
   @Test
-  fun theMixSheetsContentReadsAtLargeTextInLightAndDark() {
-    screen.checkEach(ScreenVariant.REQUIRED, { MixContent(SettingsSamples.settings.clips, onInMix = { _, _ -> }, onDone = {}) }) {
+  fun theMixSheetReadsAtLargeTextInLightAndDark() {
+    screen.checkEach(ScreenVariant.REQUIRED, { MixSheet(SettingsSamples.settings.clips, onInMix = { _, _ -> }, onDismiss = {}) }) {
+      compose.onNodeWithTag(SettingsTags.MIX_SHEET).assertExists()
       compose.onNodeWithTag(SettingsTags.mixClip(SettingsSamples.park)).assertIsOn()
     }
   }
 
   @Test
   fun withoutClipsTheMixSheetSaysWhereTheyComeFrom() {
-    screen.checkEach(ScreenVariant.REQUIRED, { MixContent(emptyList(), onInMix = { _, _ -> }, onDone = {}) }) {
+    screen.checkEach(ScreenVariant.REQUIRED, { MixSheet(emptyList(), onInMix = { _, _ -> }, onDismiss = {}) }) {
       assertThat(compose.textsOf(SettingsTags.MIX_EMPTY)).isEqualTo("No clips yet. The clips your computer analyzes appear here.")
     }
   }

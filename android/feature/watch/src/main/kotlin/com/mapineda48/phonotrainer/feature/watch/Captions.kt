@@ -72,8 +72,10 @@ import com.mapineda48.phonotrainer.core.ui.a11y.LocalReducedMotion
  * phone), the dimmed phrases go first ([compact]) and the area scrolls, following the word being said line by line (a
  * jump with reduced motion); paused, the learner scrolls it. Nothing is cut mid-word (A-06, F-07-AC9).
  *
- * [footer] (the hint line, the volume notice) sits inline under the phrases, inside the same area: it never takes the
- * room the current phrase needs; on a short area it is below the phrase, one scroll away.
+ * [footer] (the volume notice) sits inline under the phrases, inside the same area: it never takes the room the current
+ * phrase needs; on a short area it is below the phrase, one scroll away. It holds no control: while the short plays,
+ * the area follows the word being said, so whatever lies below the phrase stays out of reach of a touch (the coach
+ * marks float over the card for that reason, `ShortCard`).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -326,7 +328,11 @@ private fun CaptionWordButton(
   }
 }
 
-/** "Question · rises", "usually falls" when the expected contour differs, the uptalk chip with "What's this?". */
+/**
+ * "Question · rises", "usually falls" when the expected contour differs, the uptalk chip with "What's this?". They wrap
+ * onto more lines rather than squeeze: in one row "What's this?" got what the badges left, often no width at all.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IntonationBadgeChip(badge: IntonationBadge, onExplain: (String) -> Unit) {
   val type = stringResource(
@@ -344,10 +350,10 @@ private fun IntonationBadgeChip(badge: IntonationBadge, onExplain: (String) -> U
     Contour.FALLING -> PhonoIcons.IntonationFalls
     else -> PhonoIcons.IntonationFlat
   }
-  Row(
+  FlowRow(
     modifier = Modifier.defaultMinSize(minHeight = PhonoSizes.minTarget).testTag(WatchTags.INTONATION),
-    verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(PhonoSpacing.s4),
+    itemVerticalAlignment = Alignment.CenterVertically,
   ) {
     PhonoBadge(stringResource(R.string.watch_intonation_badge, type, contour), icon = icon)
     badge.expected?.let {
@@ -355,8 +361,11 @@ private fun IntonationBadgeChip(badge: IntonationBadge, onExplain: (String) -> U
     }
     if (badge.uptalk) {
       val uptalk = stringResource(R.string.watch_intonation_uptalk)
-      PhonoBadge(uptalk)
-      ExplainButton(term = uptalk, onClick = { onExplain(UPTALK_KEY) })
+      // The chip and its "What's this?" stay together on one line.
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PhonoSpacing.s4)) {
+        PhonoBadge(uptalk)
+        ExplainButton(term = uptalk, onClick = { onExplain(UPTALK_KEY) })
+      }
     }
   }
 }

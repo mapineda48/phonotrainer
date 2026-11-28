@@ -32,7 +32,7 @@ internal fun MixSheet(clips: List<MixClip>, onInMix: (JobId, Boolean) -> Unit, o
   }
 }
 
-/** The sheet's content on its own, for previews and screen tests. */
+/** The sheet's content on its own, for previews. */
 @Composable
 internal fun MixContent(clips: List<MixClip>, onInMix: (JobId, Boolean) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier) {
   val colors = PhonoTheme.colors

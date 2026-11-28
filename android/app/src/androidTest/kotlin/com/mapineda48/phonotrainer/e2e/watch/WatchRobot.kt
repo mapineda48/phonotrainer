@@ -1,5 +1,6 @@
 package com.mapineda48.phonotrainer.e2e.watch
 
+import android.content.Context
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -14,11 +15,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.test.platform.app.InstrumentationRegistry
 import com.mapineda48.phonotrainer.core.domain.model.JobId
 import com.mapineda48.phonotrainer.core.navigation.FeedStart
 import com.mapineda48.phonotrainer.core.navigation.WatchKey
 import com.mapineda48.phonotrainer.e2e.PhonoRobot
 import com.mapineda48.phonotrainer.core.ui.UiTags
+import com.mapineda48.phonotrainer.feature.watch.R
 import com.mapineda48.phonotrainer.feature.watch.WatchTags
 
 /**
@@ -28,9 +31,16 @@ import com.mapineda48.phonotrainer.feature.watch.WatchTags
  */
 private const val WORD_PREFIX = "watch.card.word."
 private const val COACH_MARKS = 4
+private const val MIN_TARGET_DP = 48f
+private const val SECONDS_PER_MINUTE = 60
+
+/** A clock of the progress bar's words ("0:03"): minutes and seconds. */
+private val CLOCK = Regex("([0-9]+):([0-9]{2})")
 
 @OptIn(ExperimentalTestApi::class)
 class WatchRobot(private val compose: ComposeTestRule, val phono: PhonoRobot) {
+  private val app: Context = InstrumentationRegistry.getInstrumentation().targetContext
+
   /** Opens one clip in order from its first short (the Clip page's "Watch from the start"). */
   fun openInOrder(jobId: JobId): WatchRobot {
     phono.open(WatchKey(FeedStart.InOrder(jobId, firstSegment = null, fromStart = true)))
@@ -81,11 +91,26 @@ class WatchRobot(private val compose: ComposeTestRule, val phono: PhonoRobot) {
 
   /** Waits until the play/pause disc says the short is playing (true) or paused (false). */
   fun waitForPlaying(playing: Boolean) {
-    val label = if (playing) "Pause" else "Play"
+    val label = app.getString(if (playing) R.string.watch_pause else R.string.watch_play)
     compose.waitUntil(PhonoRobot.TIMEOUT_MS) {
       compose.onAllNodes(hasTestTag(WatchTags.PLAY_PAUSE) and contentDescription(label), useUnmergedTree = true)
         .fetchSemanticsNodes().isNotEmpty()
     }
+  }
+
+  /** Whether the play/pause disc of the short on screen says it plays (it offers "Pause"), now. */
+  fun playing(): Boolean =
+    compose.onAllNodes(
+      hasTestTag(WatchTags.PLAY_PAUSE) and contentDescription(app.getString(R.string.watch_pause)) and onCurrentPage(),
+      useUnmergedTree = true,
+    ).fetchSemanticsNodes().isNotEmpty()
+
+  /** How far the short on screen has played, in whole seconds: the first clock of its progress bar's words ("0:03"). */
+  fun elapsedSeconds(): Int {
+    val words = compose.onNode(hasTestTag(WatchTags.PROGRESS) and onCurrentPage(), useUnmergedTree = true)
+      .fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription) ?: error("no progress on screen")
+    val (minutes, seconds) = CLOCK.find(words)?.destructured ?: error("no time in \"$words\"")
+    return minutes.toInt() * SECONDS_PER_MINUTE + seconds.toInt()
   }
 
   /** Waits for [tag] to be on screen (unmerged tree: lines inside the card are part of its picture node). */
@@ -137,6 +162,33 @@ class WatchRobot(private val compose: ComposeTestRule, val phono: PhonoRobot) {
       compose.onNodeWithTag(UiTags.COACH_GOT_IT, useUnmergedTree = true).performClick()
       compose.waitForIdle()
     }
+  }
+
+  /** The words of the coach mark on screen (only the card on screen shows one), or null while none shows. */
+  fun coachWords(): String? =
+    compose.onAllNodes(hasAnyAncestor(hasTestTag(WatchTags.COACH)), useUnmergedTree = true).fetchSemanticsNodes()
+      .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+      .joinToString(" ") { it.text }
+      .ifEmpty { null }
+
+  /**
+   * Waits for a coach mark, then touches its "Got it" at its centre, as a learner does, once it has checked that the
+   * control shows whole on screen, a 48 × 48 dp target (spec F-01-AC4, A-03); returns the mark's words once that mark
+   * is gone. A control scrolled out of view has empty bounds, and a touch there would land on whatever is drawn at that
+   * place. The bounds are the laid-out ones, clipped: a touch target's are grown to 48 dp before clipping.
+   */
+  fun touchGotIt(): String {
+    compose.waitUntil(PhonoRobot.TIMEOUT_MS) { coachWords() != null }
+    val words = coachWords() ?: error("no coach mark on screen")
+    val node = compose.onNodeWithTag(UiTags.COACH_GOT_IT).fetchSemanticsNode()
+    val density = node.layoutInfo.density.density
+    val shown = node.boundsInRoot
+    check(shown.width >= MIN_TARGET_DP * density - 1f && shown.height >= MIN_TARGET_DP * density - 1f) {
+      "\"Got it\" of \"$words\" shows ${shown.width / density} × ${shown.height / density} dp on screen, under 48 × 48 dp"
+    }
+    compose.onNodeWithTag(UiTags.COACH_GOT_IT).performClick()
+    compose.waitUntil(PhonoRobot.TIMEOUT_MS) { coachWords() != words }
+    return words
   }
 
   /** Inside the pager page of the short on screen (In order: page n − 1 for short n), not a neighbour still composed. */
