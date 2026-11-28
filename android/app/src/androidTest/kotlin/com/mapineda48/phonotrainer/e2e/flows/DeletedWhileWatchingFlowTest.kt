@@ -9,7 +9,6 @@ import com.mapineda48.phonotrainer.core.navigation.ClipTab
 import com.mapineda48.phonotrainer.core.navigation.LibraryKey
 import com.mapineda48.phonotrainer.core.navigation.WatchKey
 import com.mapineda48.phonotrainer.core.testing.computer.FixtureClips
-import com.mapineda48.phonotrainer.e2e.PhonoRobot
 import com.mapineda48.phonotrainer.e2e.library.LibraryRobot
 import com.mapineda48.phonotrainer.e2e.watch.WatchRobot
 import com.mapineda48.phonotrainer.feature.library.LibraryTags
@@ -18,19 +17,24 @@ import org.junit.Test
 
 /**
  * A deletion on the computer while the clip is being watched (work-plan WP-19 Proof; spec QT-10, 7.9, F-05 States
- * "Deleted on the computer while open", F-06 States), on the whole real stack and this test's fake computer.
+ * "Deleted on the computer while open", F-06 States; architecture 7.7, `ClipLease`), on the whole real stack and this
+ * test's fake computer.
  *
  * The learner opens a clip's page and watches it. The computer deletes it while its short plays: the sync engine hears
  * of it, the short keeps playing and the clip stays on this phone. Back on the clip's page, still open, the banner says
  * it stays until the learner leaves the page, and nothing there contradicts it: nothing plays the clip or needs the
- * computer, and no notice says it was removed. Leaving the page is not enough while the Watch tab's feed still holds
- * the clip's short; once the learner watches the other clip, which replaces that feed, the clip is removed with one
- * notice, and the other clip stays and plays. Only the computer's address was contacted (X-AC1).
+ * computer, and no notice says it was removed. Back in the Library the learner has left both the page and the feed (the
+ * Watch tab is no longer shown), so the clip is removed with one notice and its row goes; the other clip stays and
+ * plays. Only the computer's address was contacted (X-AC1).
+ *
+ * The removal in the Library needs the feed to let go of the clip once Watch is no longer shown (change request
+ * CR-WATCH-LEASE to WP-17): until then the Watch tab's ViewModel, which lives as long as the process (architecture
+ * 16.2), keeps its lease and the clip stays in the Library indefinitely.
  */
 @HiltAndroidTest
 class DeletedWhileWatchingFlowTest : FlowTest() {
   @Test
-  fun aClipDeletedOnTheComputerWhileItPlaysStaysUntilTheLearnerLeavesItThenGoesWithOneNotice() {
+  fun aClipDeletedOnTheComputerWhileItPlaysStaysUntilTheLearnerLeavesItsPageAndTheFeedThenGoesWithOneNotice() {
     var deleted = JobId("")
     var other = JobId("")
     start {
@@ -66,7 +70,8 @@ class DeletedWhileWatchingFlowTest : FlowTest() {
     assertThat(detail(deleted)).isNotNull()
     assertThat(removedNotices()).isEqualTo(0)
 
-    // Back on its page: the banner, and nothing on the page contradicts it (F-05 States).
+    // Back from the feed: the clip's page its "Watch" came from, with the banner, and nothing on the page contradicts
+    // it (F-05 States).
     phono.back()
     phono.assertShown(ClipKey(deleted))
     library.awaitClipDeletedBanner()
@@ -79,33 +84,28 @@ class DeletedWhileWatchingFlowTest : FlowTest() {
     assertThat(removedNotices()).isEqualTo(0)
     assertThat(detail(deleted)?.deletedOnComputer).isTrue()
 
-    // Back in the Library the page has let it go, but the feed still holds it: Back from the Watch tab's root showed
-    // Home and kept the tab's feed, on the clip's short (architecture 16.2), which finishes before the clip's shorts go
-    // (F-06 States). It stays, and nothing says it was removed.
+    // Back from the clip's page: the Library. The learner has left the page and the feed (the Watch tab is not shown),
+    // so the clip is removed from this phone with one notice (spec 7.9, QT-10) and its row goes (F-05 States).
     phono.back()
     phono.assertShown(LibraryKey)
-    assertThat(detail(deleted)?.deletedOnComputer).isTrue()
-    assertThat(removedNotices()).isEqualTo(0)
+    driveUntil("The clip leaving this phone once the learner left its page and the feed (QT-10)", syncPass = false) {
+      detail(deleted) == null
+    }
+    library.awaitClipsRemovedNotice(1)
+    library.awaitTotal(1)
+    assertThat(library.hasRow(deleted)).isFalse()
+    assertThat(removedNotices()).isAtMost(1)
 
-    // The learner leaves it in the feed too, by watching the other clip: that feed replaces the Watch tab's, the clip
-    // is removed from this phone with one notice (spec 7.9), and the other clip plays.
+    // The other clip stays, and its "Watch" plays it.
     library.scrollTo(other)
     library.openClip(other)
     library.awaitClip(OTHER)
     library.clipWatch()
     phono.assertShown(WatchKey())
-    library.awaitClipsRemovedNotice(1)
-    compose.waitUntil(PhonoRobot.TIMEOUT_MS) { detail(deleted) == null }
     watch.waitForPosition(1)
     watch.waitForPlaying(true)
-    assertThat(removedNotices()).isAtMost(1)
-    phono.back()
-    phono.assertShown(ClipKey(other))
-    phono.back()
-    phono.assertShown(LibraryKey)
-    library.awaitTotal(1)
-    assertThat(library.hasRow(deleted)).isFalse()
     assertThat(detail(other)).isNotNull()
+    assertThat(removedNotices()).isAtMost(1)
 
     assertOnlyTheComputerWasContacted()
   }
