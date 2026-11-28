@@ -2,7 +2,6 @@ package com.mapineda48.phonotrainer.e2e.flows
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
@@ -10,6 +9,8 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
+import com.mapineda48.phonotrainer.core.domain.api.NotificationPermissionAsker
 import com.mapineda48.phonotrainer.core.domain.api.RequestRepository
 import com.mapineda48.phonotrainer.core.domain.model.ChangeLabel
 import com.mapineda48.phonotrainer.core.domain.model.ClipAvailability
@@ -48,7 +49,6 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
@@ -67,6 +67,8 @@ import org.junit.Test
 class ShareToQuizFlowTest : FlowTest() {
   @Inject lateinit var requests: RequestRepository
 
+  @Inject lateinit var notifications: NotificationPermissionAsker
+
   @Test
   fun aSharedLinkIsAnalyzedSyncedWatchedStudiedAndQuizzedWithTalkBacksActions() {
     hilt.inject()
@@ -75,7 +77,9 @@ class ShareToQuizFlowTest : FlowTest() {
       seeder.pair()
     }
     val share = ShareRobot(compose, requests)
-    assumeTrue("this device does not let the test turn touch exploration on", share.touchExploration(true))
+    // Without touch exploration the flow would not be TalkBack's, so it fails rather than prove less (SC-13).
+    assertWithMessage("touch exploration turned on (SC-13 needs it; this device refused it)")
+      .that(share.touchExploration(true)).isTrue()
     try {
       val request = shareTheLink(share)
       phono.launch()
@@ -94,16 +98,14 @@ class ShareToQuizFlowTest : FlowTest() {
   /** SH-AC3, SH-AC5: the sheet adds the link, which waits on this phone until the queue sends it. */
   private fun shareTheLink(share: ShareRobot): Request {
     share.shareText("Great scene $LINK", subject = "Great scene")
+    // The first request of a fresh install asks about notifications (F-23) when notifications are not allowed yet
+    // and were never asked about: the asker says so before the request is stored, and then it is answered "Not now".
+    val asks = notifications.shouldAsk.value
     activate(ShareTags.PRIMARY)
-    // The first request of a fresh install asks about notifications (F-23): "Not now".
-    val question = hasText(words(ShareR.string.share_notify_title))
-    val asked = try {
-      compose.waitUntilAtLeastOneExists(question, QUESTION_WAIT_MS)
-      true
-    } catch (_: ComposeTimeoutException) {
-      false
+    if (asks) {
+      compose.waitUntilAtLeastOneExists(hasText(words(ShareR.string.share_notify_title)), PhonoRobot.TIMEOUT_MS)
+      activate(hasText(words(ShareR.string.share_not_now)) and hasClickAction())
     }
-    if (asked) activate(hasText(words(ShareR.string.share_not_now)) and hasClickAction())
     compose.waitUntilAtLeastOneExists(hasTestTag(ShareTags.DONE), PhonoRobot.TIMEOUT_MS)
     // With TalkBack on the sheet stays until the learner leaves it (A-11).
     share.back()
@@ -181,7 +183,7 @@ class ShareToQuizFlowTest : FlowTest() {
     dismissCoachMarks()
     val option = SemanticsMatcher("an option of the question") { node ->
       val optionTag = node.config.getOrNull(SemanticsProperties.TestTag)
-      optionTag != null && optionTag.startsWith(OPTION) && !optionTag.endsWith(".mark")
+      optionTag != null && optionTag.startsWith(OPTION) && !optionTag.endsWith(MARK)
     }
     compose.waitUntilAtLeastOneExists(option, PhonoRobot.TIMEOUT_MS)
     val first = compose.onAllNodes(option).fetchSemanticsNodes().first().config[SemanticsProperties.TestTag]
@@ -217,10 +219,12 @@ class ShareToQuizFlowTest : FlowTest() {
     val CLIP_DATA = FixtureClips.synthetic(words = 300, phrases = 60)
 
     const val ANALYZING_PERCENT = 40
-    const val QUESTION_WAIT_MS = 3_000L
     const val INDEX_TIMEOUT_MS = 30_000L
     const val COACH_MARKS = 4
     val LEARN_ABOUT = LessonTags.learnAbout("")
     val OPTION = QuestionTags.option("")
+
+    /** What an option's tag gains for its mark (QuestionTags.optionMark), which is not an option to answer. */
+    val MARK = QuestionTags.optionMark("").removePrefix(OPTION)
   }
 }
