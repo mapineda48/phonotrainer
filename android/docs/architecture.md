@@ -315,6 +315,7 @@ module build files are a few lines that apply one or two of them and list module
 | `phonotrainer.android.library` | AGP library with the same SDK/Java/lint settings, unit-test options (`isIncludeAndroidResources = true`, Robolectric on sdk 35, section 21.2, `maxParallelForks = 2`, test heap 1 GB), consumer R8 rules file |
 | `phonotrainer.android.library.instrumented` | adds the Gradle Managed Device `pixel9Api36` and the instrumented test stack to a library; applied only by `:core:player`, `:core:requests` and `:core:sync`, whose real codecs, `MediaMuxer` and WorkManager scheduling cannot run on Robolectric (delivery review D-11) |
 | `phonotrainer.android.test` | AGP `com.android.test` for the black-box modules `:qasmoke` and `:baselineprofile` (target `:app`, variant `qa`), UiAutomator, the managed device |
+| `phonotrainer.android.test.hostcomputer` | `phonotrainer.android.test` plus the host-side fake computer: a build service (build-logic `HostComputer.kt`) that starts `scripts/device-qa/host_computer.py` from the device test task, serves a harness on this computer's loopback, which the emulator reaches at `10.0.2.2`, and passes its address as the instrumentation argument `hostComputer`; applied only by `:qasmoke` (decisions I-36) |
 | `phonotrainer.android.compose` | Compose compiler plugin, Compose BOM, tooling (debug), preview |
 | `phonotrainer.android.feature` | library + compose + hilt + the dependencies every feature needs (domain, navigation, designsystem, ui, content, lifecycle, hilt-viewmodel-compose) and the test stack (JUnit, Truth, Turbine, Robolectric, compose ui-test, `:core:testing`) |
 | `phonotrainer.android.hilt` | Hilt plugin, KSP, hilt-android, hilt-compiler |
@@ -929,6 +930,7 @@ has a heard form), `crosses_boundary`, `next_word_text`, `advice`, `family`. Ind
 | `target_server_id` TEXT | NULL until a computer is paired |
 | `attempts` INTEGER, `next_attempt_at` INTEGER, `last_error_code`, `last_error_message` TEXT, `needed_bytes` INTEGER | retry state; `needed_bytes`: the space a refused copy needs ("Free {N} MB", 8.3) |
 | `job_id` TEXT, `accepted_at` INTEGER, `rerun_count` INTEGER, `auto_rerun_used` INTEGER | |
+| `job_separation` TEXT NULL | the job's last reported `separation` note (server-contract 6.3; a `SeparationNote` name), NULL when it reported none; cleared when a re-run moves the request to a new job, and read when the job's live facts are gone (a restart, offline "Last known"; decisions I-27) |
 | `upload_offset` INTEGER | bytes the computer confirmed (v1-complete) |
 | `sent_at`, `in_line_at`, `analyzing_at`, `ready_at`, `on_phone_at` INTEGER | timeline of the request detail |
 | `notified_ready`, `notified_attention` INTEGER | notify once |
@@ -1964,7 +1966,11 @@ pool assigns players to *n-1*, *n*, *n+1*, prepares their sources (local files; 
 for audio and ~100–200 ms for a video decoder) paused at their start, and starts *n* (SC-08: swipe to sound ≤ 300 ms
 at p90). Media3's `DefaultPreloadManager` is evaluated in WP-11 as a drop-in for the preparation step; the pool
 interface does not change either way. The pool is owned by the Watch entry's ViewModel (survives rotation and, since
-revision 3, tab switches, 16.2) and released in `onCleared`.
+revision 3, tab switches, 16.2) and released in `onCleared`. The same ViewModel holds a `ClipLease` on the clip on
+screen only while Watch is visible: the visibility signal that stops the pool (`WatchViewModel.setVisible`, the first
+rule below) also closes the lease, except across a configuration change (`Activity.isChangingConfigurations`), and the
+feed holds it again on return, so a clip deleted on the computer meanwhile leaves the phone (spec 7.9, QT-10;
+decisions I-28).
 
 **Decoders are a scarce resource** (Android review M2). Media3 initializes a video codec even without a display
 surface (it uses a placeholder surface), so three prepared players mean three video decoders, today probably three
@@ -2228,9 +2234,9 @@ calls composed whatever the current tab is; it passes `homeEntries + currentTabE
 …)` overload. Only a real pop (Back, pop-to-root, a removed destination) runs `onPop`. Content keys get a per-stack
 prefix (`"watch/" + key`), so the same key in two stacks (for example `ClipKey(jobId, SHORTS)` reached from Home and
 from Watch) never collides in the saveable-state holder. Because the Watch ViewModel now outlives tab switches, the
-player pool releases its decoders while Watch is not visible (11.2). Proof (WP-02 M2): a GMD test opens the Library,
-searches, switches to Learn and back, and asserts the same ViewModel instance, query and scroll position; the same
-after `recreate()` and after a process-death restore.
+player pool releases its decoders, and the feed its lease on the clip on screen, while Watch is not visible (11.2).
+Proof (WP-02 M2): a GMD test opens the Library, searches, switches to Learn and back, and asserts the same ViewModel
+instance, query and scroll position; the same after `recreate()` and after a process-death restore.
 
 Overlays use scene strategies: `LessonKey` with `presentation = SHEET` and `PhraseDetailsKey` render through a
 `BottomSheetSceneStrategy` (an `OverlayScene` that keeps the feed composed and paused beneath; the official Nav3
@@ -2738,7 +2744,12 @@ A `@TestInstallIn` module applies to every test of the source set it lives in, a
 one (Hilt testing documentation). So `:app/src/androidTest` holds **one global set**, owned by the integrator and
 present from B1, and no fake-repository app tests exist:
 - `TestNetworkModule` replaces `NetworkPolicyModule` (`:core:network`): an `AddressPolicy` that also allows loopback,
-  and a no-op `ComputerNetworkBinder`;
+  and a no-op `ComputerNetworkBinder`; it also binds the test's `e2e/di/NetworkLedger` as the
+  `@ComputerCallObserver EventListener.Factory` that `:core:network` adds to every call after the cleartext guard's
+  listener. The ledger is the set's X-AC1 check: it records every connection and request, refuses a connection to
+  anything but loopback and the one computer a run names with the instrumentation argument `hostComputer=<host>:<port>`
+  (the host-side fake computer at `10.0.2.2`, for an end-to-end run against it) or a test admits, and
+  `assertOnlyContacted` ends each cross-area flow (decisions I-25);
 - `FakeComputerModule` starts a `FakeComputer` per test and exposes it;
 - `TestConnectivitySeamsModule` replaces `ConnectivitySeamsModule` (`:core:connectivity`): a scripted `NetworkMonitor`
   (Wi-Fi, offline, mobile only) and `FakeDiscovery`;
@@ -2782,13 +2793,17 @@ integrator's full runs (delivery review D-04).
   minified app need keep rules for everything only the tests touch, so a Hilt suite on the `qa` build would fail for
   the wrong reasons. Instead `:qasmoke` (`com.android.test`, UiAutomator, target `:app` variant `qa`) drives the
   **unmodified** `qa` APK (`initWith(release)`: R8 and resource shrinking on, signed with the debug key, not
-  debuggable) against the host-side fake computer (server-contract 12) reached at `10.0.2.2`: launch, pair with the
-  code passed as an instrumentation argument, see the seeded clip, play a short, share a synthetic file into the
-  share sheet, open the request. It proves the R8 rules for serialization, Retrofit, Hilt workers and Nav3 keys. WP-19
-  proves the module with one trivial test in its first week, before anything depends on it.
+  debuggable) against the host-side fake computer (server-contract 12) reached at `10.0.2.2`: launch, pair through the
+  typed address with a fresh code that each test asks the build's harness for (its address is the instrumentation
+  argument `hostComputer`; decisions I-36), see the seeded clip, play a short, send a link and follow its request to
+  the fake computer's refusal, share a synthetic file into the share sheet and follow its request until the clip is on
+  the phone, and run server-contract 12's sequence (cancel, re-run, cancel, delete, unpair). It proves the R8 rules for
+  serialization, Retrofit, Hilt workers and Nav3 keys. WP-19 proves the module with one trivial test in its first
+  week, before anything depends on it.
 - **Smoke against the real server code**: the instrumented test of server-contract 12 (pair, probe, list, download
-  and verify, upload, cancel, re-run, delete, unpair) on the debug build against the host-side fake computer; it is
-  the drift check between `FakeComputer` and the server.
+  and verify, upload, cancel, re-run, delete, unpair) in `:qasmoke` on the `qa` APK against the host-side fake
+  computer (the same client code, minified; decisions I-36); it is the drift check between `FakeComputer` and the
+  server.
 - **Baseline Profile and startup** (Android review M9): `:baselineprofile` (`com.android.test` with the
   `androidx.baselineprofile` plugin, Macrobenchmark on the managed device) generates the profile for cold start to
   Home, Watch with 20 swipes and opening a lesson; `androidx.profileinstaller` installs it on a sideloaded APK. WP-19
