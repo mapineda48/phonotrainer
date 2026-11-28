@@ -140,10 +140,12 @@ class HomeAreaTest {
     // moves down and the page scrolls again to bring the card back before "Watch" is tapped.
     val other = runBlocking { seeder.seedLibrary("Ordering coffee", video = false) }.single()
     home.waitForNew(other)
-    assertThat(home.blockTop("new")).isLessThan(home.blockTop("shelf"))
     val tap = home.watchFromShelf(id)
-    // The scenario happened: the card is further down the page (the blocks above it grew) and the page scrolled.
-    assertThat(tap.inPage).isGreaterThan(shown.inPage)
+    // The scenario happened: "New on this phone" grew by the new clip's card, that growth moved the shelf card down the
+    // page (by at least as much: other blocks above the shelf may have filled in too), and the page scrolled after it.
+    val grew = tap.newHeight - shown.newHeight
+    assertThat(grew).isGreaterThan(0)
+    assertThat(tap.inPage - shown.inPage).isAtLeast(grew - PX_ROUNDING)
     assertThat(tap.scroll).isGreaterThan(shown.scroll)
 
     phono.assertShown(WatchKey())
@@ -192,5 +194,8 @@ class HomeAreaTest {
   private companion object {
     const val WORDS = 300
     const val PHRASES = 60
+
+    /** Positions are fractional pixels and heights whole ones: one pixel of rounding between them. */
+    const val PX_ROUNDING = 1f
   }
 }
