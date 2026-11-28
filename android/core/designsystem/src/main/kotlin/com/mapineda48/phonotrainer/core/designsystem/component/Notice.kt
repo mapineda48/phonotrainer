@@ -2,24 +2,22 @@ package com.mapineda48.phonotrainer.core.designsystem.component
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -29,6 +27,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.PreviewLightDark
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.mapineda48.phonotrainer.core.designsystem.icons.PhonoIcons
 import com.mapineda48.phonotrainer.core.designsystem.theme.PhonoRadius
@@ -41,7 +40,8 @@ enum class NoticeKind { INFO, CAUTION, TIP }
 /**
  * A notice (design 9.1): a galley well with an 18 dp icon, an optional bold [lead] and an ink2 body. A caution adds a
  * 3 dp ink bar at the start. [live] makes it a polite live region (it is announced when it changes). [action] holds an
- * optional button below the words (errors: "what happened + what to do + a button", design 9.21).
+ * optional button below the words (errors: "what happened + what to do + a button", design 9.21); an action that wraps,
+ * such as a `FlowRow` of buttons, is laid out whole.
  */
 @Composable
 fun Notice(
@@ -58,18 +58,19 @@ fun Notice(
     NoticeKind.CAUTION -> PhonoIcons.Caution
     NoticeKind.TIP -> PhonoIcons.Tip
   }
+  // The notice is as tall as its content measures, never its intrinsic height: an action that wraps (a FlowRow)
+  // reports an intrinsic height short of what it lays out, and a notice fixed at it would lose its last lines, as a
+  // card did (CR-A11Y-3). So the caution bar is drawn along the measured height instead of filling a row of intrinsic
+  // height.
   Row(
     modifier = modifier
       .fillMaxWidth()
       .clip(RoundedCornerShape(PhonoRadius.medium))
       .background(colors.galley)
       .then(if (live) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier)
-      .height(IntrinsicSize.Min)
+      .then(if (kind == NoticeKind.CAUTION) Modifier.cautionBar(colors.ink) else Modifier)
       .heightIn(min = 48.dp),
   ) {
-    if (kind == NoticeKind.CAUTION) {
-      Box(Modifier.width(3.dp).fillMaxHeight().background(colors.ink))
-    }
     Row(
       modifier = Modifier.padding(PhonoSpacing.s12),
       horizontalArrangement = Arrangement.spacedBy(PhonoSpacing.s10),
@@ -89,6 +90,17 @@ fun Notice(
     }
   }
 }
+
+/** The width of a caution's ink bar (design 9.1). */
+private val CautionBarWidth = 3.dp
+
+/** A caution's ink bar at the start, the notice's whole height, and the room it takes from the content. */
+private fun Modifier.cautionBar(ink: Color): Modifier =
+  drawBehind {
+    val width = CautionBarWidth.toPx()
+    val left = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - width
+    drawRect(ink, topLeft = Offset(left, 0f), size = Size(width, size.height))
+  }.padding(start = CautionBarWidth)
 
 @PreviewLightDark
 @Composable

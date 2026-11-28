@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -48,6 +49,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import com.mapineda48.phonotrainer.core.designsystem.component.Kicker
 import com.mapineda48.phonotrainer.core.designsystem.component.Notice
 import com.mapineda48.phonotrainer.core.designsystem.component.NoticeKind
@@ -414,38 +416,49 @@ private fun Processing(request: Request?, actions: ClipActions) {
 
 /**
  * The tab row (design 10.2 P-02): selected = bold words and a 3 dp ink bar on the hairline under the row. A tab shows
- * the app's focus ring around its words when the keyboard reaches it (design 11, A-13); the bar stays on the hairline.
+ * the app's focus ring around it when the keyboard reaches it (design 11, A-13), and the ring takes no room: the row is
+ * 49 dp at font scale 1.0, as it was before its tabs had a ring, with the words 12 dp below its top.
  */
 @Composable
 private fun ClipTabs(tabs: List<ClipTab>, selected: ClipTab, onTab: (ClipTab) -> Unit) {
   val colors = PhonoTheme.colors
   Column(Modifier.padding(horizontal = PhonoSpacing.gutter, vertical = PhonoSpacing.s12)) {
-    Row(Modifier.fillMaxWidth().selectableGroup()) {
+    Row(Modifier.fillMaxWidth().selectableGroup().testTag(LibraryTags.CLIP_TABS)) {
       tabs.forEach { tab ->
         val isSelected = tab == selected
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-          Box(
-            modifier = Modifier
-              .fillMaxWidth()
-              .focusRing(RoundedCornerShape(PhonoRadius.medium))
-              .heightIn(min = PhonoSizes.minTarget)
-              .selectable(selected = isSelected, role = Role.Tab, onClick = { onTab(tab) })
-              .testTag(LibraryTags.tab(tab)),
-            contentAlignment = Alignment.Center,
-          ) {
-            PhonoText(
-              stringResource(tab.label()),
-              style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal),
-              color = if (isSelected) colors.ink else colors.ink2,
-              modifier = Modifier.padding(vertical = PhonoSpacing.s10),
-            )
-          }
+        Column(
+          modifier = Modifier
+            .weight(1f)
+            .ringOutside()
+            .focusRing(RoundedCornerShape(PhonoRadius.medium))
+            .heightIn(min = PhonoSizes.minTarget)
+            .selectable(selected = isSelected, role = Role.Tab, onClick = { onTab(tab) })
+            .testTag(LibraryTags.tab(tab)),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          PhonoText(
+            stringResource(tab.label()),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal),
+            color = if (isSelected) colors.ink else colors.ink2,
+            modifier = Modifier.padding(vertical = PhonoSpacing.s12),
+          )
           Box(Modifier.fillMaxWidth().height(TAB_BAR).background(if (isSelected) colors.ink else Color.Transparent))
         }
       }
     }
     Box(Modifier.fillMaxWidth().height(PhonoSizes.hairline).background(colors.hairline))
   }
+}
+
+/**
+ * Lets the focus ring that follows (`Modifier.focusRing`, 2 dp outside the element) take no room: the tab is laid out at
+ * its own size and the ring is drawn over what lies around it (the row's padding, the next tab, the hairline), which
+ * keeps the tab row's height and the words' place.
+ */
+private fun Modifier.ringOutside(): Modifier = layout { measurable, constraints ->
+  val ring = PhonoSizes.focusOffset.roundToPx()
+  val placeable = measurable.measure(constraints.offset(horizontal = 2 * ring, vertical = 2 * ring))
+  layout(placeable.width - 2 * ring, placeable.height - 2 * ring) { placeable.place(-ring, -ring) }
 }
 
 private fun ClipTab.label(): Int = when (this) {

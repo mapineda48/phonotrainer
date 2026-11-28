@@ -64,8 +64,11 @@ internal sealed interface ClipPresence {
 }
 
 /**
- * The Shorts tab: still reading, not on this phone ("The transcript comes with the clip."; deleted on the computer,
- * "Nothing of this clip is on this phone."), or its rows.
+ * The Shorts tab: still reading, not on this phone, or its rows. What a tab with no row says is
+ * [ClipRules.shortsNote]'s: "The transcript comes with the clip." for a clip not on this phone yet, "This clip has no
+ * shorts yet." for one with none; for a clip deleted on the computer, which never gets them, "Nothing of this clip is
+ * on this phone." only when the "On this phone" block says the same ([ClipRules.nothingStored]), otherwise "This clip's
+ * shorts aren't on this phone.".
  */
 internal sealed interface ShortsState {
   data object Loading : ShortsState

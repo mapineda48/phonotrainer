@@ -1,6 +1,7 @@
 package com.mapineda48.phonotrainer.core.ui
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -9,11 +10,20 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.PreviewLightDark
@@ -26,11 +36,13 @@ import com.mapineda48.phonotrainer.core.designsystem.component.PhonoBaseButton
 import com.mapineda48.phonotrainer.core.designsystem.component.PhonoPreviewSurface
 import com.mapineda48.phonotrainer.core.designsystem.component.PhonoText
 import com.mapineda48.phonotrainer.core.designsystem.component.SheetHandle
+import com.mapineda48.phonotrainer.core.designsystem.component.focusRing
 import com.mapineda48.phonotrainer.core.designsystem.icons.PhonoIcons
 import com.mapineda48.phonotrainer.core.designsystem.theme.PhonoSizes
 import com.mapineda48.phonotrainer.core.designsystem.theme.PhonoSpacing
 import com.mapineda48.phonotrainer.core.designsystem.theme.PhonoTheme
 import com.mapineda48.phonotrainer.core.designsystem.theme.SheetShape
+import kotlinx.coroutines.launch
 
 /**
  * Button emphasis (design 9.1): the primary action (ink fill, one per view), a secondary one (the default ring), a
@@ -104,16 +116,26 @@ fun PhonoSheet(
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val colors = PhonoTheme.colors
+  val state = rememberModalBottomSheetState()
+  val scope = rememberCoroutineScope()
+  // As Material's own handle and scrim do: the sheet slides away, then the caller is told.
+  val hideThenDismiss: () -> Unit = {
+    scope.launch { state.hide() }.invokeOnCompletion { if (!state.isVisible) onDismiss() }
+  }
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     modifier = modifier.then(if (title != null) Modifier.semantics { paneTitle = title } else Modifier),
+    sheetState = state,
     shape = SheetShape,
     containerColor = colors.sheet,
     contentColor = colors.ink,
     tonalElevation = 0.dp,
     scrimColor = colors.scrim,
-    dragHandle = { SheetDragHandle() },
+    // Material's handle slot wraps the handle in its own focusable control, whose focus the handle cannot see, so it
+    // could not draw the app's focus ring (A-13): the sheet draws its own handle control instead.
+    dragHandle = null,
   ) {
+    SheetDragHandle(state, onDismiss = hideThenDismiss, modifier = Modifier.align(Alignment.CenterHorizontally))
     Column(
       modifier = Modifier.padding(horizontal = PhonoSpacing.gutter, vertical = PhonoSpacing.s8),
       content = content,
@@ -122,17 +144,53 @@ fun PhonoSheet(
 }
 
 /**
- * The handle of [PhonoSheet]. Material 3 makes a modal sheet's drag handle a control (a click that expands or dismisses
- * the sheet, and TalkBack's "Dismiss"), so the handle of design 9.9 sits in a 48 dp target and carries Material's own
- * label, "Drag handle" (A-03, A-04; CR-A11Y-1). Material merges these semantics into its control.
+ * The handle of [PhonoSheet] (design 9.9), the control Material 3 makes of a modal sheet's drag handle: a tap opens a
+ * half-open sheet whole and dismisses an open one, and TalkBack offers "Dismiss" and "Expand" or "Collapse", Material's
+ * actions. It sits in a 48 dp target with Material's own label, "Drag handle" (A-03, A-04; CR-A11Y-1), and draws the
+ * app's focus ring when the keyboard, the D-pad or switch access reaches it (design 11, A-13). Dragging works anywhere
+ * on the sheet, the handle included.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SheetDragHandle() {
+private fun SheetDragHandle(state: SheetState, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+  val scope = rememberCoroutineScope()
   val label = stringResource(R.string.ui_sheet_handle)
+  val dismissLabel = stringResource(R.string.ui_sheet_dismiss)
+  val expandLabel = stringResource(R.string.ui_sheet_expand)
+  val collapseLabel = stringResource(R.string.ui_sheet_collapse)
+  // Read here, so the handle's actions follow the sheet as it settles.
+  val value = state.currentValue
+  val halfOpenable = state.hasPartiallyExpandedState
   Box(
-    modifier = Modifier
-      .sizeIn(minWidth = PhonoSizes.minTarget, minHeight = PhonoSizes.minTarget)
-      .semantics { contentDescription = label },
+    modifier = modifier
+      .testTag(UiTags.SHEET_HANDLE)
+      .focusRing()
+      .clickable(role = Role.Button) {
+        when (value) {
+          SheetValue.Expanded -> onDismiss()
+          SheetValue.PartiallyExpanded -> scope.launch { state.expand() }
+          SheetValue.Hidden -> scope.launch { state.show() }
+        }
+      }
+      .semantics(mergeDescendants = true) {
+        contentDescription = label
+        dismiss(dismissLabel) {
+          onDismiss()
+          true
+        }
+        if (value == SheetValue.PartiallyExpanded) {
+          expand(expandLabel) {
+            scope.launch { state.expand() }
+            true
+          }
+        } else if (halfOpenable) {
+          collapse(collapseLabel) {
+            scope.launch { state.partialExpand() }
+            true
+          }
+        }
+      }
+      .sizeIn(minWidth = PhonoSizes.minTarget, minHeight = PhonoSizes.minTarget),
     contentAlignment = Alignment.Center,
   ) {
     SheetHandle()

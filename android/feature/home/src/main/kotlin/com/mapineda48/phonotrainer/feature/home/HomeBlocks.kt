@@ -528,14 +528,18 @@ private fun ShelfCard(card: ClipCardState, actions: HomeActions) {
       onMore = { menu = true },
     )
     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-      DropdownMenuItem(
-        text = { PhonoText(stringResource(R.string.home_shelf_menu_watch)) },
-        onClick = {
-          menu = false
-          actions.onWatchClip(id)
-        },
-        modifier = Modifier.testTag(HomeTags.SHELF_MENU_WATCH),
-      )
+      // A clip deleted on the computer while another screen holds it offers only its page: the feed has already left
+      // its shorts out (spec F-06 States), as the card's TalkBack actions and the Library's row know.
+      if (!card.clip.deletedOnComputer) {
+        DropdownMenuItem(
+          text = { PhonoText(stringResource(R.string.home_shelf_menu_watch)) },
+          onClick = {
+            menu = false
+            actions.onWatchClip(id)
+          },
+          modifier = Modifier.testTag(HomeTags.SHELF_MENU_WATCH),
+        )
+      }
       DropdownMenuItem(
         text = { PhonoText(stringResource(R.string.home_shelf_menu_open)) },
         onClick = {
