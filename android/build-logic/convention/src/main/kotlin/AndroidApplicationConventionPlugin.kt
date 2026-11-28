@@ -2,6 +2,7 @@ import com.android.build.api.dsl.ApplicationExtension
 import com.mapineda48.phonotrainer.buildlogic.Sdk
 import com.mapineda48.phonotrainer.buildlogic.configureAndroidCommon
 import com.mapineda48.phonotrainer.buildlogic.configureAndroidUnitTests
+import com.mapineda48.phonotrainer.buildlogic.configureBaselineProfileConsumer
 import com.mapineda48.phonotrainer.buildlogic.configureDependencyGuard
 import com.mapineda48.phonotrainer.buildlogic.configureLicenceReport
 import com.mapineda48.phonotrainer.buildlogic.configureManagedDevice
@@ -17,7 +18,7 @@ import org.gradle.kotlin.dsl.configure
  * policy with `checkDependencies`, R8 and resource shrinking in release, the `qa` build type of architecture 21.6,
  * release signing from the ignored `keystore.properties` (20.5), the licence report and check (20.6), the checks of
  * the release build (X-AC1's dependency list, NFR-03's size, 16 KB alignment), version N and N+1 for the update test
- * (X-AC7), the managed device and packaging excludes.
+ * (X-AC7), the managed device, packaging excludes and the consumer side of the Baseline Profile (21.6).
  */
 class AndroidApplicationConventionPlugin : Plugin<Project> {
   override fun apply(target: Project) {
@@ -50,6 +51,7 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
         configureReleaseSigning(this)
       }
       configureLicenceReport()
+      configureBaselineProfileConsumer()
       configureReleaseChecks()
       configureVersionOverride()
     }

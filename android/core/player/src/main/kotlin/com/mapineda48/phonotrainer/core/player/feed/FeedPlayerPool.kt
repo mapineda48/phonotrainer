@@ -14,6 +14,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.PlayerMessage
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import com.mapineda48.phonotrainer.core.domain.api.ClipContentRepository
 import com.mapineda48.phonotrainer.core.domain.api.DecoderCapabilities
 import com.mapineda48.phonotrainer.core.domain.api.FeedPlayer
@@ -75,6 +76,9 @@ import kotlinx.coroutines.launch
  * the audio at the same position with [AppError.Media.VideoDecode] for every short of that clip; unreadable audio
  * gives [AppError.Media.AudioMissing].
  *
+ * While the system trace is on (a benchmark, a profiler), each swipe's time to sound and the captions' lag behind the
+ * heard audio go to it ([FeedTrace], spec SC-08 and SC-09).
+ *
  * One instance per Watch ViewModel (unscoped binding), released in its `onCleared`. Main thread only.
  */
 @OptIn(UnstableApi::class)
@@ -115,6 +119,9 @@ internal class FeedPlayerPool @Inject constructor(
 
   private val active: Boolean get() = visible && foreground && !released
 
+  /** The marks of [FeedTrace]; tests on the device give it a sink that records them. */
+  internal var tracer = FeedTracer()
+
   init {
     scope.launch { foregroundSignal.foreground.collect { inForeground -> changeActivity { foreground = inForeground } } }
   }
@@ -152,17 +159,28 @@ internal class FeedPlayerPool @Inject constructor(
   override fun settle(index: Int, autoplay: Boolean) {
     if (released || index !in items.indices) return
     arbiter.interrupt(PlaybackOwner.SHADOWING) // a swipe stops shadowing (spec F-12-AC3)
+    val swiped = index != current && autoplay
     if (index != current) {
       leaveCurrent()
       cancelBoundary()
       if (!autoplay) arbiter.release(PlaybackOwner.FEED, this)
       current = index
+      if (autoplay) tracer.swiped()
     }
     assignSlots(index)
     currentSlot()?.player?.repeatMode = repeatModeOf(loopMode)
     applySpeed()
     refreshState()
     if (autoplay) play()
+    if (swiped) {
+      val player = currentSlot()?.player
+      tracer.swipePlaying(
+        playing = active && player?.playWhenReady == true,
+        positionMs = positionMs(),
+        speed = player?.playbackParameters?.speed ?: chosenSpeed,
+        clockKnown = loopMode == LoopMode.OFF,
+      )
+    }
   }
 
   override fun play() {
@@ -189,6 +207,7 @@ internal class FeedPlayerPool @Inject constructor(
   override fun seekTo(positionMs: Long) {
     val slot = currentSlot() ?: return
     val plan = slot.plan ?: return
+    tracer.interrupted()
     slot.player.seekTo(windowOf(plan, positionMs))
     slot.ended = false
     slot.follower?.sync()
@@ -218,6 +237,7 @@ internal class FeedPlayerPool @Inject constructor(
         fresh.sameMedia(slot.plan) -> slot.plan = fresh
         slot.index == current -> {
           val playing = slot.player.playWhenReady
+          tracer.interrupted()
           slot.load(fresh, slot.player.currentPosition)
           slot.player.playWhenReady = playing && active
         }
@@ -230,6 +250,7 @@ internal class FeedPlayerPool @Inject constructor(
   }
 
   override fun setLoop(mode: LoopMode) {
+    if (mode != loopMode) tracer.clockChanged()
     loopMode = mode
     val slot = currentSlot()
     slot?.player?.repeatMode = repeatModeOf(mode)
@@ -241,6 +262,7 @@ internal class FeedPlayerPool @Inject constructor(
     val slot = currentSlot() ?: return
     val plan = slot.plan ?: return
     val phrase = PhraseSpans.at(phrasesOf(slot), positionMs()) ?: PhraseSpan(plan.playStartMs, plan.playEndMs)
+    tracer.interrupted()
     slot.player.seekTo(windowOf(plan, phrase.startMs))
     slot.ended = false
     play()
@@ -256,6 +278,7 @@ internal class FeedPlayerPool @Inject constructor(
     val plan = slot.plan ?: return
     if (span.jobId != plan.shortId.jobId) return
     val bounds = SpanBounds.audible(span.startMs, span.endMs)
+    tracer.interrupted()
     slot.player.seekTo(windowOf(plan, bounds.first))
     slot.ended = false
     play()
@@ -265,7 +288,9 @@ internal class FeedPlayerPool @Inject constructor(
   override fun positionMs(): Long {
     val slot = currentSlot() ?: return 0
     val plan = slot.plan ?: return 0
-    return (plan.playStartMs + slot.player.currentPosition).coerceIn(plan.playStartMs, plan.playEndMs)
+    val position = (plan.playStartMs + slot.player.currentPosition).coerceIn(plan.playStartMs, plan.playEndMs)
+    tracer.positionRead(position, plan.playEndMs, System.currentTimeMillis())
+    return position
   }
 
   @MainThread
@@ -275,6 +300,7 @@ internal class FeedPlayerPool @Inject constructor(
     if (released) return
     arbiter.release(PlaybackOwner.FEED, this)
     cancelBoundary()
+    tracer.interrupted()
     released = true
     slots.forEach { it.release() }
     slots.clear()
@@ -307,6 +333,7 @@ internal class FeedPlayerPool @Inject constructor(
     if (!now) {
       arbiter.release(PlaybackOwner.FEED, this)
       cancelBoundary()
+      tracer.interrupted()
       slots.forEach { it.suspend() }
     } else {
       slots.forEach { it.resume() }
@@ -363,6 +390,7 @@ internal class FeedPlayerPool @Inject constructor(
 
   /** The previous current short stops and goes back to its start, so returning to it starts it over. */
   private fun leaveCurrent() {
+    tracer.interrupted()
     val slot = currentSlot() ?: return
     slot.player.playWhenReady = false
     slot.player.repeatMode = Player.REPEAT_MODE_OFF
@@ -373,6 +401,7 @@ internal class FeedPlayerPool @Inject constructor(
   }
 
   private fun pauseCurrent() {
+    tracer.interrupted()
     val slot = currentSlot() ?: return
     slot.player.playWhenReady = false
     slot.follower?.sync()
@@ -383,7 +412,10 @@ internal class FeedPlayerPool @Inject constructor(
     for (slot in slots) {
       val speed = if (held && slot.index == current) HOLD_SPEED else chosenSpeed
       val parameters = PlaybackParameters(speed, 1f)
-      if (slot.player.playbackParameters != parameters) slot.player.playbackParameters = parameters
+      if (slot.player.playbackParameters != parameters) {
+        if (slot.index == current) tracer.clockChanged()
+        slot.player.playbackParameters = parameters
+      }
       slot.follower?.sync()
     }
   }
@@ -484,6 +516,7 @@ internal class FeedPlayerPool @Inject constructor(
         val plan = slot.plan ?: return
         val phrase = PhraseSpans.at(phrasesOf(slot), plan.playStartMs + slot.player.currentPosition - LOOP_BACK_MS)
           ?: return
+        tracer.clockChanged()
         slot.player.seekTo(windowOf(plan, phrase.startMs))
         slot.follower?.sync()
         armBoundary(slot, phrase.endMs, Boundary.PHRASE_LOOP)
@@ -548,6 +581,7 @@ internal class FeedPlayerPool @Inject constructor(
   /** The video cannot play: this clip's shorts play audio only, the current one from where it was. */
   private fun fallBackToAudio(failed: Slot) {
     val plan = failed.plan ?: return
+    if (failed.index == current) tracer.interrupted()
     videoFailed += plan.shortId.jobId
     for (slot in slots) {
       val other = slot.plan ?: continue
@@ -569,6 +603,7 @@ internal class FeedPlayerPool @Inject constructor(
       fallBackToAudio(slot)
       return
     }
+    if (slot.index == current) tracer.interrupted()
     slot.audioFailed = true
     slot.player.playWhenReady = false
     if (slot.index == current) slots.forEach { it.prepareWaiting() }
@@ -608,8 +643,16 @@ internal class FeedPlayerPool @Inject constructor(
       }
     }
 
+    /** The current short's sound started: the end of a swipe's section and the anchor of the captions' lag. */
+    private val playout = object : AnalyticsListener {
+      override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
+        if (this@Slot === currentSlot()) tracer.soundStarted(playoutStartSystemTimeMs)
+      }
+    }
+
     init {
       player.addListener(this)
+      player.addAnalyticsListener(playout)
     }
 
     fun load(plan: ShortPlan, positionMs: Long = 0, prepare: Boolean = true) {
@@ -675,6 +718,7 @@ internal class FeedPlayerPool @Inject constructor(
 
     fun release() {
       player.removeListener(this)
+      player.removeAnalyticsListener(playout)
       player.release()
       follower?.release()
       follower = null
@@ -734,6 +778,7 @@ internal class FeedPlayerPool @Inject constructor(
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
       if (index != current) return
+      if (!playWhenReady) tracer.interrupted() // a pause, the end of the short, headphones unplugged
       if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) {
         follower?.sync()
         arbiter.release(PlaybackOwner.FEED, this@FeedPlayerPool)

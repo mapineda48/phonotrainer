@@ -47,6 +47,7 @@ place of `./gradlew` from PowerShell or cmd).
 | `./gradlew :app:pixel9Api36DebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=com.mapineda48.phonotrainer.e2e.<area>` (`:core:<module>:pixel9Api36DebugAndroidTest` for a core module's device tests; the bare task runs them all) | when UI, navigation, persistence, DI, media or work scheduling changed |
 | `./gradlew :core:content:verifyDidacticContent` | when `:core:content` or `tools/didactic` changed |
 | `./gradlew :qasmoke:pixel9Api36QaAndroidTest` | the integrator, at merges: the release-like black-box smoke; its task starts the host-side fake computer (Python and the repository's virtual environment, `README.md`) |
+| `./gradlew :app:generateBaselineProfile`, `:baselineprofile:allDevicesBenchmarkQaAndroidTest` | the integrator, when the start-up path changes: the profile and the timings of `decisions.md` (`baselineprofile/README.md`); as `:qasmoke`'s, their tasks start the host-side fake computer |
 
 A change is done only when the definition of done of `docs/work-plan.md` 2.5 holds. Python tests of the server run from
 the repository root with the repository's virtual environment (`.venv/bin/python -m pytest -q`; on Windows

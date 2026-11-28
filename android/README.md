@@ -53,9 +53,12 @@ Every Gradle command runs from `android/` (`.\gradlew.bat` in place of `./gradle
 | `./gradlew pixel9Api36DebugAndroidTest` | every managed-device suite on a headless managed emulator (no phone needed): the end-to-end suite of `:app` and the device tests of `:core:player`, `:core:requests` and `:core:sync` |
 | `./gradlew :app:pixel9Api36DebugAndroidTest` | the end-to-end suite of `:app` alone, the task to filter to an area |
 | `./gradlew :qasmoke:pixel9Api36QaAndroidTest` | the black-box smoke of the release-like `qa` APK on the managed emulator |
+| `./gradlew :app:generateBaselineProfile` | records the Baseline Profile on the managed emulator against the host-side fake computer, which its device task starts (`baselineprofile/README.md`) |
+| `./gradlew :baselineprofile:allDevicesBenchmarkQaAndroidTest` | cold start, the feed (frames, swipe to sound, caption lag) and the lesson, without and with the profile (same way) |
 
 From the repository root, `make android-check` runs the checks a change must pass before it is merged (`check`,
-`lintDebug`, both APKs, the content drift check once `:core:content` exists, and the repository hygiene check).
+`lintDebug`, both APKs, the content drift check once `:core:content` exists, the two `:baselineprofile` variants,
+which no other task compiles, and the repository hygiene check).
 
 Filter the end-to-end suite to one area by giving `./gradlew :app:pixel9Api36DebugAndroidTest` the property
 `-Pandroid.testInstrumentationRunnerArguments.package=com.mapineda48.phonotrainer.e2e.<area>`. Without `:app:`, the
@@ -72,7 +75,8 @@ lock runs `gradlew.bat`).
 | Build type | Minified | Debuggable | Signed with | Installed on |
 |---|---|---|---|---|
 | `debug` | no | yes | the per-machine debug key | emulators |
-| `qa` | yes (R8 and resource shrinking, as release) | no | the per-machine debug key | emulators (the `:qasmoke` and `:baselineprofile` targets) |
+| `qa` | yes (R8 and resource shrinking, as release) | no | the per-machine debug key | emulators (the `:qasmoke` target) |
+| `nonMinifiedQa`, `benchmarkQa` | no; yes | no (both profileable) | the per-machine debug key | emulators (the `:baselineprofile` targets, made by the Baseline Profile plugin) |
 | `release` | yes | no | the release key, when `keystore.properties` exists; otherwise unsigned | the test phone |
 
 ## Release signing
@@ -212,10 +216,18 @@ On the phone: Settings > Your computer > "Forget this computer…".
   Python with the repository's virtual environment (`python` on Windows, `python3` elsewhere, or
   `-Pphonotrainer.python=<interpreter>`; `host_computer.py` finds `.venv` in this checkout or in the main checkout of
   its worktrees, or takes `PHONOTRAINER_PYTHON`). The tests ask a small harness on the host (`10.0.2.2:<another
-  port>`, passed as the instrumentation argument `hostComputer`) for the address, for a fresh pairing code each (so
-  no code is ever written to a file or to the log), for the fake computer's job count (a deletion reaching it) and for
-  its count of paired phones (the forget's unpair reaching it). A fake computer whose build died without stopping it
-  stops by itself when its input pipe closes.
+  port>`, passed as the instrumentation argument `hostComputer`, with how long to wait for its answers as
+  `hostComputerTimeoutMs`) for the address, for a fresh pairing code each (so no code is ever written to a file or to
+  the log), for the fake computer's job count (a deletion reaching it) and for its count of paired phones (the forget's
+  unpair reaching it). The fake computer starts as soon as the task reads that address, while the emulator boots, and a
+  fake computer whose build died without stopping it stops by itself when its input pipe closes.
+- **`:baselineprofile`** drives two builds derived from `qa` the same way: `nonMinifiedQa` to record the Baseline
+  Profile that `app/src/main/generated/baselineProfiles/` commits (`profileinstaller` installs it with a sideloaded
+  APK), `benchmarkQa` to measure cold start, the feed and the lesson with Macrobenchmark, against twenty clips
+  synced from the host-side fake computer. Its device tasks start that fake computer the way `:qasmoke`'s do (the
+  convention plugin `phonotrainer.android.baselineprofile`, with build-logic's `HostComputerSetup.BASELINE_PROFILE`:
+  twenty finished clips, analyses of 0.2 s). Regenerate the profile when the start-up path changes (a new screen or
+  library on it).
 - **Device QA** (`scripts/device-qa/`) drives an emulator or the test phone with `adb` for what automated tests cannot
   do; it touches only this app and restores every setting it changes.
 

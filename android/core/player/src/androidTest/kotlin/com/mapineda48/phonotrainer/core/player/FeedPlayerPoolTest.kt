@@ -15,6 +15,9 @@ import com.mapineda48.phonotrainer.core.domain.model.LoopMode
 import com.mapineda48.phonotrainer.core.domain.model.Track
 import com.mapineda48.phonotrainer.core.domain.model.TrackFallback
 import com.mapineda48.phonotrainer.core.player.feed.FeedPlayerPool
+import com.mapineda48.phonotrainer.core.player.feed.FeedTrace
+import com.mapineda48.phonotrainer.core.player.feed.FeedTracer
+import com.mapineda48.phonotrainer.core.player.feed.TraceSink
 import com.mapineda48.phonotrainer.core.player.support.PlayerHarness
 import com.mapineda48.phonotrainer.core.player.support.Noisy
 import com.mapineda48.phonotrainer.core.player.support.PlaybackThreadHold
@@ -23,6 +26,7 @@ import com.mapineda48.phonotrainer.core.player.support.holdsFor
 import com.mapineda48.phonotrainer.core.player.support.onMain
 import com.mapineda48.phonotrainer.core.player.support.waitFor
 import com.mapineda48.phonotrainer.core.player.support.waitForPlaybackThread
+import kotlin.math.abs
 import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -56,6 +60,32 @@ class FeedPlayerPoolTest {
   private fun position(): Long = onMain { pool.positionMs() }
 
   private fun waitPlayedPast(ms: Long) = waitFor("playback past $ms ms") { pool.positionMs() > ms }
+
+  /** The marks of FeedTrace with the wall time each came at (System.currentTimeMillis); main thread only. */
+  private class Marks : TraceSink {
+    data class Mark(val name: String, val atMs: Long, val value: Long = 0)
+
+    val sections = mutableListOf<Mark>()
+    val lags = mutableListOf<Mark>()
+
+    override fun isEnabled() = true
+
+    override fun beginAsyncSection(name: String, cookie: Int) {
+      sections += Mark("begin $name $cookie", System.currentTimeMillis())
+    }
+
+    override fun endAsyncSection(name: String, cookie: Int) {
+      sections += Mark("end $name $cookie", System.currentTimeMillis())
+    }
+
+    override fun setCounter(name: String, value: Long) {
+      lags += Mark(name, System.currentTimeMillis(), value)
+    }
+  }
+
+  /** What a paused short's [holdsFor] saw when it failed: the position against [paused] and whether it played. */
+  private fun pausedAt(paused: Long): () -> String =
+    { "position ${pool.positionMs()} vs $paused, playing ${pool.state.value.playing}" }
 
   @Test
   fun mergedPlaybackStartsAtTheShortsStartAndPlaysTheWavNotTheVideosOwnAudio() {
@@ -246,7 +276,7 @@ class FeedPlayerPoolTest {
     // the player's playback thread has applied it.
     waitForPlaybackThread(onMain { pool.currentPlayer()!! })
     val paused = position()
-    holdsFor("the short to stay paused where the audio stopped (it does not resume by itself)", 500) {
+    holdsFor("the short to stay paused where the audio stopped (it does not resume by itself)", 500, pausedAt(paused)) {
       pool.positionMs() == paused && !pool.state.value.playing
     }
     assertThat(onMain { harness.arbiter.owner.value }).isNull()
@@ -273,7 +303,7 @@ class FeedPlayerPoolTest {
     waitForPlaybackThread(player)
     val paused = position()
     assertThat(paused).isAtLeast(beforeApplied)
-    holdsFor("the short to stay paused where the audio stopped (it does not resume by itself)", 500) {
+    holdsFor("the short to stay paused where the audio stopped (it does not resume by itself)", 500, pausedAt(paused)) {
       pool.positionMs() == paused && !pool.state.value.playing
     }
     assertThat(onMain { harness.arbiter.owner.value }).isNull()
@@ -374,15 +404,72 @@ class FeedPlayerPoolTest {
     onMain { pool.setQueue(listOf(harness.item(arrived, 0, 5_000), harness.item(arrived, 5_000, 10_000, firstSegment = 1)), 0) }
 
     // The short that is playing does not switch by itself.
-    holdsFor("the playing short to keep the mix", 400) {
+    val seen = { "trackFallback ${pool.state.value.trackFallback}, playing ${pool.state.value.playing}" }
+    holdsFor("the playing short to keep the mix", 400, seen) {
       pool.state.value.trackFallback == TrackFallback.DIALOGUE_NOT_ON_PHONE && pool.state.value.playing
     }
     assertThat(harness.heard(pool).dominantAfter(Media.TONES)).isEqualTo(Media.MIX_HZ)
+    // Still the mix, with its line, after the capture's further audio.
+    assertThat(onMain { pool.state.value.trackFallback }).isEqualTo(TrackFallback.DIALOGUE_NOT_ON_PHONE)
 
     onMain { pool.settle(1, autoplay = true) }
     waitFor("the next short") { pool.state.value.index == 1 && pool.positionMs() > 5_300 }
     assertThat(harness.heard(pool).dominantAfter(Media.TONES)).isEqualTo(Media.DIALOGUE_HZ)
     assertThat(onMain { pool.state.value.trackFallback }).isNull()
+  }
+
+  @Test
+  fun aSwipeIsMarkedUntilItsSoundAndTheCaptionsLagIsCountedFromThen() {
+    // Work-plan WP-19's marks for SC-08 and SC-09 (FeedTrace), recorded here in place of the system trace.
+    harness.clip(job, true)
+    val media = harness.media(job)
+    pool = harness.pool()
+    val marks = Marks()
+    onMain { pool.tracer = FeedTracer(marks) }
+    start(harness.item(media, 0, 3_000), harness.item(media, 3_000, 6_000, firstSegment = 1))
+    waitPlayedPast(300)
+    // Opening the feed on its first short is no swipe.
+    assertThat(onMain { marks.sections.toList() }).isEmpty()
+    assertThat(onMain { marks.lags.size }).isEqualTo(0)
+
+    val swipedAt = System.currentTimeMillis()
+    onMain { pool.settle(1, autoplay = true) }
+    waitFor("the swipe's section ended by its sound") { marks.sections.size == 2 }
+    val (begin, end) = onMain { marks.sections.toList() }
+    // Cookies are numbered across every tracer of the process: the end pairs with its own beginning.
+    val cookie = begin.name.substringAfterLast(' ')
+    assertThat(begin.name).isEqualTo("begin ${FeedTrace.SWIPE_TO_SOUND} $cookie")
+    assertThat(end.name).isEqualTo("end ${FeedTrace.SWIPE_TO_SOUND} $cookie")
+    assertThat(begin.atMs).isAtLeast(swipedAt)
+    assertThat(end.atMs - begin.atMs).isAtMost(SWIPE_BOUND_MS)
+
+    // Each read of the captions' clock counts its lag; past the first 200 ms (CaptionClockTest's warm-up) within
+    // SC-09's 60 ms.
+    waitFor("the captions' clock read on") { pool.positionMs() > 3_800 && marks.lags.size >= MIN_READS }
+    val warm = onMain { marks.lags.filter { it.atMs > end.atMs + WARM_UP_MS } }
+    assertThat(warm).isNotEmpty()
+    assertThat(warm.maxOf { abs(it.value) }).isAtMost(SC_09_MS)
+
+    // A pause ends the count; the sound again, from where it stopped, starts none.
+    onMain { pool.pause() }
+    val counted = onMain { marks.lags.size }
+    onMain { pool.play() }
+    waitPlayedPast(4_200)
+    assertThat(onMain { marks.lags.size }).isEqualTo(counted)
+
+    // A swipe while Watch is hidden cannot sound: its section stays open, never ended by a later sound.
+    onMain {
+      pool.setVisible(false)
+      pool.settle(0, autoplay = true)
+      pool.setVisible(true)
+      pool.play()
+    }
+    waitFor("the first short again") { pool.state.value.index == 0 && pool.positionMs() > 400 }
+    val names = onMain { marks.sections.map { it.name } }
+    assertThat(names).hasSize(3)
+    assertThat(names.take(2)).containsExactly(begin.name, end.name).inOrder()
+    assertThat(names[2]).startsWith("begin ${FeedTrace.SWIPE_TO_SOUND} ")
+    assertThat(names[2]).isNotEqualTo(begin.name)
   }
 
   @Test
@@ -457,5 +544,13 @@ class FeedPlayerPoolTest {
 
     /** A stopped player keeps its position to within a few milliseconds of the last read while it played. */
     const val KEPT_MS = 40L
+
+    /** A swipe's section, from settle to Media3's report of its sound: SwipeTimingTest's SC-08 bound, with room. */
+    const val SWIPE_BOUND_MS = 1_000L
+
+    /** CaptionClockTest's warm-up, its 60 ms bound (SC-09) and enough reads of the clock to judge it. */
+    const val WARM_UP_MS = 200L
+    const val SC_09_MS = 60L
+    const val MIN_READS = 40
   }
 }

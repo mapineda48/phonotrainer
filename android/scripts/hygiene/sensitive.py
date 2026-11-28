@@ -527,13 +527,18 @@ HANDLE_KINDS = ("user name", "host name")
 
 def _public_handle_form(line: str, start: int, end: int) -> bool:
     """The forms of the owner's public GitHub handle the repository may hold: the application id and package path
-    (`com.<handle>.`, `com/<handle>/`, allowed by the brief) and the repository's own address (`github.com/<handle>`,
-    already in pyproject.toml). Every other occurrence of the user name or the host name is a finding."""
+    (`com.<handle>.`, `com/<handle>/`, allowed by the brief), the same path as a JVM type descriptor (`Lcom/<handle>/`,
+    as ART profiles and smali write class names) and the repository's own address (`github.com/<handle>`, already in
+    pyproject.toml). Every other occurrence of the user name or the host name is a finding."""
     before, after = line[:start], line[end:]
     for sep in "./":
         if before.endswith("com" + sep) and after.startswith(sep):
             head = before[: -len("com" + sep)]
             if not head or not re.match(r"[A-Za-z0-9.]", head[-1]):
+                return True
+            # A descriptor's `L`: at the line start after a profile rule's H, S and P flags (`HSPLcom/<handle>/X;`),
+            # or after `(`, `)`, `;` or `[` and any primitive or array descriptors (`(Lcom/…`, `;JLcom/…`, `(I[Lcom/…`).
+            if sep == "/" and re.search(r"(?:^[HSP]*|[(\[;)][ZBCSIJFD\[]*)L$", head):
                 return True
     return bool(re.search(r"(?:^|[^A-Za-z0-9.-])(?:https?://)?(?:www\.)?github\.com/$", before, re.IGNORECASE))
 
