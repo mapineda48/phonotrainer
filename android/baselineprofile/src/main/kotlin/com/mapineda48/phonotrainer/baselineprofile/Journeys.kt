@@ -185,24 +185,25 @@ internal fun MacrobenchmarkScope.openChangeFeed() {
 }
 
 /**
- * Forgets the system log's lines so far, so that [awaitFullyDrawn] reads only those of the next launch (the system
- * buffer, where ActivityTaskManager writes).
+ * Forgets the device log's lines so far, so that [awaitFullyDrawn] reads only those of the next launch. The managed
+ * device's ActivityTaskManager does not write its "Fully drawn" line to the system buffer alone (a wait that read only
+ * that buffer never saw it), so [LOG_BUFFERS] names the main one too.
  */
-internal fun MacrobenchmarkScope.forgetSystemLog() {
-  device.executeShellCommand("logcat -b system -c")
+internal fun MacrobenchmarkScope.forgetDeviceLog() {
+  device.executeShellCommand("logcat $LOG_BUFFERS -c")
 }
 
 /**
  * Returns once the system has logged the app's activity as fully drawn (ActivityTaskManager's "Fully drawn
- * <component>: +1s639ms", written when the app calls `reportFullyDrawn`), reading the system log, not the app's
+ * <component>: +1s639ms", written when the app calls `reportFullyDrawn`), reading the device log, not the app's
  * screen: nothing this wait does runs in the app's process, so a time measured to that report (a cold start's time to
- * full display) holds none of the test's gestures or screen reads. Call [forgetSystemLog] before the launch.
+ * full display) holds none of the test's gestures or screen reads. Call [forgetDeviceLog] before the launch.
  */
 internal fun MacrobenchmarkScope.awaitFullyDrawn() {
   val screen = screen()
   val line = "$FULLY_DRAWN_LINE ${AppTags.APP}/"
-  screen.waitUntil("the system's \"$line\" log line", Screen.LAUNCH_TIMEOUT_MS) {
-    device.executeShellCommand("logcat -d -b system -s ActivityTaskManager:I").contains(line)
+  screen.waitUntil("the device log's \"$line\" line", Screen.LAUNCH_TIMEOUT_MS) {
+    device.executeShellCommand("logcat -d $LOG_BUFFERS -s ActivityTaskManager:I").contains(line)
   }
 }
 
@@ -255,6 +256,9 @@ internal fun launchIntent(): Intent {
 
 /** How ActivityTaskManager's log line of a reported full display begins (`ActivityMetricsLogger`). */
 private const val FULLY_DRAWN_LINE = "Fully drawn"
+
+/** The log buffers [awaitFullyDrawn] reads and [forgetDeviceLog] clears (`logcat` reads them by default). */
+private const val LOG_BUFFERS = "-b main -b system"
 
 /** About 50 ms of finger travel: a deliberate swipe, not a fling across several shorts. */
 private const val SWIPE_STEPS = 10

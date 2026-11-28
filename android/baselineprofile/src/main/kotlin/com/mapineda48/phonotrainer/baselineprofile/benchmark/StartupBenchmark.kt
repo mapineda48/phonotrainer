@@ -11,7 +11,7 @@ import com.mapineda48.phonotrainer.baselineprofile.Screen
 import com.mapineda48.phonotrainer.baselineprofile.StudyLibrary.afterInstall
 import com.mapineda48.phonotrainer.baselineprofile.awaitFullyDrawn
 import com.mapineda48.phonotrainer.baselineprofile.awaitHome
-import com.mapineda48.phonotrainer.baselineprofile.forgetSystemLog
+import com.mapineda48.phonotrainer.baselineprofile.forgetDeviceLog
 import com.mapineda48.phonotrainer.baselineprofile.launchIntent
 import org.junit.Rule
 import org.junit.Test
@@ -24,7 +24,7 @@ import org.junit.runners.Parameterized
  * (which stays until the settings are read, architecture 16.5), `timeToFullDisplayMs` the app's `reportFullyDrawn`,
  * which Home reports once its catalogue is read and its shelf's cards are there (and waits for nothing else). Each
  * iteration kills the process after its setup, so it is a cold start. The measure block first waits for that report
- * in the system log ([awaitFullyDrawn]), touching nothing of the app, and only then looks for the shelf's cards on
+ * in the device log ([awaitFullyDrawn]), touching nothing of the app, and only then looks for the shelf's cards on
  * screen ([awaitHome]): the cold starts in which the test's scroll came before the report took about a second longer
  * (decisions, the NFR-02 measurement entry), and [WaitScrollMetric] shows that none comes before it any more. Run:
  * `./gradlew :baselineprofile:allDevicesBenchmarkQaAndroidTest` (`baselineprofile/README.md`).
@@ -45,7 +45,7 @@ class StartupBenchmark(private val compilation: Compilation) {
     setupBlock = {
       afterInstall()
       pressHome()
-      forgetSystemLog()
+      forgetDeviceLog()
     },
   ) {
     startActivityAndWait(launchIntent())
