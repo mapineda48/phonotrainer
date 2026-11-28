@@ -1,11 +1,14 @@
 package com.mapineda48.phonotrainer.feature.library
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -70,6 +73,8 @@ class ClipScreenTest {
     onRemoveFromPhone = { asked += "remove" },
     onOpenLink = { asked += "link:$it" },
     onOpenRequest = { asked += "openRequest:${it.value}" },
+    onOpenWord = { asked += "word:${it.segment}:${it.word}" },
+    onOpenSegment = { asked += "segment:$it" },
   )
 
   private fun text(tag: String): String = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config
@@ -467,6 +472,34 @@ class ClipScreenTest {
   }
 
   @Test
+  fun theTranscriptOfAClipDeletedOnTheComputerOpensNoFeed() {
+    // WP-31's Transcript opens the feed at a phrase's short; for a clip deleted on the computer the feed has left those
+    // shorts out (spec F-06 States), so its slot gets an opener that does nothing, as the Shorts and Summary rows have
+    // none. Its words still open their lesson.
+    val transcript = object : ClipTranscriptTab {
+      @Composable
+      override fun Tab(jobId: JobId, onOpenWord: (WordRef) -> Unit, onOpenShort: (Int) -> Unit) {
+        Column {
+          Text("Phrase 8", Modifier.clickable { onOpenShort(PHRASE) }.testTag(TRANSCRIPT_PHRASE))
+          Text("better", Modifier.clickable { onOpenWord(WordRef(jobId, PHRASE, 2)) }.testTag(TRANSCRIPT_WORD))
+        }
+      }
+    }
+    var current by mutableStateOf(LibrarySamples.page.copy(tab = ClipTab.TRANSCRIPT))
+    screen.setContent { ClipScreen(current, actions, slots = ClipSlots(transcript)) }
+    compose.onNodeWithTag(TRANSCRIPT_PHRASE).performClick()
+    compose.onNodeWithTag(TRANSCRIPT_WORD).performClick()
+    assertThat(asked).containsExactly("segment:$PHRASE", "word:$PHRASE:2").inOrder()
+
+    asked.clear()
+    current = LibrarySamples.deleted.copy(tab = ClipTab.TRANSCRIPT)
+    compose.waitForIdle()
+    compose.onNodeWithTag(TRANSCRIPT_PHRASE).performClick()
+    compose.onNodeWithTag(TRANSCRIPT_WORD).performClick()
+    assertThat(asked).containsExactly("word:$PHRASE:2")
+  }
+
+  @Test
   fun theSummaryListsTheChangesAboutAndWhatIsOnThisPhone() {
     screen.setContent { ClipScreen(LibrarySamples.page.copy(tab = ClipTab.SUMMARY, speechModel = "faster-whisper small (int8)"), actions) }
     assertThat(compose.onNodeWithTag(LibraryTags.change(ChangeLabel("flapping"))).description())
@@ -547,5 +580,11 @@ class ClipScreenTest {
     assertInside(LibraryTags.ON_PHONE, "Nothing of this clip is on this phone.")
     assertThat(exists(LibraryTags.REMOVE_FROM_PHONE)).isFalse()
     assertThat(exists(LibraryTags.REMOVE_VIDEO)).isFalse()
+  }
+
+  private companion object {
+    const val PHRASE = 7
+    const val TRANSCRIPT_PHRASE = "test.transcript.phrase"
+    const val TRANSCRIPT_WORD = "test.transcript.word"
   }
 }
