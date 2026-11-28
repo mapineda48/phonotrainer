@@ -32,12 +32,13 @@ import org.junit.Test
  * 7.4 "Identity, not address", 7.3 item 5, 7.9 "A listing from a different server id …", QT-11, F-02-AC11), on the
  * whole real stack and this test's fake computer.
  *
- * In both tests the phone is paired, has a clip and is connected; then something that is not the paired computer
- * answers: another PhonoTrainer at the paired address (a new server id, QT-11), or a responder that claims the paired
- * server id from another address but cannot prove it (F-02-AC11), found by discovery after a network change. The phone
- * says "A different computer answered"; a link added then waits on this phone; sync passes and the queue's work run;
- * and that responder never receives a signed request, an upload or a download, while nothing on the phone is deleted.
- * Apart from that responder's unsigned `hello`s, only the paired computer's address was contacted (X-AC1).
+ * In every test the phone is paired, has a clip and is connected; then something that is not the paired computer
+ * answers: another PhonoTrainer at the paired address (a new server id, QT-11), found after a network change or on the
+ * same network, or a responder that claims the paired server id from another address but cannot prove it (F-02-AC11),
+ * found by discovery after a network change. The phone says "A different computer answered"; a link added then waits
+ * on this phone; sync passes and the queue's work run; and that responder never receives a signed request, an upload
+ * or a download, while nothing on the phone is deleted. Apart from that responder's unsigned `hello`s, only the paired
+ * computer's address was contacted (X-AC1).
  */
 @HiltAndroidTest
 class ImpersonatorFlowTest : FlowTest() {
@@ -62,6 +63,34 @@ class ImpersonatorFlowTest : FlowTest() {
     val before = computer.requests.size
     // The phone joins a Wi-Fi network again and checks the address before it sends anything.
     network.state.value = FakeNetworkMonitor.otherWifi()
+    awaitDifferentComputer()
+
+    val waiting = addALinkThatWaits()
+    runTheStackForAWhile()
+
+    val since = computer.requests.drop(before)
+    assertThat(since).isNotEmpty()
+    assertNothingSignedOrFileIn(since)
+    assertNothingSent(waiting, clip)
+    assertOnlyTheComputerWasContacted()
+  }
+
+  @Test
+  fun anotherServerIdThatTakesThePairedAddressOnTheSameNetworkNeverReceivesASignedRequestOrAFile() {
+    val clip = startConnectedWithAClip()
+    // The job channel was opened (its signed upgrade reached the computer), so its reconnection reaches what answers at
+    // the address next.
+    compose.waitUntil(PhonoRobot.TIMEOUT_MS) { computer.requests.any { it.path == EVENTS && it.signedBy != null } }
+
+    // QT-11 as the spec says it: another PhonoTrainer takes the paired address while the phone stays on the same
+    // Wi-Fi (the computer restarted with a new server id that knows no phone). No network or address changes, so
+    // nothing resets the address's earlier proof (architecture 5.3). The phone hears its channel go and checks again;
+    // then sync runs against what now answers at the stored address.
+    val before = computer.requests.size
+    computer.changeServerId()
+    computer.restart(interrupt = false)
+    compose.waitUntil(PhonoRobot.TIMEOUT_MS) { status.status.value !is ComputerStatus.Connected }
+    sync.syncNow(SyncReason.SYNC_NOW)
     awaitDifferentComputer()
 
     val waiting = addALinkThatWaits()
@@ -163,6 +192,7 @@ class ImpersonatorFlowTest : FlowTest() {
   private companion object {
     const val LINK = "https://youtu.be/e2eFlowImpostor1"
     const val HELLO = "/api/phone/hello"
+    const val EVENTS = "/api/phone/events"
     const val WORDS = 300
     const val PHRASES = 60
     const val ROUNDS = 3
