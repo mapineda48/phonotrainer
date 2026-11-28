@@ -26,9 +26,9 @@ import okhttp3.Request
  * In every end-to-end test it also refuses, as the guard would, a connection to anything it does not [admit]: the
  * loopback address the test's computers listen on, and the one address of a computer outside the emulator that the run
  * names with the instrumentation argument [HOST_COMPUTER] (the host-side fake computer of server-contract 12, reached
- * at 10.0.2.2, for the smoke of architecture 21.6) or that a test admits itself. So no test reaches past the computers
- * it was given (the developer's network behind the emulator, spec D-36), whatever it pairs with. The cross-area flows
- * end with [assertOnlyContacted].
+ * at 10.0.2.2, for an end-to-end run against it; `:qasmoke` runs the smoke without this ledger) or that a test admits
+ * itself. So no test reaches past the computers it was given (the developer's network behind the emulator, spec D-36),
+ * whatever it pairs with. The cross-area flows end with [assertOnlyContacted].
  *
  * The client gives its calls to this ledger only through `:core:network`'s optional `@ComputerCallObserver` binding
  * (work-plan WP-19's change request CR-NET-XAC1 to WP-05b). Without it the ledger hears nothing, and

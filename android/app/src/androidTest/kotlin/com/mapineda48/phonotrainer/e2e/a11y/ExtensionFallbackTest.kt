@@ -226,13 +226,13 @@ class ExtensionFallbackTest {
     assertWithMessage("the element before \"About this clip\" is a change ($tags)").that(lastChange).startsWith(CHANGE_ROW)
 
     // Where they are: nothing at all, a meters block with no tag or no words included, lies between the last change
-    // row (and its hairline) and "About this clip".
+    // row (with its hairline and the room its focus ring takes around it, CR-A11Y-2) and "About this clip".
     val row = node(lastChange)
     val about = node(LibraryTags.ABOUT)
     val rowBottom = row.positionInRoot.y + row.size.height
     val gapDp = (about.positionInRoot.y - rowBottom) / density
     assertWithMessage("dp between the last change row ($lastChange) and \"About this clip\"").that(gapDp)
-      .isAtMost(PhonoSizes.hairline.value + GAP_TOLERANCE_DP)
+      .isAtMost(PhonoSizes.hairline.value + PhonoSizes.focusOffset.value + GAP_TOLERANCE_DP)
     // The change row's hairline is a node too: a background says its shape, and nothing else.
     val between = compose.onAllNodes(hasAnyAncestor(hasTestTag(LibraryTags.CLIP_LIST)), useUnmergedTree = true)
       .fetchSemanticsNodes()
