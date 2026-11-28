@@ -25,6 +25,7 @@ internal object StudyLibrary {
    * the app on Home; otherwise does nothing, without starting the app.
    */
   fun MacrobenchmarkScope.afterInstall() {
+    drawOnAtd()
     val install = device.executeShellCommand("dumpsys package ${AppTags.APP}").lineSequence()
       .map(String::trim)
       .filter { it.startsWith("firstInstallTime=") || it.startsWith("lastUpdateTime=") }
@@ -34,6 +35,21 @@ internal object StudyLibrary {
     prepare()
     madeOn = install
   }
+
+  /**
+   * The managed device's Automated Test Device image turns HWUI's drawing off (`debug.hwui.drawing_enabled`, architecture
+   * 21.7): frames are recorded but never rendered, so start-up would skip its real drawing cost and `dumpsys gfxinfo`
+   * would count no frame. Turned on for the run (the emulator is thrown away after it); the app is stopped so that its
+   * next process draws.
+   */
+  private fun MacrobenchmarkScope.drawOnAtd() {
+    if (device.executeShellCommand("getprop $DRAWING").trim() == "1") return
+    device.executeShellCommand("setprop $DRAWING 1")
+    check(device.executeShellCommand("getprop $DRAWING").trim() == "1") { "$DRAWING could not be set" }
+    killProcess()
+  }
+
+  private const val DRAWING = "debug.hwui.drawing_enabled"
 
   /** Makes the library ready from whatever state the app is in, and leaves it on Home. */
   fun MacrobenchmarkScope.prepare() {

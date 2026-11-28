@@ -103,19 +103,24 @@ internal class Screen(val device: UiDevice) {
     node.children.forEach { collect(it) }
   }
 
-  /** Waits until [condition] holds, polling the screen; a node that changes while it is read counts as not yet. */
+  /**
+   * Whether [condition] holds within [timeoutMs], polling the screen; a node that changes while it is read counts as
+   * not yet.
+   */
+  fun holds(timeoutMs: Long, condition: () -> Boolean): Boolean = device.wait(
+    Condition<UiDevice, Boolean> {
+      try {
+        condition()
+      } catch (changed: StaleObjectException) {
+        false
+      }
+    },
+    timeoutMs,
+  ) == true
+
+  /** Waits until [condition] holds ([holds]); on a timeout the failure says what [seen] read last. */
   fun waitUntil(what: String, timeoutMs: Long = UI_TIMEOUT_MS, seen: () -> String = { "" }, condition: () -> Boolean) {
-    val held = device.wait(
-      Condition<UiDevice, Boolean> {
-        try {
-          condition()
-        } catch (changed: StaleObjectException) {
-          false
-        }
-      },
-      timeoutMs,
-    )
-    if (held == true) return
+    if (holds(timeoutMs, condition)) return
     val last = try {
       seen()
     } catch (changed: StaleObjectException) {

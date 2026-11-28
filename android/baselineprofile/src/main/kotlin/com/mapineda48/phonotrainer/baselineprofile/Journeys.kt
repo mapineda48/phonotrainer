@@ -65,16 +65,22 @@ internal fun MacrobenchmarkScope.swipeShorts(count: Int): Int {
   return forward
 }
 
-/** One swipe on the pager (up: the next short), returning when the header's position changed. */
+/**
+ * One swipe on the pager (up: the next short), returning when the header's position changed. Under load the emulator
+ * sometimes drops a gesture (the pager never sees it), so a swipe that moved nothing within a few seconds is made again.
+ */
 private fun swipe(screen: Screen, up: Boolean) {
-  moved(screen, if (up) "forward" else "back") {
+  val before = screen.text(AppTags.FEED_POSITION)
+  repeat(SWIPE_ATTEMPTS) {
     val bounds = screen.find(AppTags.FEED_PAGER).visibleBounds
     val x = bounds.centerX()
     // The upper part of a card is its media, which takes no gesture of its own.
     val low = bounds.top + bounds.height() * 3 / 5
     val high = bounds.top + bounds.height() / 5
     if (up) screen.device.swipe(x, low, x, high, SWIPE_STEPS) else screen.device.swipe(x, high, x, low, SWIPE_STEPS)
+    if (screen.holds(SWIPE_MOVE_MS) { screen.text(AppTags.FEED_POSITION).let { it != null && it != before } }) return
   }
+  screen.fail("the feed did not move ${if (up) "forward" else "back"} from \"$before\" after $SWIPE_ATTEMPTS swipes")
 }
 
 /** Runs [action] and returns once the feed header's position changed. */
@@ -122,6 +128,10 @@ internal fun launchIntent(): Intent {
 
 /** About 50 ms of finger travel: a deliberate swipe, not a fling across several shorts. */
 private const val SWIPE_STEPS = 10
+private const val SWIPE_ATTEMPTS = 3
+
+/** A swipe that the pager took has settled on its new short well within this (the feed's snap is 300 ms). */
+private const val SWIPE_MOVE_MS = 5_000L
 private const val COACH_MARKS = 4
 
 /** A coach mark appears with its page; once none shows this soon, there is none. */
