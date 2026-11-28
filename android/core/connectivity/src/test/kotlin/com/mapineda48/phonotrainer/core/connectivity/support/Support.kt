@@ -57,12 +57,17 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
 
-/** The phone's clock on the coroutine test scheduler: virtual time moves it (architecture 3.3). */
+/**
+ * The phone's clock on the coroutine test scheduler: virtual time moves it (architecture 3.3). [shift] is the learner
+ * setting the phone's clock (a negative one sets it back).
+ */
 internal class SchedulerClock(
   private val scheduler: TestCoroutineScheduler,
   private val start: Instant = Instant.parse("2026-10-10T09:00:00Z"),
 ) : Clock {
-  override fun now(): Instant = start.plusMillis(scheduler.currentTime)
+  @Volatile var shift: Duration = Duration.ZERO
+
+  override fun now(): Instant = start.plusMillis(scheduler.currentTime).plus(shift)
 
   override fun zone(): ZoneId = ZoneOffset.UTC
 }
@@ -211,7 +216,8 @@ internal object PlainStatusWords : StatusWords {
  * `:core:network` are modelled ([GuardedPeers], [ModelVerifiedPeers], [GuardedClient]): a call to an address that is
  * neither current nor the candidate being checked fails with `Guarded` and is recorded in [guarded]'s `refused`, and
  * requests are signed only for an address whose proof verified, as in production. Probes, the 5 s re-probe and the
- * schedule run on the test's virtual time.
+ * schedule run on the test's virtual time; [clock] follows it unless a test gives one that does not (the end-to-end
+ * tests' `TestClock`, which only tests move).
  */
 internal class Harness(
   val scope: TestScope,
@@ -219,9 +225,9 @@ internal class Harness(
   foreground: Boolean = true,
   clientOverride: ((ComputerClient) -> ComputerClient)? = null,
   transport: DiscoveryTransport? = null,
+  val clock: Clock = SchedulerClock(scope.testScheduler),
 ) {
   val computer: FakeComputer get() = computers.first()
-  val clock = SchedulerClock(scope.testScheduler)
   val store = InMemoryPairingStore()
   val peers = GuardedPeers()
   val verified = ModelVerifiedPeers(peers)

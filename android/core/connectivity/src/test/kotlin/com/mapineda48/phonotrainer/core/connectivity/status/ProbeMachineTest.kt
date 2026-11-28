@@ -36,6 +36,11 @@ class ProbeMachineTest {
 
     fun after(duration: Duration, input: MachineInput): List<MachineEffect> = on(input, now.plus(duration))
 
+    /** The engine's timer running out, the wall clock then reading [at]: it was armed for the machine's [MachineState.wakeAt]. */
+    fun tickAt(at: Instant): List<MachineEffect> = on(MachineInput.Tick(checkNotNull(state.wakeAt) { "no timer is armed" }), at)
+
+    fun tickAfter(duration: Duration): List<MachineEffect> = tickAt(now.plus(duration))
+
     val status: ComputerStatus get() = state.status
 
     fun probe(): MachineEffect.Probe = effects.filterIsInstance<MachineEffect.Probe>().last()
@@ -142,7 +147,7 @@ class ProbeMachineTest {
 
     driver.on(MachineInput.Pending(true))
     assertThat(driver.state.wakeAt).isEqualTo(t0.plusSeconds(30))
-    driver.after(Duration.ofSeconds(30), MachineInput.Tick)
+    driver.tickAfter(Duration.ofSeconds(30))
     assertThat(driver.probe().id).isEqualTo(2)
     driver.answer(ok)
     assertThat(driver.state.wakeAt).isEqualTo(t0.plusSeconds(60))
@@ -150,7 +155,7 @@ class ProbeMachineTest {
     // Nothing pending any more: the probe already due runs, the next one is 2 min after it.
     driver.on(MachineInput.Pending(false))
     assertThat(driver.state.wakeAt).isEqualTo(t0.plusSeconds(60))
-    driver.after(Duration.ofSeconds(30), MachineInput.Tick)
+    driver.tickAfter(Duration.ofSeconds(30))
     assertThat(driver.probe().id).isEqualTo(3)
     driver.answer(ok)
     assertThat(driver.state.wakeAt).isEqualTo(t0.plusSeconds(60 + 120))
@@ -169,13 +174,13 @@ class ProbeMachineTest {
   @Test
   fun aFailedProbeWhileConnectedChecksAtOnceAndASecondFailureFiveSecondsLaterIsNotReachable() {
     val driver = connected()
-    driver.after(Duration.ofMinutes(2), MachineInput.Tick)
+    driver.tickAfter(Duration.ofMinutes(2))
     driver.answer(noAnswer, after = Duration.ofSeconds(3))
 
     assertThat(driver.status).isEqualTo(ComputerStatus.Checking)
     assertThat(driver.state.wakeAt).isEqualTo(driver.now.plusSeconds(5))
 
-    driver.after(Duration.ofSeconds(5), MachineInput.Tick)
+    driver.tickAfter(Duration.ofSeconds(5))
     driver.answer(noAnswer, after = Duration.ofSeconds(3))
     assertThat(driver.status).isEqualTo(
       ComputerStatus.NotReachable("Study desk", lastSeen = t0, addressMayHaveChanged = false, lastProbe = ProbeOutcome.NoAnswer(3)),
@@ -191,7 +196,7 @@ class ProbeMachineTest {
     val driver = connected()
     driver.on(MachineInput.CheckNow)
     driver.answer(noAnswer)
-    driver.after(Duration.ofSeconds(5), MachineInput.Tick)
+    driver.tickAfter(Duration.ofSeconds(5))
     driver.answer(ok)
 
     assertThat(driver.status).isInstanceOf(ComputerStatus.Connected::class.java)
@@ -228,7 +233,7 @@ class ProbeMachineTest {
     assertThat(driver.effects.last()).isInstanceOf(MachineEffect.Rediscover::class.java)
     assertThat(driver.status).isEqualTo(ComputerStatus.Looking)
 
-    driver.on(MachineInput.Tick, changedAt.plusSeconds(10))
+    driver.tickAt(changedAt.plusSeconds(10))
     val status = driver.status as ComputerStatus.NotReachable
     assertThat(status.addressMayHaveChanged).isTrue()
     assertThat(status.lastSeen).isEqualTo(t0)
@@ -336,7 +341,7 @@ class ProbeMachineTest {
     connected.on(MachineInput.CheckNow)
     connected.answer(ProbeReport.Failure(ProbeOutcome.PhoneAccessOff))
     assertThat(connected.status).isEqualTo(ComputerStatus.Checking)
-    connected.after(Duration.ofSeconds(5), MachineInput.Tick)
+    connected.tickAfter(Duration.ofSeconds(5))
     connected.answer(ProbeReport.Failure(ProbeOutcome.PhoneAccessOff))
     assertThat((connected.status as ComputerStatus.NotReachable).lastProbe).isEqualTo(ProbeOutcome.PhoneAccessOff)
   }
@@ -374,7 +379,7 @@ class ProbeMachineTest {
 
     assertThat(driver.status).isEqualTo(ComputerStatus.Checking)
     assertThat(driver.state.wakeAt).isEqualTo(driver.now.plusSeconds(5))
-    driver.after(Duration.ofSeconds(5), MachineInput.Tick)
+    driver.tickAfter(Duration.ofSeconds(5))
     assertThat(driver.state.probe).isNotNull()
   }
 
@@ -415,13 +420,13 @@ class ProbeMachineTest {
   fun announcementsAreOnlyConnectedOfflineAndNotReachableAndNeverRepeated() {
     val driver = connected()
     driver.on(MachineInput.ChannelLost)
-    driver.after(Duration.ofSeconds(5), MachineInput.Tick)
+    driver.tickAfter(Duration.ofSeconds(5))
     driver.answer(ok)
     driver.on(MachineInput.Network(FakeNetworkMonitor.offline()))
     driver.on(MachineInput.Network(FakeNetworkMonitor.mobileOnly()))
     driver.on(MachineInput.Network(FakeNetworkMonitor.wifi()))
     driver.answer(noAnswer)
-    driver.after(Duration.ofSeconds(10), MachineInput.Tick)
+    driver.tickAfter(Duration.ofSeconds(10))
     driver.on(MachineInput.CheckNow)
     driver.answer(ProbeReport.DifferentComputer)
     driver.on(MachineInput.CheckNow)
@@ -465,7 +470,7 @@ class ProbeMachineTest {
       if (answer != null && answer.second == next) {
         driver.on(MachineInput.ProbeDone(answer.first, if (answer.third) ok else noAnswer), next)
       } else {
-        driver.on(MachineInput.Tick, next)
+        driver.tickAt(next)
       }
     }
     return driver
@@ -501,11 +506,58 @@ class ProbeMachineTest {
   }
 
   @Test
-  fun aTickBeforeItsTimeBecauseTheClockWasSetBackReArmsTheTimer() {
+  fun aTimerThatRanOutReachesItsDeadlineEvenWhenTheClockWasSetBack() {
     val driver = connected()
-    val effects = driver.on(MachineInput.Tick, t0.plusSeconds(10))
+    // Two minutes elapsed on the timer, but the clock was set back: it reads ten seconds after the probe.
+    val effects = driver.tickAt(t0.plusSeconds(10))
 
-    assertThat(effects).containsExactly(MachineEffect.Schedule(t0.plusSeconds(120)))
+    assertThat(effects.filterIsInstance<MachineEffect.Probe>()).hasSize(1)
+    assertThat(driver.state.probe).isNotNull()
+  }
+
+  @Test
+  fun onAClockThatDoesNotMoveTheReProbeStillDecidesFiveSecondsLater() {
+    // The end-to-end tests' clock only moves when a test moves it; the engine's timer counts the 5 s anyway.
+    val driver = connected()
+    driver.on(MachineInput.CheckNow)
+    driver.answer(noAnswer)
+    assertThat(driver.status).isEqualTo(ComputerStatus.Checking)
+    assertThat(driver.state.wakeAt).isEqualTo(t0.plusSeconds(5))
+
+    driver.tickAt(t0)
+    driver.answer(noAnswer)
+    assertThat(driver.status).isInstanceOf(ComputerStatus.NotReachable::class.java)
+    assertThat(driver.now).isEqualTo(t0)
+  }
+
+  @Test
+  fun aTickThatEndsLookingOnAClockSetBackDoesNotAlsoRunTheProbeItSchedules() {
+    val driver = connected()
+    driver.after(Duration.ofMinutes(1), MachineInput.Network(FakeNetworkMonitor.otherWifi()))
+    val changedAt = driver.now
+    driver.answer(noAnswer, after = Duration.ofSeconds(3))
+    assertThat(driver.status).isEqualTo(ComputerStatus.Looking)
+    val probes = driver.effects.filterIsInstance<MachineEffect.Probe>().size
+
+    // The ten seconds of "Looking" ran out on the timer, while the clock was set back an hour.
+    driver.tickAt(changedAt.plusSeconds(10).minus(Duration.ofHours(1)))
+
+    assertThat(driver.status).isInstanceOf(ComputerStatus.NotReachable::class.java)
+    assertThat(driver.effects.filterIsInstance<MachineEffect.Probe>()).hasSize(probes)
+    assertThat(driver.state.wakeAt).isEqualTo(driver.now.plus(Duration.ofMinutes(2)))
+  }
+
+  @Test
+  fun aTickOfATimerReplacedBeforeItRanOutFiresNothingEarlyAndReArmsTheTimer() {
+    val driver = connected()
+    assertThat(driver.state.wakeAt).isEqualTo(t0.plusSeconds(120))
+    driver.on(MachineInput.Pending(true))
+    assertThat(driver.state.wakeAt).isEqualTo(t0.plusSeconds(30))
+
+    // The two-minute timer had just run out when the 30 s one replaced it: its tick is not the 30 s deadline's.
+    val effects = driver.on(MachineInput.Tick(t0.plusSeconds(120)), t0.plusSeconds(1))
+
+    assertThat(effects).containsExactly(MachineEffect.Schedule(t0.plusSeconds(30)))
     assertThat(driver.state.probe).isNull()
   }
 
