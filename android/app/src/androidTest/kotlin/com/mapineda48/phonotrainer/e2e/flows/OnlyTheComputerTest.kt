@@ -1,6 +1,8 @@
 package com.mapineda48.phonotrainer.e2e.flows
 
+import android.os.Bundle
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.mapineda48.phonotrainer.core.domain.model.HostPort
 import com.mapineda48.phonotrainer.core.network.api.AllowedPeers
 import com.mapineda48.phonotrainer.core.network.api.ApiResult
@@ -21,9 +23,9 @@ import org.junit.Test
  * [NetworkLedger] (its OkHttp listener, after the cleartext guard's), so the ledger hears the whole pairing (the
  * unsigned `hello` and `pair`, then signed calls); the flows' [assertOnlyTheComputerWasContacted] cannot pass on a
  * request the ledger did not hear, nor for a computer the test never reached; and in every end-to-end test a connection
- * past the loopback computers (the emulator's host, at 10.0.2.2) is refused before it starts. While `:core:network` does
- * not give the client's calls to the ledger ([NetworkLedger.installed]), each test stops at once and the log says why
- * ([NetworkLedger.canCheck]).
+ * past the test's computers (the emulator's host, at 10.0.2.2) is refused before it starts, unless the run names that
+ * one computer (the host-side fake computer's smoke, architecture 21.6). Each test first proves the ledger hears the
+ * client: without `:core:network`'s seam (CR-NET-XAC1) they fail, never pass on a ledger that heard nothing.
  */
 @HiltAndroidTest
 class OnlyTheComputerTest : FlowTest() {
@@ -34,9 +36,9 @@ class OnlyTheComputerTest : FlowTest() {
   @Test
   fun theLedgerHearsTheWholePairingAndTheCheckPasses() {
     hilt.inject()
-    if (!ledger.canCheck()) return
     runBlocking { seeder.pair() }
 
+    assertThat(ledger.hearsTheClient).isTrue()
     assertThat(ledger.connections.distinct()).containsExactly(computer.address)
     assertThat(ledger.requests.map { it.path }).containsAtLeast(HELLO, PAIR, HEALTH)
     assertThat(ledger.requests.filter { it.path == PAIR }.map { it.signed }).containsExactly(false)
@@ -47,7 +49,6 @@ class OnlyTheComputerTest : FlowTest() {
   @Test
   fun theCheckCannotPassOnARequestTheLedgerDidNotHearNorForAComputerNeverReached() {
     hilt.inject()
-    if (!ledger.canCheck()) return
     runBlocking { seeder.pair() }
     assertOnlyTheComputerWasContacted()
 
@@ -65,10 +66,14 @@ class OnlyTheComputerTest : FlowTest() {
   }
 
   @Test
-  fun aConnectionPastTheLoopbackComputersIsRefusedBeforeItStarts() {
+  fun aConnectionPastTheTestsComputersIsRefusedBeforeItStarts() {
     hilt.inject()
-    // Without the ledger the client would really try the host's discard port, so the test does not run at all.
-    if (!ledger.canCheck()) return
+    // The ledger must stand in front of the client first: otherwise the client would really try the host's discard
+    // port.
+    val home = computer.address
+    assertThat(runBlocking { peers.withCandidate(home) { client.hello(home) } }).isInstanceOf(ApiResult.Ok::class.java)
+    assertWithMessage("the client gives its calls to the ledger (CR-NET-XAC1)").that(ledger.connections)
+      .containsExactly(computer.address)
     // The emulator's alias of the computer it runs on is a private address, which the release policy (and so the
     // guard) lets the client check as a candidate; the ledger refuses it before the socket connects.
     val host = HostPort(HOST_ALIAS, DISCARD_PORT)
@@ -77,10 +82,33 @@ class OnlyTheComputerTest : FlowTest() {
 
     assertThat(answer).isInstanceOf(ApiResult.Failed::class.java)
     assertThat(ledger.refused).containsExactly(host)
-    assertThat(ledger.connections).isEmpty()
-    assertThat(ledger.requests).isEmpty()
-    assertThat(NetworkLedger.admits(computer.address)).isTrue()
+    assertThat(ledger.connections).containsExactly(computer.address)
+    assertThat(ledger.requests.map { it.address }).containsExactly(computer.address)
+    assertThat(ledger.admits(computer.address)).isTrue()
     assertThrows(IOException::class.java) { ledger.connecting(host) }
+    assertThrows(AssertionError::class.java) { assertOnlyTheComputerWasContacted() }
+  }
+
+  @Test
+  fun aRunMayAdmitTheOneHostSideComputerAtItsAddressAndNothingBesides() {
+    hilt.inject()
+    val hostComputer = HostPort(HOST_ALIAS, HOST_COMPUTER_PORT)
+    // Named by the run (the smoke of server-contract 12 passes the host-side fake computer's address).
+    val named = Bundle().apply { putString(NetworkLedger.HOST_COMPUTER, "$HOST_ALIAS:$HOST_COMPUTER_PORT") }
+    assertThat(NetworkLedger.hostComputer(named)).isEqualTo(hostComputer)
+    assertThat(NetworkLedger.hostComputer(Bundle())).isNull()
+    val malformed = Bundle().apply { putString(NetworkLedger.HOST_COMPUTER, HOST_ALIAS) }
+    assertThrows(IllegalArgumentException::class.java) { NetworkLedger.hostComputer(malformed) }
+
+    // Or admitted by the test itself: exactly that address and port, never the rest of the host.
+    assertThat(ledger.admits(hostComputer)).isFalse()
+    ledger.admit(hostComputer)
+    assertThat(ledger.admits(hostComputer)).isTrue()
+    ledger.connecting(hostComputer)
+    assertThat(ledger.connections).containsExactly(hostComputer)
+    assertThat(ledger.admits(HostPort(HOST_ALIAS, DISCARD_PORT))).isFalse()
+    assertThrows(IOException::class.java) { ledger.connecting(HostPort(HOST_ALIAS, DISCARD_PORT)) }
+    assertThat(ledger.admits(computer.address)).isTrue()
   }
 
   private companion object {
@@ -92,6 +120,9 @@ class OnlyTheComputerTest : FlowTest() {
      * computer the emulator runs on (spec D-36).
      */
     const val DISCARD_PORT = 9
+
+    /** A port the host-side fake computer could listen on (it picks a free one and prints it). */
+    const val HOST_COMPUTER_PORT = 8_765
     const val HELLO = "/api/phone/hello"
     const val PAIR = "/api/phone/pair"
     const val HEALTH = "/api/phone/health"

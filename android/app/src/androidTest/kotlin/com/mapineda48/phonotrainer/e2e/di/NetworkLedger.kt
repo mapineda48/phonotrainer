@@ -1,13 +1,14 @@
 package com.mapineda48.phonotrainer.e2e.di
 
-import com.mapineda48.phonotrainer.core.common.log.PhonoLog
+import android.os.Bundle
+import androidx.test.platform.app.InstrumentationRegistry
 import com.mapineda48.phonotrainer.core.domain.model.HostPort
-import com.mapineda48.phonotrainer.core.network.api.ComputerCallObserver
 import com.mapineda48.phonotrainer.core.testing.computer.FakeComputer
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -22,21 +23,25 @@ import okhttp3.Request
  * job channel's WebSocket upgrade with no listener, and the client reports that connection and request to it too. One
  * ledger per test (the `@Singleton` of the test's component).
  *
- * In every end-to-end test it also refuses, as the guard would, a connection to anything but the loopback address the
- * test's computers listen on: no test can reach a real computer on the emulator's network (the host computer at
- * 10.0.2.2, or the developer's network behind it, spec D-36), whatever it pairs with. The cross-area flows end with
- * [assertOnlyContacted].
+ * In every end-to-end test it also refuses, as the guard would, a connection to anything it does not [admit]: the
+ * loopback address the test's computers listen on, and the one address of a computer outside the emulator that the run
+ * names with the instrumentation argument [HOST_COMPUTER] (the host-side fake computer of server-contract 12, reached
+ * at 10.0.2.2, for the smoke of architecture 21.6) or that a test admits itself. So no test reaches past the computers
+ * it was given (the developer's network behind the emulator, spec D-36), whatever it pairs with. The cross-area flows
+ * end with [assertOnlyContacted].
  *
- * The client gives its calls to this ledger only once `:core:network` declares the optional binding of its
- * `@ComputerCallObserver` factory (`NetworkSeams`, the additive change request to WP-05b of work-plan WP-19's X-AC1
- * check). Until then the ledger hears nothing, [installed] is false, and [assertOnlyContacted] and [canCheck] leave the
- * check out, writing that reason to the app's log, instead of failing on it: the test passes on its other checks.
+ * The client gives its calls to this ledger only through `:core:network`'s optional `@ComputerCallObserver` binding
+ * (work-plan WP-19's change request CR-NET-XAC1 to WP-05b). Without it the ledger hears nothing, and
+ * [assertOnlyContacted] fails, saying so: X-AC1 is never assumed to hold.
  */
 @Singleton
-class NetworkLedger @Inject constructor(private val log: PhonoLog) : EventListener(), EventListener.Factory {
+class NetworkLedger internal constructor(arguments: Bundle) : EventListener(), EventListener.Factory {
+  @Inject constructor() : this(InstrumentationRegistry.getArguments())
+
   private val connected = CopyOnWriteArrayList<HostPort>()
   private val sent = CopyOnWriteArrayList<Sent>()
   private val refusedHere = CopyOnWriteArrayList<HostPort>()
+  private val admitted = CopyOnWriteArraySet<HostPort>(listOfNotNull(hostComputer(arguments)))
   private val asked = AtomicBoolean(false)
 
   /** A request whose headers went out to [address]; [signed] when it carried an `Authorization` (PT1) header. */
@@ -52,30 +57,27 @@ class NetworkLedger @Inject constructor(private val log: PhonoLog) : EventListen
   /** Every request the client sent, in order. */
   val requests: List<Sent> get() = sent.toList()
 
-  /** Every connection this ledger refused (none, unless a test reached past the loopback computers). */
+  /** Every connection this ledger refused (none, unless a test reached past the computers it was given). */
   val refused: List<HostPort> get() = refusedHere.toList()
 
-  /**
-   * Whether the client gives its calls to this ledger: `:core:network` declares the seam, or the client has asked this
-   * ledger for a call's listener. When the seam is declared but the client never asks, the checks fail rather than
-   * skip, so a broken seam cannot pass for a missing one.
-   */
-  val installed: Boolean get() = SEAM_DECLARED || asked.get()
-
-  /**
-   * Whether X-AC1 can be checked: [installed], or false after writing why not to the app's log (event
-   * `e2e.x_ac1_not_checked`). Not a JUnit assumption: the managed device's test runner reports an assumption failure
-   * as a failed test, not a skipped one.
-   */
-  fun canCheck(): Boolean {
-    if (!installed) log.w(NOT_CHECKED) { NOT_INSTALLED }
-    return installed
-  }
+  /** Whether the client has asked this ledger for a call's listener, that is, whether it hears the client at all. */
+  val hearsTheClient: Boolean get() = asked.get()
 
   override fun create(call: Call): EventListener {
     asked.set(true)
     return this
   }
+
+  /**
+   * Lets this test connect to [address] too: a computer outside the emulator, at exactly that address and port (the
+   * host-side fake computer). Loopback is always admitted.
+   */
+  fun admit(address: HostPort) {
+    admitted += address
+  }
+
+  /** Whether this test may connect to [address]: the loopback interface its computers listen on, or one it [admit]s. */
+  fun admits(address: HostPort): Boolean = address.host == LOOPBACK || address in admitted
 
   override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) {
     connecting(HostPort(inetSocketAddress.address?.hostAddress ?: inetSocketAddress.hostString, inetSocketAddress.port))
@@ -83,12 +85,12 @@ class NetworkLedger @Inject constructor(private val log: PhonoLog) : EventListen
 
   /**
    * A connection to [address] is about to start: recorded, or refused with an `IOException` (which fails that call, as
-   * the guard's refusals do) when it is not the loopback interface the test's computers listen on.
+   * the guard's refusals do) when this ledger [admits] no such address.
    */
   fun connecting(address: HostPort) {
     if (!admits(address)) {
       refusedHere += address
-      throw IOException("An end-to-end test reached past its loopback computers, to ${address.host}:${address.port}")
+      throw IOException("An end-to-end test reached past its computers, to ${address.host}:${address.port}")
     }
     connected += address
   }
@@ -100,29 +102,28 @@ class NetworkLedger @Inject constructor(private val log: PhonoLog) : EventListen
   }
 
   /**
-   * X-AC1 for one test: every connection and request went to [computer]'s address, except unsigned `hello`s (the
-   * identity check, spec 7.4) to the addresses in [checked], which a pairing or a probe may check (spec X-AC1: "or,
-   * during pairing, to the address being checked"); nothing was refused; and every request [computer] received was
-   * heard here, so the check cannot pass on a ledger that heard nothing. Left out, with the reason in the log, when the
-   * ledger is not [installed] ([canCheck]).
+   * X-AC1 for one test: the ledger hears the client; every connection and request went to [computer]'s address, except
+   * unsigned `hello`s (the identity check, spec 7.4) to the addresses in [checked], which a pairing or a probe may
+   * check (spec X-AC1: "or, during pairing, to the address being checked"); nothing was refused; and every request
+   * [computer] received was heard here, so the check cannot pass on a ledger that heard nothing.
    */
   fun assertOnlyContacted(computer: FakeComputer, checked: Collection<HostPort> = emptyList()) {
-    if (!canCheck()) return
     // The computer's record first: a request it holds was heard here before its headers were even flushed.
     val received = computer.requests.map { "${it.method} ${it.target}" }
     val heard = requests
     val home = computer.address
-    expect(refused.isEmpty()) { "X-AC1: connections were attempted past the loopback computers: $refused" }
+    expect(received.isNotEmpty()) { "The flow never reached the computer at $home, so it proves nothing" }
+    expect(hearsTheClient) { NOT_HEARD }
+    expect(refused.isEmpty()) { "X-AC1: connections were attempted past the test's computers: $refused" }
     val strangers = connections.filter { it != home && it !in checked }
     expect(strangers.isEmpty()) { "X-AC1: the client connected to $strangers besides the computer at $home" }
     val elsewhere = heard.filter { it.address != home && !(it.address in checked && !it.signed && it.path == HELLO) }
     expect(elsewhere.isEmpty()) { "X-AC1: requests went elsewhere than the computer at $home: $elsewhere" }
-    expect(received.isNotEmpty()) { "The flow never reached the computer at $home, so it proves nothing" }
     val missing = received.toMutableList()
     heard.filter { it.address == home }.forEach { missing.remove("${it.method} ${it.target}") }
     expect(missing.isEmpty()) {
       "The ledger did not hear ${missing.size} of the ${received.size} requests the computer received ($missing): is " +
-        "it the client's ComputerCallObserver (the :core:network seam of work-plan WP-19's X-AC1 check)?"
+        "it the client's ComputerCallObserver for every call (CR-NET-XAC1)?"
     }
   }
 
@@ -131,26 +132,32 @@ class NetworkLedger @Inject constructor(private val log: PhonoLog) : EventListen
   }
 
   companion object {
+    /**
+     * The instrumentation argument that names the one computer outside the emulator a run may reach, as `host:port`
+     * (`-Pandroid.testInstrumentationRunnerArguments.hostComputer=10.0.2.2:<port>`, the host-side fake computer).
+     */
+    const val HOST_COMPUTER = "hostComputer"
+
     /** The only address an end-to-end computer listens on (the fake computer and every impersonator). */
     private val LOOPBACK = FakeComputer.HOST
 
     private const val AUTHORIZATION = "Authorization"
     private const val HELLO = "/api/phone/hello"
+    private const val MAX_PORT = 65_535
 
-    /** Where `:core:network` declares the seam (the change request's optional binding of [ComputerCallObserver]). */
-    private const val SEAM = "com.mapineda48.phonotrainer.core.network.NetworkSeams"
+    private const val NOT_HEARD = "X-AC1 cannot be checked: the computer client never gave a call to the " +
+      "NetworkLedger. :core:network must add the @ComputerCallObserver factory's listener to every call " +
+      "(NetworkSeams, work-plan WP-19's change request CR-NET-XAC1 to WP-05b)."
 
-    private const val NOT_CHECKED = "e2e.x_ac1_not_checked"
-    private const val NOT_INSTALLED = "X-AC1 not checked: the computer client does not give its calls to the " +
-      "NetworkLedger, because :core:network does not declare the optional @ComputerCallObserver binding yet " +
-      "(NetworkSeams, work-plan WP-19's change request to WP-05b); the test passes on its other checks."
-
-    /** Whether this build's `:core:network` declares the optional binding of [ComputerCallObserver]. */
-    private val SEAM_DECLARED: Boolean = runCatching {
-      Class.forName(SEAM).declaredMethods.any { it.isAnnotationPresent(ComputerCallObserver::class.java) }
-    }.getOrDefault(false)
-
-    /** Whether a test may connect to [address]: the loopback interface its computers listen on, and nothing else. */
-    fun admits(address: HostPort): Boolean = address.host == LOOPBACK
+    /** The address [HOST_COMPUTER] names in [arguments], or null when none is given; a malformed one fails the run. */
+    internal fun hostComputer(arguments: Bundle): HostPort? {
+      val given = arguments.getString(HOST_COMPUTER)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+      val host = given.substringBeforeLast(':', missingDelimiterValue = "")
+      val port = given.substringAfterLast(':').toIntOrNull()
+      require(host.isNotEmpty() && port != null && port in 1..MAX_PORT) {
+        "The instrumentation argument $HOST_COMPUTER must be host:port, not \"$given\""
+      }
+      return HostPort(host, port)
+    }
   }
 }
