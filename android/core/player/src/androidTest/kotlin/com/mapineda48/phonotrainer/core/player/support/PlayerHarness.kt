@@ -3,6 +3,7 @@ package com.mapineda48.phonotrainer.core.player.support
 import android.content.Context
 import android.media.AudioManager
 import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.PlaybackException
@@ -48,6 +49,8 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.fail
@@ -66,6 +69,58 @@ fun waitFor(what: String, timeoutMs: Long = 8_000, condition: () -> Boolean) {
   while (!onMain(condition)) {
     if (SystemClock.uptimeMillis() > end) fail("timed out waiting for $what")
     Thread.sleep(POLL_MS)
+  }
+}
+
+/**
+ * Checks [condition] on the main thread every poll for [ms], failing at the first poll where it does not hold: for
+ * what must **not** happen in that time (a paused player resuming by itself).
+ */
+fun holdsFor(what: String, ms: Long, condition: () -> Boolean) {
+  val end = SystemClock.uptimeMillis() + ms
+  do {
+    if (!onMain(condition)) fail("expected $what for $ms ms")
+    Thread.sleep(POLL_MS)
+  } while (SystemClock.uptimeMillis() < end)
+}
+
+/**
+ * Returns once [player]'s playback thread has applied every command sent to the player so far and the main thread has
+ * taken its answer. A command shows on the main thread at once (Media3 masks `playWhenReady` and `isPlaying`, and the
+ * pool's state follows them), but `currentPosition` keeps the last position that thread published until it has
+ * applied the command, then moves to where it really stopped the audio. A message sent now goes through the playback
+ * thread after the command, and on to the main thread after its answer.
+ */
+@OptIn(UnstableApi::class)
+fun waitForPlaybackThread(player: ExoPlayer, timeoutMs: Long = 4_000) {
+  val answered = CountDownLatch(1)
+  onMain { player.createMessage { _, _ -> answered.countDown() }.setLooper(Looper.getMainLooper()).send() }
+  if (!answered.await(timeoutMs, TimeUnit.MILLISECONDS)) fail("timed out waiting for the player's playback thread")
+}
+
+/**
+ * Keeps [player]'s playback thread busy from now until [release], as a loaded phone can: commands still show on the
+ * main thread at once, and the thread applies them once released.
+ */
+@OptIn(UnstableApi::class)
+class PlaybackThreadHold(player: ExoPlayer) {
+  private val held = CountDownLatch(1)
+  private val gate = CountDownLatch(1)
+
+  init {
+    onMain {
+      player.createMessage { _, _ ->
+        held.countDown()
+        gate.await(LIMIT_S, TimeUnit.SECONDS) // bounded, so a failed test never leaves the player stuck
+      }.setLooper(player.playbackLooper).send()
+    }
+    if (!held.await(LIMIT_S, TimeUnit.SECONDS)) fail("timed out holding the player's playback thread")
+  }
+
+  fun release() = gate.countDown()
+
+  private companion object {
+    const val LIMIT_S = 8L
   }
 }
 
