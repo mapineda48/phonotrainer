@@ -79,6 +79,17 @@ class HostComputerTest {
   }
 
   @Test
+  fun aConnectionThatFailsOrSaysNothingLeavesTheHarnessServingTheNextTest() {
+    HostComputerHarness(log) { Stand(emptyList<String>().iterator()) }.use { harness ->
+      // A connection already closed under the harness: every call on its socket throws.
+      harness.handle(Socket().apply { close() })
+      // A test that connects and leaves without a word.
+      Socket(InetAddress.getLoopbackAddress(), harness.port).close()
+      assertThat(ask(harness.port, "computer")).isEqualTo("ok 10.0.2.2:41234 job-seeded")
+    }
+  }
+
+  @Test
   fun theAnnouncementGivesTheEmulatorsAddressAndTheSeedAndTheLogNeverShowsACode() {
     val announcement = Announcement()
     ANNOUNCEMENT.forEach(announcement::read)

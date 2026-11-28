@@ -9,7 +9,6 @@ import java.io.Writer
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.net.SocketException
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -155,19 +154,31 @@ internal class HostComputerHarness(
     while (!server.isClosed) {
       val client = try {
         server.accept()
-      } catch (closed: SocketException) {
-        return
       } catch (failed: IOException) {
+        if (server.isClosed) return
         log.warn("host-side fake computer harness: {}", failed.message)
         continue
       }
+      handle(client)
+    }
+  }
+
+  /**
+   * Answers one connection and closes it. Whatever goes wrong with one test's connection is logged and ends only that
+   * connection: the harness goes on serving, so a later test never meets a refused connection without a reason.
+   */
+  internal fun handle(client: Socket) {
+    try {
       client.use(::answer)
+    } catch (failed: Exception) {
+      val reason = failed.message ?: failed.javaClass.simpleName
+      log.warn("host-side fake computer harness: a connection failed ({})", reason)
     }
   }
 
   private fun answer(client: Socket) {
-    client.soTimeout = READ_TIMEOUT_MS
     val reply = try {
+      client.soTimeout = READ_TIMEOUT_MS
       val command = client.getInputStream().bufferedReader(StandardCharsets.UTF_8).readLine()?.trim()
       reply(command)
     } catch (failed: Exception) {
