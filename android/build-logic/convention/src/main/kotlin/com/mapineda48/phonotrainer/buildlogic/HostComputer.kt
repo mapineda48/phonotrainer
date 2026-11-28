@@ -23,8 +23,9 @@ import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.registerIfAbsent
 
 /**
- * The host-side fake computer for `:qasmoke` (server-contract 12, architecture 21.6): one command,
- * `./gradlew :qasmoke:pixel9Api36QaAndroidTest`, runs the black-box smoke against the real server code.
+ * The host-side fake computer for `:qasmoke` (server-contract 12, architecture 21.6), applied through the convention
+ * plugin `phonotrainer.android.test.hostcomputer`: one command, `./gradlew :qasmoke:pixel9Api36QaAndroidTest`, runs the
+ * black-box smoke against the real server code.
  *
  * The test task gets one instrumentation argument, [HOST_COMPUTER_ARGUMENT] = `10.0.2.2:<port>`: the address at which
  * the emulator reaches a small line-based harness that the build runs on this computer's loopback. Its value is
@@ -44,7 +45,7 @@ import org.gradle.kotlin.dsl.registerIfAbsent
  * `-Pphonotrainer.python=<interpreter>`; `host_computer.py` then finds the repository's virtual environment itself
  * (`PHONOTRAINER_PYTHON`, then `.venv` in this checkout or in the main checkout of its worktrees).
  */
-fun Project.useHostComputer() {
+internal fun Project.useHostComputer() {
   val script = rootDir.resolve(HOST_COMPUTER_SCRIPT)
   val service = gradle.sharedServices.registerIfAbsent("phonotrainerHostComputer", HostComputerService::class) {
     parameters.launcher.set(providers.gradleProperty("phonotrainer.python").orElse(defaultPythonLauncher()))
@@ -55,7 +56,7 @@ fun Project.useHostComputer() {
       variant.instrumentationRunnerArguments.put(HOST_COMPUTER_ARGUMENT, service.map(HarnessAddress()))
     }
   }
-  tasks.matching { it.name.endsWith("AndroidTest") }.configureEach { usesService(service) }
+  tasks.named { it.endsWith("AndroidTest") }.configureEach { usesService(service) }
 }
 
 /** The instrumentation argument that carries the harness's address (`10.0.2.2:<port>`) to `:qasmoke`'s tests. */
