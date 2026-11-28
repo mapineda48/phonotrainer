@@ -184,6 +184,28 @@ internal fun MacrobenchmarkScope.openChangeFeed() {
   dismissCoachMarks(screen)
 }
 
+/**
+ * Forgets the system log's lines so far, so that [awaitFullyDrawn] reads only those of the next launch (the system
+ * buffer, where ActivityTaskManager writes).
+ */
+internal fun MacrobenchmarkScope.forgetSystemLog() {
+  device.executeShellCommand("logcat -b system -c")
+}
+
+/**
+ * Returns once the system has logged the app's activity as fully drawn (ActivityTaskManager's "Fully drawn
+ * <component>: +1s639ms", written when the app calls `reportFullyDrawn`), reading the system log, not the app's
+ * screen: nothing this wait does runs in the app's process, so a time measured to that report (a cold start's time to
+ * full display) holds none of the test's gestures or screen reads. Call [forgetSystemLog] before the launch.
+ */
+internal fun MacrobenchmarkScope.awaitFullyDrawn() {
+  val screen = screen()
+  val line = "$FULLY_DRAWN_LINE ${AppTags.APP}/"
+  screen.waitUntil("the system's \"$line\" log line", Screen.LAUNCH_TIMEOUT_MS) {
+    device.executeShellCommand("logcat -d -b system -s ActivityTaskManager:I").contains(line)
+  }
+}
+
 /** Home again, from its tab in the bottom bar. */
 internal fun MacrobenchmarkScope.backToHome() {
   val screen = screen()
@@ -230,6 +252,9 @@ internal fun launchIntent(): Intent {
   }
   return launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
 }
+
+/** How ActivityTaskManager's log line of a reported full display begins (`ActivityMetricsLogger`). */
+private const val FULLY_DRAWN_LINE = "Fully drawn"
 
 /** About 50 ms of finger travel: a deliberate swipe, not a fling across several shorts. */
 private const val SWIPE_STEPS = 10
