@@ -2199,9 +2199,10 @@ audio-only visual cover a missing poster or video.
 - From the terminal, the operator lists paired phones (name, paired date, last seen) and revokes one or all
   (S-04). A revoked or unknown credential gets a stable error code: the phone shows "Connect again", **pauses**
   the device queue (requests are kept, never failed or discarded) and stops background calls until paired again.
-- Re-pairing with the same computer (same server id) keeps everything. **One computer at a time** (D-29): to pair
-  another computer, the learner first uses "Forget this computer" (7.9). Clips keep a tag of the computer and
-  library they came from, so nothing is lost and nothing is mixed up.
+- Re-pairing with the same computer (same server id) keeps everything: the clips it gave this phone are its clips
+  again (listed, updated and deleted by it); clips of another computer stay "From a computer you forgot". **One
+  computer at a time** (D-29): to pair another computer, the learner first uses "Forget this computer" (7.9). Clips
+  keep a tag of the computer and library they came from, so nothing is lost and nothing is mixed up.
 - Transport is plain HTTP on the home Wi-Fi in v1 (the server has no TLS [BE 15.3]): an accepted, documented risk
   (11.6), confirmed by the owner for v1 (Q-1); encrypted and authenticated transport is version 2 (14.6, D-56).
 
@@ -2586,7 +2587,9 @@ clips (D-57).
   is back on the clip's library.
 - **QT-18** (v1-complete) Given a waiting deletion, When the learner forgets the computer and pairs again (with the same
   computer, and in a second run with another fake computer), Then the deletion is never sent and the clip stays on the
-  phone tagged "From a computer you forgot".
+  phone. With the same computer, once its first listing arrives, the clip is that computer's again (7.4), without a
+  waiting line, and "Delete from your computer…" is offered again (as after D-63's exception); with another computer
+  it stays tagged "From a computer you forgot".
 - **QT-19** (v1-complete) Given a waiting deletion and a revoked credential, When the computer answers with the
   credential-rejected code, Then the queue pauses with "Connect again", the deletion is kept with "Undo", and after
   "Connect again" with the same computer it is sent and applied.

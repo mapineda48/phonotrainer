@@ -67,7 +67,7 @@ Grafts adopted (each is specified where it lives):
 |---|---|---|
 | Night Stage | Six named stages under the request stepper, current one bold, teaching line in a notice well | 9.19 Request card, 10 P-03/P-04 |
 | Night Stage | Share confirmation as a phone → computer bridge in two drawn states (solid trace with the nib travelling / dotted pencil line with the request parked on the phone) | 9.22 |
-| Night Stage | First-use hint line under the captions; "Now" is a speaker icon + the word, not only a diamond | 9.4, 9.3 |
+| Night Stage | First-use hint over the picture, pointing at the captions; "Now" is a speaker icon + the word, not only a diamond | 9.4, 9.3 |
 | Night Stage | "≠ changed" pill for the selected pair in Compare; legend directly above the sorts | 9.10 |
 | Night Stage | The ‿ link drawn as a small arc in the Word boundary hue, gated 3:1 | 9.4 |
 | Night Stage | Stricter gate: the "no marks on galley / deep sheet" rule is now tested, plus a gate for overlays over worst-case video frames | 3 |
@@ -767,9 +767,14 @@ dictionary form), Off (the caption area collapses to a single "Captions are off"
 (opt-in): the current phrase is one line "Listen first: the words appear after it plays" + "Show the words" (never one
 placeholder per word).
 
-**First-use hint line** (the Watch coach marks that point at the captions): hand icon + "Tap any word for its
-lesson." + "Got it", inline under the captions, never pausing playback; the next tips ("Press and hold the picture
-to slow down.", "The line style and the small icon tell you the kind of change…") follow one at a time.
+**First-use hint** (the Watch coach marks that point at the captions): hand icon + "Tap any word for its lesson." +
+"Got it", a coach mark over the picture (9.5's one-time coach mark): over a landscape picture, the drum or a poster,
+its foot on the picture's lower edge, pointing down at the words; over a portrait video, standing on the caption slip
+and as wide as it (clear of the rail capsule), pointing down at the slip's words; where it is taller than that room
+(large text, a short card), from the top of the card over the start of the slip; never pausing playback; a touch on it
+never reaches the picture, one beside it does; a short that failed to play shows none (the next one does). The next
+tips ("Press and hold the picture to slow down.", which has no pointer, and "The line style and the small icon tell
+you the kind of change…") follow one at a time.
 
 Overflow (A-06, F-07-AC9): when the current phrase does not fit, drop the dimmed phrases first; then the area shows
 the lines around the word being said and follows the playhead line by line (jumps with Reduce motion); paused, it
@@ -817,9 +822,9 @@ text it wraps to two lines, never truncated.
 
 ### 9.8 The short card: composition and states (F-06, F-07)
 
-Reading order: header → media → slip → captions (+ hint line) → rail → progress → clip line → bottom bar. Render
-`04` (landscape), `05` (audio, offline, colour-vision palette with patterns), `06` (portrait + coach mark), `27`
-(large text).
+Reading order: header → media → slip → captions → rail → progress → clip line → bottom bar (the first visit's coach mark
+floats over the picture, 9.4). Render `04` (landscape), `05` (audio, offline, colour-vision palette with patterns), `06`
+(portrait + coach mark), `27` (large text).
 
 | State | Rendering |
 |---|---|
@@ -1698,7 +1703,7 @@ from the masters (icons and brand layers at the default precision, 3; illustrati
 | `01-home` | Home, populated: masthead, status card with analyzing / needs attention / bringing, Today's set hero with stations and a full-width "Start" (no list control, D-45) |
 | `02-home-full` | Home full scroll: all ten blocks in spec order, spot illustrations, Watch by change with line-style names |
 | `03-home-first-run` | Home first run: not connected, the teaching card with `ill_welcome_clips`, Today's set placeholder |
-| `04-watch-video` | A short with landscape video: header with beads and prev/next, slip with the Now pill and the tether, marked captions, intonation badge, hint line, rail with Speed 0.75×, stylus-trace progress with the filled pin |
+| `04-watch-video` | A short with landscape video: header with beads and prev/next, slip with the Now pill and the tether, marked captions, intonation badge, hint line (its light, dark and grayscale files draw it inline under the captions, as before 9.4 moved the coach mark over the picture: to be redrawn), rail with Speed 0.75×, stylus-trace progress with the filled pin |
 | `05-watch-audio-offline` | Audio-only short, computer not reachable ("On this phone"), colour-vision palette with patterns: the drum, labels on the strip, pattern icons after marks, low-confidence outline, ‿ arc, Loop: Phrase and Saved |
 | `06-watch-portrait` | Portrait video: opaque caption slip, rail capsule, contraction spotlight, the "hold to slow down" coach mark |
 | `07-watch-question` | A set question answered wrong: rings, icons and words, explanation well |
