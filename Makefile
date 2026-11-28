@@ -60,10 +60,13 @@ check: test
 	cd web && npm run typecheck
 
 # The Android client (android/README.md): unit tests, lint and the licence check, both APKs, the didactic-content
-# drift check once :core:content exists, and the repository hygiene check. The managed-emulator suites are separate
+# drift check once :core:content exists, the two :baselineprofile variants (nothing else compiles them) with their
+# harness's tests, and the repository hygiene check. The managed-emulator suites are separate
 # (./gradlew pixel9Api36DebugAndroidTest, :qasmoke:pixel9Api36QaAndroidTest; gradlew.bat on Windows).
 ANDROID_CONTENT_CHECK := $(if $(wildcard android/core/content/build.gradle.kts),:core:content:verifyDidacticContent)
+ANDROID_BASELINE_PROFILE := :baselineprofile:assembleNonMinifiedQa :baselineprofile:assembleBenchmarkQa
 
 android-check:
-	cd android && $(GRADLEW) check lintDebug assembleDebug assembleRelease $(ANDROID_CONTENT_CHECK)
+	cd android && $(GRADLEW) check lintDebug assembleDebug assembleRelease $(ANDROID_CONTENT_CHECK) $(ANDROID_BASELINE_PROFILE)
+	cd android && $(PYTHON) -m unittest discover -s baselineprofile
 	cd android && $(PYTHON) scripts/hygiene/check_repo.py

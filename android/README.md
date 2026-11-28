@@ -52,10 +52,11 @@ Every Gradle command runs from `android/` (`.\gradlew.bat` in place of `./gradle
 | `./gradlew pixel9Api36DebugAndroidTest` | the end-to-end suite of `:app` on a headless managed emulator (no phone needed) |
 | `./gradlew :qasmoke:pixel9Api36QaAndroidTest` | the black-box smoke of the release-like `qa` APK on the managed emulator |
 | `./gradlew :app:generateBaselineProfile` | records the Baseline Profile on the managed emulator (through `baselineprofile/with_fake_computer.py`, see `baselineprofile/README.md`) |
-| `./gradlew :baselineprofile:allDevicesBenchmarkQaAndroidTest` | cold start and feed benchmarks, without and with the profile (same way) |
+| `./gradlew :baselineprofile:allDevicesBenchmarkQaAndroidTest` | cold start, feed and lesson benchmarks, without and with the profile (same way) |
 
 From the repository root, `make android-check` runs the checks a change must pass before it is merged (`check`,
-`lintDebug`, both APKs, the content drift check once `:core:content` exists, and the repository hygiene check).
+`lintDebug`, both APKs, the content drift check once `:core:content` exists, the two `:baselineprofile` variants and
+their harness's tests, and the repository hygiene check).
 
 Filter the end-to-end suite to one area with
 `-Pandroid.testInstrumentationRunnerArguments.package=com.mapineda48.phonotrainer.e2e.<area>`. Without `--rerun`,
@@ -137,8 +138,9 @@ On the phone: Settings > Your computer > "Forget this computer…".
   app, so it proves the R8 rules the way a release would exercise them.
 - **`:baselineprofile`** drives two builds derived from `qa` the same way: `nonMinifiedQa` to record the Baseline
   Profile that `app/src/main/generated/baselineProfiles/` commits (`profileinstaller` installs it with a sideloaded
-  APK), `benchmarkQa` to measure cold start and the feed with Macrobenchmark, against twenty clips synced from the
-  host-side fake computer. Regenerate the profile when the start-up path changes (a new screen or library on it).
+  APK), `benchmarkQa` to measure cold start, the feed and the lesson with Macrobenchmark, against twenty clips
+  synced from the host-side fake computer. Regenerate the profile when the start-up path changes (a new screen or
+  library on it).
 - **Device QA** (`scripts/device-qa/`) drives an emulator or the test phone with `adb` for what automated tests cannot
   do; it touches only this app and restores every setting it changes.
 
