@@ -11,16 +11,20 @@ and Macrobenchmark on the managed device `pixel9Api36`. It has two variants, bot
 | `benchmarkQa` | `qa` as it ships (R8, resource shrinking), profileable | `StartupBenchmark`, `FeedBenchmark`, `LessonBenchmark` |
 
 Every journey runs against twenty clips synced from the host-side fake computer (`scripts/device-qa/host_computer.py`,
-server-contract 12), paired the way a learner pairs. `with_fake_computer.py` starts it (while Gradle builds) behind
-the Gradle command and gives the tests its address and fresh pairing codes; no link ever reaches a site or the
-owner's computer.
+server-contract 12), paired the way a learner pairs. The module's device test tasks start it on this computer, as
+`:qasmoke`'s do (build-logic `HostComputer.kt`, with `HostComputerSetup.BASELINE_PROFILE`): it starts while the
+emulator boots, seeds its clip, adds nineteen copies of its media through its web API (analyses of 0.2 s) and gives
+the tests its address, fresh pairing codes and how long to wait for them (the instrumentation arguments
+`hostComputer` and `hostComputerTimeoutMs`); no link ever reaches a site or the owner's computer. It needs Python with
+the repository's virtual environment, as `:qasmoke` does (`android/README.md`).
 
 The journeys (`Journeys.kt`): the first launch (Welcome, Connect with the address typed, the first sync), cold start to
 Home, Today's set with a lesson opened from a short's slip, one change across the clips opened from that slip (its page
 in Learn, "Watch examples") and twenty swipes there, Home again. The swipes run in the change, not in Today's set:
 Home makes the day's set as soon as one clip is on the phone (F-08-AC3), so during the first sync it may hold a single
 short, while the change has a short in each of the twenty identical clips. Every wait is for something on screen
-(test tags, never words), never a fixed delay.
+(test tags, never words), never a fixed delay; a swipe the emulator dropped (the position unchanged 5 s later) is made
+again.
 
 The managed device is set up as a phone draws and animates: HWUI's drawing on (the ATD image turns it off) and the
 animation scales left at 1 (`testOptions.animationsDisabled` is off for this module only; a scale found at 0 is set
@@ -30,9 +34,13 @@ What each benchmark reports (`*-benchmarkData.json`), without (`NONE`) and with 
 
 | Benchmark | Metrics |
 | --- | --- |
-| `StartupBenchmark` | `timeToInitialDisplayMs`; `timeToFullDisplayMs` once Home reports itself fully drawn |
-| `FeedBenchmark` | `gfxFrameJankPercent`, `gfxFrameTime50thPercentileMs` … `99th` (from `dumpsys gfxinfo`) |
+| `StartupBenchmark` | `timeToInitialDisplayMs`; `timeToFullDisplayMs`, once Home reports itself fully drawn (its catalogue read and its shelf's cards there) |
+| `FeedBenchmark` | `gfxFrameJankPercent`, `gfxFrameTime50thPercentileMs` … `99th` (from `dumpsys gfxinfo`); `swipeToSoundMs` (SC-08, sampled: P50 … P99 over every swipe) and `swipesWithoutSoundCount`; `captionLagAbsMs` (SC-09, sampled over every read of the captions' clock), `captionLagMaxAbsMs`, `captionLagMeanMs` |
 | `LessonBenchmark` | `lessonOpenFirstMs` (the first lesson of a process), `lessonOpenAgainFirstMs`: tap on the slip to the lesson's word |
+
+SC-08 and SC-09 come from the marks the app's feed player writes to the trace while it is recorded (`:core:player`'s
+`FeedTrace`: the section `PhonoSwipeToSound` from a swipe's settle to its short's sound, the counter
+`PhonoCaptionLagMs` at each read of the captions' clock); a black box cannot see when a sound starts.
 
 ## Running
 
@@ -41,19 +49,19 @@ write `./gradlew` on Windows too, the script runs `gradlew.bat`):
 
 ```sh
 # Record the profile into app/src/main/generated/baselineProfiles/ (commit it)
-python3 scripts/device-qa/gmd_lock.py -- python3 baselineprofile/with_fake_computer.py -- ./gradlew :app:generateBaselineProfile
+python3 scripts/device-qa/gmd_lock.py -- ./gradlew :app:generateBaselineProfile
 
-# Measure: cold start to Home, frames while swiping and the lesson's opening, without and with the profile (each
+# Measure: cold start to Home, the feed while swiping and the lesson's opening, without and with the profile (each
 # variant runs its own package: the benchmarks on this one, the generator on nonMinifiedQa)
-python3 scripts/device-qa/gmd_lock.py -- python3 baselineprofile/with_fake_computer.py -- \
-  ./gradlew :baselineprofile:allDevicesBenchmarkQaAndroidTest
+python3 scripts/device-qa/gmd_lock.py -- ./gradlew :baselineprofile:allDevicesBenchmarkQaAndroidTest
 ```
 
-(`allDevices…` runs on every managed device of the build, which is the one `pixel9Api36`.)
+(`allDevices…` runs on every managed device of the build, which is the one `pixel9Api36`; one benchmark alone with
+`-Pandroid.testInstrumentationRunnerArguments.class=com.mapineda48.phonotrainer.baselineprofile.benchmark.<Class>`.)
 
 The results are in `baselineprofile/build/outputs/managed_device_android_test_additional_output/benchmarkQa/pixel9Api36/`
 (one `*-benchmarkData.json`, and a Perfetto trace per iteration). Regenerate the profile when a journey's code changes
 much (a new screen on the start-up path, a new library on it); `decisions.md` records the numbers.
 
-The harness's own tests: `python3 -m unittest discover -s baselineprofile`. `make android-check` runs them and
-compiles both variants, which no other task of `check` builds.
+Nothing else builds this module: `make android-check` and CI's build job compile both variants. The harness's own
+tests are build-logic's `HostComputerTest`, which run with `./gradlew check`.

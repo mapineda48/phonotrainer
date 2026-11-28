@@ -16,15 +16,17 @@ import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 
 /**
- * NFR-02's "≥ 95 % of frames on time during swipes", on the `benchmarkQa` build, without and with the Baseline Profile
- * ([Compilation]). Each iteration opens Today's set from Home and, from its short, one change across the twenty clips
- * ([openChangeFeed]; not measured), then swipes ten times between that change's shorts ([swipeShorts]), one clip's
- * media after another, back and forth from where the last iteration left the change.
+ * The feed while swiping, on the `benchmarkQa` build, without and with the Baseline Profile ([Compilation]): NFR-02's
+ * "≥ 95 % of frames on time during swipes", SC-08's swipe to sound and SC-09's caption lag. Each iteration opens
+ * Today's set from Home and, from its short, one change across the twenty clips ([openChangeFeed]; not measured),
+ * then swipes ten times between that change's shorts ([swipeShorts]), one clip's media after another, back and forth
+ * from where the last iteration left the change.
  *
  * The frames are read from `dumpsys gfxinfo` (`jankyFrameCount` of `totalFrameCount`, and the frame-time
  * percentiles): `FrameTimingMetric` reads SurfaceFlinger's frame timeline, which the managed emulator does not record
- * ("Observed no expect/actual slices in trace"). No start-up mode: a cold one would kill the process between the setup
- * and the swipes.
+ * ("Observed no expect/actual slices in trace"). SC-08 and SC-09 come from the marks the app's feed player writes to
+ * the trace ([SwipeToSoundMetric], [CaptionLagMetric]). No start-up mode: a cold one would kill the process between
+ * the setup and the swipes.
  */
 @OptIn(ExperimentalMetricApi::class)
 @RunWith(Parameterized::class)
@@ -35,7 +37,7 @@ class FeedBenchmark(private val compilation: Compilation) {
   @Test
   fun swipeShorts() = rule.measureRepeated(
     packageName = AppTags.APP,
-    metrics = listOf(FrameTimingGfxInfoMetric()),
+    metrics = listOf(FrameTimingGfxInfoMetric(), SwipeToSoundMetric(), CaptionLagMetric()),
     compilationMode = compilation.mode,
     iterations = ITERATIONS,
     setupBlock = {
@@ -51,7 +53,8 @@ class FeedBenchmark(private val compilation: Compilation) {
   }
 
   companion object {
-    const val ITERATIONS = 8
+    /** Ten iterations of ten swipes: a hundred swipes for SC-08's p90 in each mode (SC-08 asks for fifty). */
+    const val ITERATIONS = 10
     const val SWIPES = 10
 
     @JvmStatic
