@@ -442,12 +442,13 @@ with your other phones (both below).
 > phone can be revoked on its own; and the network reaches nothing but the phone
 > API.
 > Paired phones share the library: any of them can list and download every
-> analysis, and delete any finished one. The same holds for practice answers,
-> the Saved list and deletions: someone on the Wi-Fi can read them, but cannot
-> forge or replay a phone's request, not even after this computer restarts,
-> because each one is signed with its body. Someone able to tamper with your
-> network can still read or block what crosses it, and alter what this
-> computer sends back.
+> analysis, and delete any finished one. Someone on the Wi-Fi can read practice
+> answers, the Saved list and deletions too, but cannot forge or replay them,
+> not even after this computer restarts. Someone able to tamper with your
+> network can still read, block or delay what crosses it, and alter what this
+> computer sends back and the bodies of a phone's other requests (a link, an
+> upload's declaration, a re-run). Deletions, practice answers, resets and
+> Saved changes cannot be altered: they are signed with their bodies.
 
 ## Material: from YouTube to analysis
 
