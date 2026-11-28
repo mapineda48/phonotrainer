@@ -5,7 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -68,7 +70,9 @@ internal object HomeDestinations {
 /** Home's entry (T1): the ViewModel's state, each control wired to a call, a destination or a system screen. */
 @Composable
 internal fun HomeRoute(navigator: Navigator, viewModel: HomeViewModel = hiltViewModel()) {
-  val state by viewModel.state.collectAsStateWithLifecycle()
+  val current = viewModel.state.collectAsStateWithLifecycle()
+  val state by current
+  ReportHomeDrawn(current)
   val context = LocalContext.current
   val actions = remember(viewModel, navigator, context) {
     HomeActions(
@@ -132,4 +136,18 @@ private fun openAppSettings(context: Context) {
   } catch (missing: ActivityNotFoundException) {
     // No settings screen to open on this device.
   }
+}
+
+/**
+ * NFR-02's "interactive Home" (architecture 21.6): the activity reports itself fully drawn once Home's blocks are
+ * loaded ([HomeRules.fullyDrawn]), which ends the start-up benchmark's time to full display. It is reported once per
+ * activity: a later "Try again" or a return to Home reports nothing more.
+ *
+ * It takes the state's holder, not its value: the condition reads the value, so it is checked again at each change of
+ * the one condition registered for Home. A condition made from each new value would be dropped and registered again
+ * at every change of the state, and the reporter counts a dropped one as met.
+ */
+@Composable
+internal fun ReportHomeDrawn(state: State<HomeUiState>) {
+  ReportDrawnWhen { HomeRules.fullyDrawn(state.value) }
 }

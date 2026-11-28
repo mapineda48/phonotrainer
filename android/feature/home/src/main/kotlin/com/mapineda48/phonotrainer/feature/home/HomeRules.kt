@@ -58,6 +58,18 @@ internal object HomeRules {
     if (state.insights != null) add(HomeBlock.INSIGHTS)
   }
 
+  /**
+   * Whether Home's blocks are loaded, the "interactive Home" of NFR-02 that ends a cold start's time to full display:
+   * the catalogue is read (or could not be, F-03 States: Error) and, when it holds clips, the shelf shows their cards,
+   * which wait for every candidate's details. Today's set while it is being made ("Preparing today's set…", F-08) and
+   * a Watch by change chip at zero ("Not in your clips yet") are states Home draws, not loads it waits for.
+   */
+  fun fullyDrawn(state: HomeUiState): Boolean = when (val catalogue = state.catalogue) {
+    HomeCatalogue.Loading -> false
+    HomeCatalogue.Failed -> true
+    is HomeCatalogue.Ready -> catalogue.total == 0 || state.shelf.isNotEmpty()
+  }
+
   /** Today's set card from the set (or its absence) and what the phone holds (F-03 item 3, F-08 States). */
   fun todayCard(set: StudySet?, catalogue: HomeCatalogue, preparing: Boolean, reference: Reference): TodayCard = when {
     set != null && set.items.any { it.isLive() } -> readyCard(set, reference)

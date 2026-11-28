@@ -58,6 +58,20 @@ class HomeRulesTest {
   }
 
   @Test
+  fun homeIsFullyDrawnOnceTheCatalogueIsReadAndTheShelfHasItsCards() {
+    // NFR-02's interactive Home: the end of a cold start's time to full display.
+    assertThat(HomeRules.fullyDrawn(HomeUiState())).isFalse()
+    assertThat(HomeRules.fullyDrawn(HomeSamples.populated.copy(catalogue = HomeCatalogue.Loading))).isFalse()
+    assertThat(HomeRules.fullyDrawn(HomeSamples.populated.copy(shelf = emptyList()))).isFalse()
+    assertThat(HomeRules.fullyDrawn(HomeSamples.populated)).isTrue()
+    // Today's set in the making is a state Home draws, not a load it waits for.
+    assertThat(HomeRules.fullyDrawn(HomeSamples.loading)).isTrue()
+    assertThat(HomeRules.fullyDrawn(HomeSamples.firstRun)).isTrue()
+    assertThat(HomeRules.fullyDrawn(HomeSamples.empty)).isTrue()
+    assertThat(HomeRules.fullyDrawn(HomeSamples.error)).isTrue()
+  }
+
+  @Test
   fun theSetsSentenceNamesEachSpotlightChangeOnceInSetOrderAtMostThree() {
     // F-03-AC10.
     val summary = HomeRules.summary(HomeFixtures.acTenSet(), reference)
