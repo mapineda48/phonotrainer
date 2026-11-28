@@ -44,8 +44,14 @@ fun interface PhraseDetailsEntry {
 
 /** WP-31 (`library/transcript/`). Absent: the Clip page shows the Shorts and Summary tabs only. */
 interface ClipTranscriptTab {
+  /**
+   * [onOpenWord] opens a word's lesson. [onOpenShort] opens the feed at a phrase's short, and is null when the clip's
+   * phrases open nothing: a clip deleted on the computer while its page is open, whose shorts the feed has already left
+   * out (spec F-05 and F-06 States). The tab then shows its phrase times as words, not as controls, as the page's Shorts
+   * and change rows do.
+   */
   @Composable
-  fun Tab(jobId: JobId, onOpenWord: (WordRef) -> Unit, onOpenShort: (Int) -> Unit)
+  fun Tab(jobId: JobId, onOpenWord: (WordRef) -> Unit, onOpenShort: ((Int) -> Unit)?)
 }
 
 /** WP-32 `:feature:insights`. Absent: no Home card and no Learn entry. */

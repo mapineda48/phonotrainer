@@ -195,8 +195,8 @@ private fun ClipPage(
           ClipTab.SHORTS -> shortsTab(state, actions, opensTheFeed)
           ClipTab.TRANSCRIPT -> item(key = "transcript") {
             // A phrase time opens the feed at its short, which a clip deleted on the computer no longer has, as the
-            // Shorts and Summary rows know: the slot gets an opener that does nothing.
-            val onOpenShort: (Int) -> Unit = if (opensTheFeed) actions.onOpenSegment else NO_SEGMENT
+            // Shorts and Summary rows know: the slot then gets no opener, and shows its phrase times as words.
+            val onOpenShort: ((Int) -> Unit)? = if (opensTheFeed) actions.onOpenSegment else null
             slots.transcript?.Tab(clip.id, onOpenWord = actions.onOpenWord, onOpenShort = onOpenShort)
           }
           ClipTab.SUMMARY -> summaryTab(state, detail, actions, slots.meters, opensTheFeed, onRemove = { confirmRemove = true })
@@ -555,6 +555,3 @@ internal fun SectionHead(text: String, modifier: Modifier = Modifier) {
 
 private val HERO_HEIGHT = 200.dp
 private val TAB_BAR = 3.dp
-
-/** The Transcript slot's phrase opener for a clip whose shorts the feed has left out. */
-private val NO_SEGMENT: (Int) -> Unit = {}

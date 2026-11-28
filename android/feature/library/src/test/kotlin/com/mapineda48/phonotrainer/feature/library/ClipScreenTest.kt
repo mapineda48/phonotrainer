@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -462,7 +463,7 @@ class ClipScreenTest {
   fun boundSlotsAddTheTranscriptTabAndTheMeters() {
     val transcript = object : ClipTranscriptTab {
       @Composable
-      override fun Tab(jobId: JobId, onOpenWord: (WordRef) -> Unit, onOpenShort: (Int) -> Unit) {
+      override fun Tab(jobId: JobId, onOpenWord: (WordRef) -> Unit, onOpenShort: ((Int) -> Unit)?) {
         Text("Transcript of ${jobId.value}")
       }
     }
@@ -524,27 +525,28 @@ class ClipScreenTest {
   @Test
   fun theTranscriptOfAClipDeletedOnTheComputerOpensNoFeed() {
     // WP-31's Transcript opens the feed at a phrase's short; for a clip deleted on the computer the feed has left those
-    // shorts out (spec F-06 States), so its slot gets an opener that does nothing, as the Shorts and Summary rows have
-    // none. Its words still open their lesson.
+    // shorts out (spec F-06 States), so its slot gets no opener and shows its phrase times as words, as the Shorts and
+    // Summary rows are no controls then. Its words still open their lesson.
     val transcript = object : ClipTranscriptTab {
       @Composable
-      override fun Tab(jobId: JobId, onOpenWord: (WordRef) -> Unit, onOpenShort: (Int) -> Unit) {
+      override fun Tab(jobId: JobId, onOpenWord: (WordRef) -> Unit, onOpenShort: ((Int) -> Unit)?) {
         Column {
-          Text("Phrase 8", Modifier.clickable { onOpenShort(PHRASE) }.testTag(TRANSCRIPT_PHRASE))
+          val phrase = onOpenShort?.let { open -> Modifier.clickable { open(PHRASE) } } ?: Modifier
+          Text("Phrase 8", phrase.testTag(TRANSCRIPT_PHRASE))
           Text("better", Modifier.clickable { onOpenWord(WordRef(jobId, PHRASE, 2)) }.testTag(TRANSCRIPT_WORD))
         }
       }
     }
     var current by mutableStateOf(LibrarySamples.page.copy(tab = ClipTab.TRANSCRIPT))
     screen.setContent { ClipScreen(current, actions, slots = ClipSlots(transcript)) }
-    compose.onNodeWithTag(TRANSCRIPT_PHRASE).performClick()
+    compose.onNodeWithTag(TRANSCRIPT_PHRASE).assertHasClickAction().performClick()
     compose.onNodeWithTag(TRANSCRIPT_WORD).performClick()
     assertThat(asked).containsExactly("segment:$PHRASE", "word:$PHRASE:2").inOrder()
 
     asked.clear()
     current = LibrarySamples.deleted.copy(tab = ClipTab.TRANSCRIPT)
     compose.waitForIdle()
-    compose.onNodeWithTag(TRANSCRIPT_PHRASE).performClick()
+    compose.onNodeWithTag(TRANSCRIPT_PHRASE).assertHasNoClickAction()
     compose.onNodeWithTag(TRANSCRIPT_WORD).performClick()
     assertThat(asked).containsExactly("word:$PHRASE:2")
   }
