@@ -436,8 +436,10 @@ class FeedPlayerPoolTest {
     onMain { pool.settle(1, autoplay = true) }
     waitFor("the swipe's section ended by its sound") { marks.sections.size == 2 }
     val (begin, end) = onMain { marks.sections.toList() }
-    assertThat(begin.name).isEqualTo("begin ${FeedTrace.SWIPE_TO_SOUND} 1")
-    assertThat(end.name).isEqualTo("end ${FeedTrace.SWIPE_TO_SOUND} 1")
+    // Cookies are numbered across every tracer of the process: the end pairs with its own beginning.
+    val cookie = begin.name.substringAfterLast(' ')
+    assertThat(begin.name).isEqualTo("begin ${FeedTrace.SWIPE_TO_SOUND} $cookie")
+    assertThat(end.name).isEqualTo("end ${FeedTrace.SWIPE_TO_SOUND} $cookie")
     assertThat(begin.atMs).isAtLeast(swipedAt)
     assertThat(end.atMs - begin.atMs).isAtMost(SWIPE_BOUND_MS)
 
@@ -463,11 +465,11 @@ class FeedPlayerPoolTest {
       pool.play()
     }
     waitFor("the first short again") { pool.state.value.index == 0 && pool.positionMs() > 400 }
-    assertThat(onMain { marks.sections.map { it.name } }).containsExactly(
-      "begin ${FeedTrace.SWIPE_TO_SOUND} 1",
-      "end ${FeedTrace.SWIPE_TO_SOUND} 1",
-      "begin ${FeedTrace.SWIPE_TO_SOUND} 2",
-    ).inOrder()
+    val names = onMain { marks.sections.map { it.name } }
+    assertThat(names).hasSize(3)
+    assertThat(names.take(2)).containsExactly(begin.name, end.name).inOrder()
+    assertThat(names[2]).startsWith("begin ${FeedTrace.SWIPE_TO_SOUND} ")
+    assertThat(names[2]).isNotEqualTo(begin.name)
   }
 
   @Test

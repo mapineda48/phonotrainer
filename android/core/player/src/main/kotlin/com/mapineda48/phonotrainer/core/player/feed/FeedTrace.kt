@@ -1,6 +1,7 @@
 package com.mapineda48.phonotrainer.core.player.feed
 
 import android.os.Trace
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The feed player's marks in the system trace, for work-plan WP-19's measurements of the release-like build with and
@@ -52,10 +53,12 @@ internal object SystemTrace : TraceSink {
 /**
  * The pool's side of [FeedTrace]: one swipe's section waiting for its sound, and the anchor of the heard audio that
  * the caption lag is measured against. Main thread only, as the pool.
+ *
+ * The trace pairs an async section's end with its beginning by name and cookie across the whole process, and one
+ * process holds several pools (a feed stays on the back stack while another opens), so the cookies come from one
+ * counter for every tracer: a section one pool left open is never closed by another pool's swipe.
  */
 internal class FeedTracer(private val sink: TraceSink = SystemTrace) {
-  private var cookie = 0
-
   /** The cookie of the swipe section waiting for its sound, or null. */
   private var waiting: Int? = null
 
@@ -69,7 +72,7 @@ internal class FeedTracer(private val sink: TraceSink = SystemTrace) {
   fun swiped() {
     interrupted()
     if (!sink.isEnabled()) return
-    val next = ++cookie
+    val next = cookies.incrementAndGet()
     sink.beginAsyncSection(FeedTrace.SWIPE_TO_SOUND, next)
     waiting = next
   }
@@ -117,5 +120,10 @@ internal class FeedTracer(private val sink: TraceSink = SystemTrace) {
   private class Anchor(val positionMs: Long, val wallMs: Long, val speed: Float) {
     fun heardAt(nowWallMs: Long, endMs: Long): Long =
       (positionMs + ((nowWallMs - wallMs).coerceAtLeast(0) * speed).toLong()).coerceAtMost(endMs)
+  }
+
+  private companion object {
+    /** The process's swipe sections, numbered once for every tracer. */
+    val cookies = AtomicInteger()
   }
 }

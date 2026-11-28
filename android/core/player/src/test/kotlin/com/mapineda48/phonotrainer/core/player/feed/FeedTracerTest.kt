@@ -6,20 +6,29 @@ import org.junit.Test
 /**
  * The feed player's marks for work-plan WP-19's measurements (spec SC-08 and SC-09): a swipe's section ends at its
  * short's sound and only then, and the captions' lag is the position read minus the audio heard since that sound.
+ * Cookies are numbered across every tracer of the process, so the tests compare them with each other, never with a
+ * number.
  */
 class FeedTracerTest {
+  private data class Mark(val begins: Boolean, val cookie: Int)
+
   private class Recording(var enabled: Boolean = true) : TraceSink {
-    val marks = mutableListOf<String>()
+    val marks = mutableListOf<Mark>()
     val lags = mutableListOf<Long>()
+
+    val begun: List<Int> get() = marks.filter { it.begins }.map { it.cookie }
+    val ended: List<Int> get() = marks.filterNot { it.begins }.map { it.cookie }
 
     override fun isEnabled() = enabled
 
     override fun beginAsyncSection(name: String, cookie: Int) {
-      marks += "begin $name $cookie"
+      assertThat(name).isEqualTo(FeedTrace.SWIPE_TO_SOUND)
+      marks += Mark(begins = true, cookie)
     }
 
     override fun endAsyncSection(name: String, cookie: Int) {
-      marks += "end $name $cookie"
+      assertThat(name).isEqualTo(FeedTrace.SWIPE_TO_SOUND)
+      marks += Mark(begins = false, cookie)
     }
 
     override fun setCounter(name: String, value: Long) {
@@ -41,12 +50,32 @@ class FeedTracerTest {
     tracer.swipePlaying(playing = true, positionMs = 0, speed = 1f, clockKnown = true)
     tracer.soundStarted(playoutStartWallMs = 20_000)
 
+    val (first, second) = sink.begun
+    assertThat(first).isNotEqualTo(second)
     assertThat(sink.marks).containsExactly(
-      "begin ${FeedTrace.SWIPE_TO_SOUND} 1",
-      "end ${FeedTrace.SWIPE_TO_SOUND} 1",
-      "begin ${FeedTrace.SWIPE_TO_SOUND} 2",
-      "end ${FeedTrace.SWIPE_TO_SOUND} 2",
+      Mark(begins = true, first),
+      Mark(begins = false, first),
+      Mark(begins = true, second),
+      Mark(begins = false, second),
     ).inOrder()
+  }
+
+  @Test
+  fun twoPoolsSwipesNeverShareACookie() {
+    // Today's set's feed stays on the back stack, its last swipe waiting for a sound, while a change's feed opens.
+    val other = Recording()
+    val otherTracer = FeedTracer(other)
+    tracer.swiped()
+    otherTracer.swiped()
+    otherTracer.swipePlaying(playing = true, positionMs = 0, speed = 1f, clockKnown = true)
+    otherTracer.soundStarted(playoutStartWallMs = 1_000)
+
+    val waiting = sink.begun.single()
+    val sounded = other.begun.single()
+    assertThat(sounded).isNotEqualTo(waiting)
+    // The trace pairs sections by name and cookie across the process: the other pool's sound ends only its own swipe.
+    assertThat(other.ended).containsExactly(sounded)
+    assertThat(sink.ended).isEmpty()
   }
 
   @Test
@@ -67,8 +96,9 @@ class FeedTracerTest {
     tracer.interrupted()
     tracer.soundStarted(playoutStartWallMs = 3_000)
 
-    assertThat(sink.marks.filter { it.startsWith("end") }).containsExactly("end ${FeedTrace.SWIPE_TO_SOUND} 2")
-    assertThat(sink.marks.count { it.startsWith("begin") }).isEqualTo(4)
+    assertThat(sink.begun).hasSize(4)
+    assertThat(sink.begun).containsNoDuplicates()
+    assertThat(sink.ended).containsExactly(sink.begun[1])
   }
 
   @Test
