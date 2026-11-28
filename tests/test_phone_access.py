@@ -261,10 +261,53 @@ def test_a_clock_outside_the_window_is_clock_skew(phone_app, paired, fake_clock,
 @pytest.mark.parametrize("offset", [300, -300])
 def test_the_window_is_300_seconds(phone_app, paired, fake_clock, offset):
     _, device_id, key = paired
+    fake_clock.advance(300)          # a time 300 s back is still after the server's start
     header = sign_header(device_id, key, "GET", "/api/phone/health",
                          int(fake_clock()) + offset, "2" * 32)
     resp = lan(phone_app).get("/api/phone/health", headers={"Authorization": header})
     assert resp.status_code == 200
+
+
+def test_a_request_recorded_before_a_restart_is_refused_after_it(phone_app, paired, fake_clock,
+                                                                 phone_store, phone_settings,
+                                                                 tmp_path):
+    """`not_before` (4.3, from API 7): the nonces are remembered in memory, so a
+    restarted server would take a request recorded in the 300 s before it.
+    A signature older than the server's start is `401 clock_skew`, on an HTTP
+    route and on the channel's upgrade; one signed after the start passes."""
+    from phone_fixtures import sign_header as sign
+
+    _, device_id, key = paired
+    signed_at = int(fake_clock())
+    recorded = sign(device_id, key, "GET", "/api/phone/health", signed_at, "3" * 32)
+    upgrade = sign(device_id, key, "GET", "/api/phone/events", signed_at, "4" * 32)
+    assert lan(phone_app).get("/api/phone/health",
+                              headers={"Authorization": recorded}).status_code == 200
+    fake_clock.advance(5)                    # the server restarts on the same directory
+    restarted = create_app(store=phone_store, phone=phone_settings,
+                           web_dist=tmp_path / "not-built", allowed_roots=[tmp_path])
+    client = lan(restarted)
+    replayed = client.get("/api/phone/health", headers={"Authorization": recorded})
+    assert replayed.status_code == 401
+    assert replayed.json() == {"detail": "This phone's clock differs from this computer's.",
+                               "code": "clock_skew", "server_time": int(fake_clock())}
+    fresh = sign(device_id, key, "GET", "/api/phone/health", int(fake_clock()), "5" * 32)
+    assert client.get("/api/phone/health", headers={"Authorization": fresh}).status_code == 200
+    url = "ws://192.0.2.10:8000/api/phone/events"
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(url, headers={"Authorization": upgrade}) as ws:
+            ws.receive_json()
+    fresh = sign(device_id, key, "GET", "/api/phone/events", int(fake_clock()), "6" * 32)
+    with client.websocket_connect(url, headers={"Authorization": fresh}) as ws:
+        assert ws.receive_json()["type"] == "hello"
+    # the whole second the server started in is accepted
+    started = restarted.state.phone.started_at_s
+    same_second = sign(device_id, key, "GET", "/api/phone/health", started, "7" * 32)
+    assert client.get("/api/phone/health",
+                      headers={"Authorization": same_second}).status_code == 200
+    before = sign(device_id, key, "GET", "/api/phone/health", started - 1, "8" * 32)
+    assert client.get("/api/phone/health",
+                      headers={"Authorization": before}).json()["code"] == "clock_skew"
 
 
 def test_the_reference_vectors(phone_app, fake_clock, isolated_config):

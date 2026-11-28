@@ -20,6 +20,7 @@ phone-origin downloads (which the job store asks for).
 from __future__ import annotations
 
 import logging
+import math
 import os
 import threading
 from types import SimpleNamespace
@@ -66,7 +67,9 @@ class PhoneRuntime:
         self.identity = ServerIdentity(self.config, self.clock)
         self.identity.load()
         self.registry = DeviceRegistry(self.config, self.clock)
-        self.auth = Authenticator(self.registry, self.clock)
+        # A signature older than this server's start is refused (4.3, from API 7).
+        self.started_at_s = math.floor(self.clock())
+        self.auth = Authenticator(self.registry, self.clock, not_before=self.started_at_s)
         self.library_id = library_id(store.root, self.clock)
         self.uploads = UploadSessions(store.root, self.clock)
         self.capabilities = Capabilities(self.identity, store.root, settings.which,

@@ -10,6 +10,12 @@ request target exactly as sent (still percent-encoded). A request is accepted
 when the device exists and is not revoked, the MAC matches, the time is within
 300 s of the server's and the nonce was not seen for that device in the last
 600 s.
+
+From API 7 the time must also be no earlier than the whole second in which
+this server started (`not_before`): the nonces are remembered in memory only,
+so without it a request recorded in the 300 s before a restart could be
+replayed after it. Such a request answers `401 clock_skew`, which the phone
+answers by signing once more with a fresh time.
 """
 
 from __future__ import annotations
@@ -62,11 +68,14 @@ class Authenticator:
     """Checks signatures; remembers nonces per device."""
 
     def __init__(self, registry: DeviceRegistry, clock: Callable[[], float],
-                 window_s: int = SIGNATURE_WINDOW_S, nonce_ttl_s: int = NONCE_TTL_S) -> None:
+                 window_s: int = SIGNATURE_WINDOW_S, nonce_ttl_s: int = NONCE_TTL_S,
+                 not_before: int | None = None) -> None:
         self.registry = registry
         self.clock = clock
         self.window_s = window_s
         self.nonce_ttl_s = nonce_ttl_s
+        # The first second a signature may name (this server's start), or None.
+        self.not_before = not_before
         self._nonces: dict[str, OrderedDict[str, float]] = {}
         self._lock = threading.Lock()
 
@@ -83,7 +92,11 @@ class Authenticator:
         if not hmac.compare_digest(expected, match["mac"]):
             raise rejected()
         now = self.clock()
-        if abs(int(match["ts"]) - now) > self.window_s:
+        ts = int(match["ts"])
+        if abs(ts - now) > self.window_s or (self.not_before is not None
+                                             and ts < self.not_before):
+            # Outside the window, or signed before this server started (a
+            # request recorded before a restart and replayed after it).
             raise PhoneError(401, "clock_skew", headers={"WWW-Authenticate": SCHEME},
                              server_time=int(now))
         with self._lock:
