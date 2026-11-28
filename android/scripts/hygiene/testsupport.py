@@ -72,6 +72,8 @@ def planted(kind: str) -> str:
         "code-text": "Pairing" + " code: " + "654" + " 321",
         "server-id": "srv" + "_" + "abcdefghijklmnopqrstuvwxyz"[:26],
         "private-key": "-----BEGIN " + "RSA " + "PRIVATE KEY-----",
+        # A Kotlin name with the hash Compose and value classes append, as a Baseline Profile writes it.
+        "mangled-name": "getKeyboardType" + "OrDefault-" + "PjHm6EE",
         "random-token": "Q3m" + "Zx9" + "L1pV" + "t7Rk" + "W2sN" + "y8Ha" + "C4dJ" + "u6Fe" + "B0gT" + "o5Mi",
         "spanish": "".join(chr(c) for c in [69, 115, 116, 97, 32, 102, 117, 110, 99, 105, 243, 110, 32, 100, 101, 115,
                                              99, 97, 114, 103, 97, 32, 101, 108, 32, 97, 114, 99, 104, 105, 118, 111]),

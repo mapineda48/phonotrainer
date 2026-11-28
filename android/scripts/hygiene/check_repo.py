@@ -109,6 +109,10 @@ BINARY_SUFFIXES = {
     ".aab", ".so", ".class", ".dex", ".pdf", ".mp4", ".wav", ".mp3", ".webm", ".gz", ".xz", ".bin", ".db",
 }
 SKIPPED_PREFIXES = ("web/",)  # the web client belongs to another agent (work-plan 3.2); its own rules apply there
+# The Baseline Profiles the androidx.baselineprofile plugin writes (architecture 21.6): one JVM method or class per
+# line, whose Kotlin and Compose names are mangled (`getKeyboardTypeOrDefault` plus a hash, `-PjHm6EE`), never
+# secrets. The long-token shape is not checked there; every other rule, the denylist and private keys still are.
+ART_PROFILE_RE = re.compile(r"^android/.+/src/[^/]+/(?:generated/)?baselineProfiles/[^/]+-prof\.txt$")
 # Licence texts are third-party documents; language_words.py is the scan's own vocabulary.
 LANGUAGE_EXEMPT_RE = re.compile(
     r"(?:^|/)(?:licenses?/|LICENSE|COPYING|NOTICE|OFL)|^android/scripts/hygiene/language_words\.py$", re.IGNORECASE
@@ -465,6 +469,7 @@ def content_findings(item: Item, rules: set[str], denylist: list[sensitive.DenyE
     code = in_android and kotlin_like(path)
     check_language = "language" in rules and not LANGUAGE_EXEMPT_RE.search(path)
     qa_report = path == "android/docs/qa-report.md"
+    art_profile = bool(ART_PROFILE_RE.search(path))
     string_resource = bool(STRING_RESOURCE_RE.search(path))
     facade = bool(re.match(r"android/app/src/[^/]+/kotlin/.*PhonoLog[^/]*\.kt$", path))
     policy_file = code and not in_test_code(path) and ADDRESS_POLICY_IMPL_RE.search(text)
@@ -494,7 +499,8 @@ def content_findings(item: Item, rules: set[str], denylist: list[sensitive.DenyE
             for _s, _e, literal in sensitive.find_home_paths(line):
                 add("home-path", f"home path ({mask(literal)})")
             for _s, _e, kind in sensitive.find_credentials(line):
-                add("credential", kind)
+                if not (art_profile and kind == "long token"):
+                    add("credential", kind)
         if check_language:
             reason = non_english(line, strict=string_resource and STRING_ELEMENT_RE.search(line) is not None)
             if reason:

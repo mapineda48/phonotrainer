@@ -177,6 +177,23 @@ class ContentRules(RepoTestCase):
         self.assertEqual([], self.check_line(f"sha256 {digest} commit 3d3c42e5aac5ba805825da76410c181273ba90b1",
                                              "credential"))
 
+    def test_a_baseline_profile_s_mangled_names_are_not_tokens(self):
+        rule = "PLandroidx/compose/foundation/text/KeyboardOptions;->" + planted("mangled-name") + "()I"
+        self.repo.write("android/app/src/main/generated/baselineProfiles/baseline-prof.txt", rule + "\n")
+        self.repo.write("android/baselineprofile/src/main/baselineProfiles/startup-prof.txt", rule + "\n")
+        self.assertEqual([], [str(f) for f in self.findings() if f.rule == "credential"])
+
+    def test_the_same_long_name_elsewhere_is_still_a_token(self):
+        name = planted("mangled-name")
+        self.assertTrue(self.check_line(f'val f = "{name}"', "credential"))
+        self.repo.write("android/app/src/main/generated/notes-prof.txt", f"x {name}\n")
+        self.assertTrue([f for f in self.findings() if f.rule == "credential" and "notes-prof" in f.path])
+
+    def test_a_baseline_profile_still_holds_no_other_credential(self):
+        bearer = "Bearer " + planted("random-token")
+        self.repo.write("android/app/src/main/generated/baselineProfiles/baseline-prof.txt", bearer + "\n")
+        self.assertTrue([f for f in self.findings() if f.rule == "credential"])
+
     def test_paths_with_commit_ids_and_job_ids_are_not_tokens(self):
         # Line 60 of the generated Gradle wrapper script, which nobody may edit or mark.
         gradlew = ("#       https://github.com/gradle/gradle/blob/3d91ce3b8caaf77ad09f381f43615b715b53f72c/platforms/jvm/"
@@ -490,6 +507,25 @@ class Denylist(RepoTestCase):
         self.repo.write("android/b.md", "Built on qauser7 today\n")
         hits = [f.path for f in self.findings(denylist=denylist) if f.rule == "denylist"]
         self.assertEqual(["android/b.md"], hits)
+
+    def test_the_handle_passes_in_jvm_descriptors_of_a_baseline_profile(self):
+        # The plugin writes the app's classes as descriptors; this computer's host name may be the handle.
+        denylist = [sensitive.DenyEntry("host name", "qauser7")]
+        self.repo.write("android/app/src/main/generated/baselineProfiles/baseline-prof.txt", "\n".join([
+            "HSPLcom/qauser7/phonotrainer/shell/X;-><init>()V",
+            "Lcom/qauser7/phonotrainer/shell/X;",
+            "PLcom/qauser7/phonotrainer/a/B;->c(Lcom/qauser7/phonotrainer/a/D;)Lcom/qauser7/phonotrainer/a/E;",
+            "SPLcom/qauser7/phonotrainer/a/B;->f([Lcom/qauser7/phonotrainer/a/D;)V",
+            # Primitive and array descriptors before an object's: a long, then an int, a boolean and an array.
+            "PLcom/qauser7/phonotrainer/a/B;->g(Lcom/qauser7/a/D;JLcom/qauser7/a/E;IZ[Lcom/qauser7/a/F;)V",
+        ]) + "\n")
+        self.assertEqual([], [str(f) for f in self.findings(denylist=denylist) if f.rule == "denylist"])
+
+    def test_the_handle_after_another_letter_than_a_descriptor_s_is_found(self):
+        denylist = [sensitive.DenyEntry("host name", "qauser7")]
+        self.repo.write("android/a.md", "xLcom/qauser7/phonotrainer\nHSPxLcom/qauser7/y\n(QLcom/qauser7/z\n")
+        hits = sorted(f.line for f in self.findings(denylist=denylist) if f.rule == "denylist")
+        self.assertEqual([1, 2, 3], hits)
 
     @unittest.skipUnless(os.name == "nt", "iphlpapi's adapter list is Windows' own (Linux reads /sys/class/net)")
     def test_windows_reads_the_adapters_addresses_and_macs(self):
