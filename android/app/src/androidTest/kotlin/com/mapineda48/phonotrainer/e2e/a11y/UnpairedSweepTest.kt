@@ -366,7 +366,12 @@ class UnpairedSweepTest {
     sweep.audit("Settings")
     sweep.open(SettingsTags.END_OF_SHORT, SettingsTags.endOfShort(EndOfShort.entries.first()))
     sweep.audit("Settings, the \"At the end of a short\" menu")
-    sweep.back()
+    // The audit's walk can close the menu itself (its popup goes when the page under it scrolls): Back only while the
+    // menu shows, or it would leave Settings.
+    val firstChoice = SettingsTags.endOfShort(EndOfShort.entries.first())
+    if (sweep.has(firstChoice)) sweep.back()
+    sweep.waitForNoTag(firstChoice)
+    sweep.waitForTag(SettingsTags.PAGE)
     sweep.open(SettingsTags.MIX, SettingsTags.MIX_SHEET)
     sweep.audit("Settings, the Mix sheet")
     sweep.assertClean()

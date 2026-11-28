@@ -172,11 +172,8 @@ class KeyboardTraversalTest {
       }
       if (stops.any { it.id == node.id } || !keys.isInside(node, inside)) break
       val stop = keys.stop(node)
-      // A control reported to its owner without a ring (KnownDefects) is still walked: order and reach are checked.
-      if (!KnownDefects.drawsNoFocusRing(node.config.getOrNull(SemanticsProperties.TestTag))) {
-        if (!stop.ringShown) problems += "\"${stop.name}\" has the focus but its focus ring is off"
-        if (!stop.ringDrawn) problems += "\"${stop.name}\" has the focus but no focus ring is drawn around it"
-      }
+      if (!stop.ringShown) problems += "\"${stop.name}\" has the focus but its focus ring is off"
+      if (!stop.ringDrawn) problems += "\"${stop.name}\" has the focus but no focus ring is drawn around it"
       stops.lastOrNull()?.let { previous ->
         val before = keys.node(previous.id)?.let(keys::unclipped)
         if (before != null && !keys.readsAfter(before, stop.bounds, TOLERANCE_DP * density)) {
