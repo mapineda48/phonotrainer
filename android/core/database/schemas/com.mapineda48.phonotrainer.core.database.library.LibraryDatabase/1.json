@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "5ee6c996fbfa82b531437118d2a73aa2",
+    "identityHash": "3710f738d1cf4a5cc6c3bc2bd0ced7f8",
     "entities": [
       {
         "tableName": "clip",
@@ -743,7 +743,7 @@
       },
       {
         "tableName": "request",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `seq` INTEGER NOT NULL, `kind` TEXT NOT NULL, `state` TEXT NOT NULL, `state_reason` TEXT, `held` INTEGER NOT NULL DEFAULT 0, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, `link_shared` TEXT, `link_sent` TEXT, `link_key` TEXT, `site` TEXT, `title_hint` TEXT, `file_name` TEXT, `file_mime` TEXT, `file_bytes` INTEGER, `file_duration_ms` INTEGER, `file_sha256` TEXT, `copy_file` TEXT, `copy_bytes` INTEGER, `copy_complete` INTEGER NOT NULL DEFAULT 0, `source_uri` TEXT, `source_persisted` INTEGER NOT NULL DEFAULT 0, `audio_extracted` INTEGER NOT NULL DEFAULT 0, `whole_file_fallback` INTEGER NOT NULL DEFAULT 0, `audio_only` INTEGER NOT NULL DEFAULT 0, `separate_dialogue` INTEGER NOT NULL DEFAULT 0, `target_server_id` TEXT, `attempts` INTEGER NOT NULL DEFAULT 0, `next_attempt_at` INTEGER, `last_error_code` TEXT, `last_error_message` TEXT, `needed_bytes` INTEGER, `job_id` TEXT, `accepted_at` INTEGER, `rerun_count` INTEGER NOT NULL DEFAULT 0, `auto_rerun_used` INTEGER NOT NULL DEFAULT 0, `upload_offset` INTEGER, `sent_at` INTEGER, `in_line_at` INTEGER, `analyzing_at` INTEGER, `ready_at` INTEGER, `on_phone_at` INTEGER, `notified_ready` INTEGER NOT NULL DEFAULT 0, `notified_attention` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `seq` INTEGER NOT NULL, `kind` TEXT NOT NULL, `state` TEXT NOT NULL, `state_reason` TEXT, `held` INTEGER NOT NULL DEFAULT 0, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, `link_shared` TEXT, `link_sent` TEXT, `link_key` TEXT, `site` TEXT, `title_hint` TEXT, `file_name` TEXT, `file_mime` TEXT, `file_bytes` INTEGER, `file_duration_ms` INTEGER, `file_sha256` TEXT, `copy_file` TEXT, `copy_bytes` INTEGER, `copy_complete` INTEGER NOT NULL DEFAULT 0, `source_uri` TEXT, `source_persisted` INTEGER NOT NULL DEFAULT 0, `audio_extracted` INTEGER NOT NULL DEFAULT 0, `whole_file_fallback` INTEGER NOT NULL DEFAULT 0, `audio_only` INTEGER NOT NULL DEFAULT 0, `separate_dialogue` INTEGER NOT NULL DEFAULT 0, `target_server_id` TEXT, `attempts` INTEGER NOT NULL DEFAULT 0, `next_attempt_at` INTEGER, `last_error_code` TEXT, `last_error_message` TEXT, `needed_bytes` INTEGER, `job_id` TEXT, `accepted_at` INTEGER, `rerun_count` INTEGER NOT NULL DEFAULT 0, `auto_rerun_used` INTEGER NOT NULL DEFAULT 0, `job_separation` TEXT, `upload_offset` INTEGER, `sent_at` INTEGER, `in_line_at` INTEGER, `analyzing_at` INTEGER, `ready_at` INTEGER, `on_phone_at` INTEGER, `notified_ready` INTEGER NOT NULL DEFAULT 0, `notified_attention` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -957,6 +957,11 @@
             "defaultValue": "0"
           },
           {
+            "fieldPath": "jobSeparation",
+            "columnName": "job_separation",
+            "affinity": "TEXT"
+          },
+          {
             "fieldPath": "uploadOffset",
             "columnName": "upload_offset",
             "affinity": "INTEGER"
@@ -1162,7 +1167,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5ee6c996fbfa82b531437118d2a73aa2')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '3710f738d1cf4a5cc6c3bc2bd0ced7f8')"
     ]
   }
 }
