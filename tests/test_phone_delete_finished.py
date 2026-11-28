@@ -380,6 +380,18 @@ def test_the_json_body_rules_apply(phone_app, paired):
     assert resp.status_code == 411 and resp.json()["code"] == "length_required"
 
 
+def test_a_body_nested_deeper_than_the_parser_is_malformed(phone_app, paired, phone_store,
+                                                           media):
+    signing, _, _ = paired
+    job_id = finished_job(phone_store, media)
+    deep = b"[" * 16000                       # under 16 KiB, deeper than json.loads goes
+    resp = signing.post(target(phone_app, job_id, deep), content=deep,
+                        headers={"Content-Type": "application/json"})
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["code"] == "invalid_request"
+    assert phone_store.get(job_id).status == "done"
+
+
 # --- the rate limit (4.7) ------------------------------------------------------------------------
 
 def test_twenty_deletions_per_phone_in_any_ten_minutes(phone_app, paired, phone_store, media,

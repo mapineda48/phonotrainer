@@ -911,6 +911,19 @@ def test_the_browser_body_rules(mode, browser_app, phone_app):
     assert text.status_code == 415 and text.json()["code"] == "unsupported_type"
 
 
+def test_a_body_nested_deeper_than_the_parser_is_malformed(browser_app, phone_app, paired):
+    deep = b"[" * 16000                       # under 16 KiB, deeper than json.loads goes
+    resp = loopback(browser_app).post(BROWSER, content=deep, headers=JSON_HEADERS)
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["code"] == "invalid_request"
+    signing, _, _ = paired
+    for path in (practice_target(deep), f"/api/phone/progress/saved?body_sha256={sha(deep)}"):
+        resp = signing.post(path, content=deep, headers=JSON_HEADERS)
+        assert resp.status_code == 400, (path, resp.text)
+        assert resp.json()["code"] == "invalid_request"
+    assert totals(share(signing)) == {}
+
+
 def test_a_body_longer_than_declared_is_never_read_past_the_limit(browser_app):
     """The stream holds more than its Content-Length says: reading stops at the
     chunk that crosses 16 KiB + 1 bytes."""

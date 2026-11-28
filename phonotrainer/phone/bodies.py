@@ -60,7 +60,7 @@ def parse_body(raw: bytes, model: type[BaseModel]) -> tuple[dict, BaseModel]:
     """The body as a JSON object and as `model`; `400 invalid_request` otherwise."""
     try:
         data = json.loads(raw) if raw else None
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, RecursionError):   # nesting deeper than the parser
         data = None
     if not isinstance(data, dict):
         raise PhoneError(400, "invalid_request", "The body must be a JSON object.")
