@@ -161,6 +161,22 @@ internal class Screen(val device: UiDevice) {
   }
 
   /**
+   * Runs [block] with UiAutomator's wait for an idle screen before each read turned off. A playing short changes the
+   * screen all the time, so each read would first wait out the idle timeout (10 s), and a short of a few seconds
+   * would be over between two reads.
+   */
+  fun <T> withoutIdleWait(block: () -> T): T {
+    val configurator = Configurator.getInstance()
+    val idleTimeout = configurator.waitForIdleTimeout
+    configurator.waitForIdleTimeout = 0
+    try {
+      return block()
+    } finally {
+      configurator.waitForIdleTimeout = idleTimeout
+    }
+  }
+
+  /**
    * Scrolls to [tag] and taps it once it stands still ([settled]), until [timeoutMs]. A page that is still filling in
    * (Home during the first sync, its status card growing and its blocks arriving) moves the node, and may move it out
    * of sight: then it is scrolled to again.
