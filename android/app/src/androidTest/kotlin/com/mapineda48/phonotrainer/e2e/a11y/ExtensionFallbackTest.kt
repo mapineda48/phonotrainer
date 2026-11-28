@@ -1,5 +1,6 @@
 package com.mapineda48.phonotrainer.e2e.a11y
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -10,6 +11,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import com.mapineda48.phonotrainer.core.domain.api.SettingsRepository
@@ -21,6 +24,7 @@ import com.mapineda48.phonotrainer.core.navigation.IpaChartKey
 import com.mapineda48.phonotrainer.core.navigation.PhenomenonKey
 import com.mapineda48.phonotrainer.core.navigation.Tab
 import com.mapineda48.phonotrainer.core.testing.computer.FixtureClips
+import com.mapineda48.phonotrainer.core.designsystem.theme.PhonoSizes
 import com.mapineda48.phonotrainer.core.testing.fixtures.AnalysisFixtures
 import com.mapineda48.phonotrainer.core.ui.extension.ClipReductionMeters
 import com.mapineda48.phonotrainer.core.ui.extension.ClipTranscriptTab
@@ -56,7 +60,7 @@ import org.junit.rules.Timeout
  * without it. Mouth: each sound's name and what the mouth does (lesson step 4, Learn's mouth demo, the IPA symbol
  * sheet), no drawing. Record: shadowing only, no "Record" section or menu item. Phrase details: no menu item.
  * Transcript: the Clip page has Shorts and Summary only. Insights: no Home card, no Learn entry. Reduction meters: the
- * Summary goes from its changes to "About this clip".
+ * Summary goes from its last change row straight to "About this clip", by its tags and by where its rows are drawn.
  */
 @OptIn(ExperimentalTestApi::class)
 @HiltAndroidTest
@@ -89,6 +93,7 @@ class ExtensionFallbackTest {
 
   private val phono = PhonoRobot(compose)
   private val sweep = SweepRobot(compose, phono)
+  private val density = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
 
   @Before
   fun setUp() {
@@ -113,10 +118,13 @@ class ExtensionFallbackTest {
     lesson.waitForWord("water")
     if (!lesson.isOpen(LessonStep.SEE)) lesson.tapStep(LessonStep.SEE)
     sweep.reveal(LessonTags.mouthSound(0))
-    val sounds = wordsOfEach(prefix = "lesson.see.sound.")
+    val sounds = wordsOfEach(prefix = tagPrefix(LessonTags.mouthSound(0)))
     assertThat(sounds).isNotEmpty()
-    // "[ɾ] voiced alveolar tap" and a sentence: more than the bracketed symbol alone.
-    sounds.forEach { assertThat(it.substringAfter("]").trim()).isNotEmpty() }
+    // "[ɾ] voiced alveolar tap" and a sentence: the bracketed symbol, then words that name it and say what it does.
+    sounds.forEach { sound ->
+      assertWithMessage("a sound button of step 4 shows its symbol in brackets").that(sound).contains("]")
+      assertWithMessage("\"$sound\" says more than the bracketed symbol").that(sound.substringAfter("]").trim()).isNotEmpty()
+    }
     assertThat(sweep.has(LessonTags.MOUTH_DRAWING)).isFalse()
     assertThat(sweep.has(LessonTags.MOUTH_FOLLOW)).isFalse()
 
@@ -201,18 +209,42 @@ class ExtensionFallbackTest {
     phono.launch()
     openClipPage(id)
     sweep.tap(LibraryTags.tab(ClipTab.SUMMARY))
-    compose.onNodeWithTag(LibraryTags.CLIP_LIST).performScrollToNode(hasTestTag(LibraryTags.ABOUT))
+    val list = compose.onNodeWithTag(LibraryTags.CLIP_LIST)
+    list.performScrollToNode(hasTestTag(LibraryTags.ABOUT))
     sweep.waitForTag(LibraryTags.ABOUT)
-    // The Summary's tagged elements in reading order: the last one before "About this clip" is a change row (or "no
-    // changes"), so nothing, a meters block included, sits between the changes and "About this clip".
+    // "About this clip" to the middle of the list, so the rows above it are on screen with it.
+    val viewport = list.fetchSemanticsNode().boundsInRoot
+    val aboutTop = node(LibraryTags.ABOUT).positionInRoot.y
+    list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, aboutTop - viewport.center.y) }
+    compose.waitForIdle()
+
+    // The Summary's tagged elements in reading order: the last one before "About this clip" is a change row.
     val tags = compose.onNodeWithTag(LibraryTags.CLIP_LIST, useUnmergedTree = true).fetchSemanticsNode().tagsInOrder()
-    val about = tags.indexOf(LibraryTags.ABOUT)
-    assertWithMessage("\"About this clip\" among the Summary's elements $tags").that(about).isGreaterThan(0)
-    val before = tags[about - 1]
-    assertWithMessage("the element before \"About this clip\" is a change, not a meters block ($tags)")
-      .that(before.startsWith(CHANGE_ROW) || before == LibraryTags.CHANGES_NONE)
-      .isTrue()
+    val at = tags.indexOf(LibraryTags.ABOUT)
+    assertWithMessage("\"About this clip\" among the Summary's elements $tags").that(at).isGreaterThan(0)
+    val lastChange = tags[at - 1]
+    assertWithMessage("the element before \"About this clip\" is a change ($tags)").that(lastChange).startsWith(CHANGE_ROW)
+
+    // Where they are: nothing at all, a meters block with no tag or no words included, lies between the last change
+    // row (and its hairline) and "About this clip".
+    val row = node(lastChange)
+    val about = node(LibraryTags.ABOUT)
+    val rowBottom = row.positionInRoot.y + row.size.height
+    val gapDp = (about.positionInRoot.y - rowBottom) / density
+    assertWithMessage("dp between the last change row ($lastChange) and \"About this clip\"").that(gapDp)
+      .isAtMost(PhonoSizes.hairline.value + GAP_TOLERANCE_DP)
+    // The change row's hairline is a node too: a background says its shape, and nothing else.
+    val between = compose.onAllNodes(hasAnyAncestor(hasTestTag(LibraryTags.CLIP_LIST)), useUnmergedTree = true)
+      .fetchSemanticsNodes()
+      .filter { it.positionInRoot.y >= rowBottom && it.positionInRoot.y + it.size.height <= about.positionInRoot.y }
+      .filter { node -> node.size.height > 0 && node.config.any { (key, _) -> key != SemanticsProperties.Shape } }
+    assertWithMessage("nodes of the Summary between its changes and \"About this clip\"").that(between.map { it.config })
+      .isEmpty()
   }
+
+  /** The one node tagged [tag], in the unmerged tree. */
+  private fun node(tag: String): SemanticsNode =
+    compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
 
   /** Finished clip with every change (WP-12's synthetic analysis), brought to this phone. */
   private fun aClip(): JobId {
@@ -263,6 +295,9 @@ class ExtensionFallbackTest {
 
     /** The prefix of the Summary's change rows (`LibraryTags.change`, "library.clip.change."). */
     val CHANGE_ROW: String = LibraryTags.change(ChangeLabel(""))
+
+    /** A change row ends with its hairline (`PhonoSizes.hairline`); this much more for rounding to whole pixels. */
+    const val GAP_TOLERANCE_DP = 1f
 
     /** WP-12's rules-3 clip data: "Did you get the water?" (flapping on "water"). */
     val RULES_3 = FixtureClips.of(AnalysisFixtures.Variant.RULES_3)
