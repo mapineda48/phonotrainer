@@ -1,1 +1,11 @@
 //! ffmpeg, yt-dlp and WAV files, behind the domain ports.
+//!
+//! The tools run as separate processes and are never linked: the ffmpeg a user has may be built
+//! with libraries whose licenses exclude the GPL, and a process boundary keeps the two works apart.
+
+mod ffmpeg;
+mod process;
+pub mod wav;
+
+pub use ffmpeg::{Ffmpeg, MediaError, MediaInfo};
+pub use process::ToolError;
