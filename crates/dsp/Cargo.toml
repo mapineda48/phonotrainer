@@ -10,7 +10,14 @@ publish.workspace = true
 
 [dependencies]
 pt-domain.workspace = true
+rayon.workspace = true
+realfft.workspace = true
+serde.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+hound.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true
