@@ -69,6 +69,15 @@ def main() -> None:
         shutil.copyfile(weights, folder / "weights" / weights.name)
         return from_path(graph_at(folder, f"weights/{weights.name}"))
 
+    def junction():
+        # What a symbolic link does, without the privilege Windows asks for one.
+        import _winapi
+
+        folder = ROOT / "junction"
+        path = graph_at(folder, f"weights/{weights.name}")
+        _winapi.CreateJunction(str(elsewhere), str(folder / "weights"))
+        return from_path(path)
+
     def bytes_with_folder(folder: Path):
         return ort.InferenceSession(GRAPH.read_bytes(), options(**{FOLDER_KEY: str(folder)}),
                                     providers=["CPUExecutionProvider"])
@@ -90,6 +99,7 @@ def main() -> None:
             lambda: from_path(graph_at(ROOT / "absolute", str(elsewhere / weights.name))),
         "hard link in the same folder": lambda: from_path(beside("hardlink", os.link)),
         "symbolic link in the same folder": lambda: from_path(beside("symlink", os.symlink)),
+        "directory junction that leads out of the folder (Windows)": junction,
         "graph as bytes, no folder given":
             lambda: ort.InferenceSession(GRAPH.read_bytes(), options(),
                                          providers=["CPUExecutionProvider"]),
