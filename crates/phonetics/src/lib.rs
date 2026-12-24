@@ -1,6 +1,8 @@
 //! Dictionary, alignment, connected-speech rules and metrics: pure functions, no I/O.
 
 pub mod diff;
+pub mod lexicon;
+pub mod rules;
 
 mod nuclei;
 mod sum;
