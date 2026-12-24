@@ -3,6 +3,7 @@
 pub mod diff;
 pub mod lexicon;
 pub mod metrics;
+pub mod reference;
 pub mod rules;
 
 mod nuclei;
