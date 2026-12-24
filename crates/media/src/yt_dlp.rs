@@ -9,6 +9,7 @@ use std::{
     io::{self, BufRead, BufReader, Read},
     path::{Path, PathBuf, absolute},
     process::Command,
+    slice,
 };
 
 use pt_domain::ports::{DownloadError, DownloadRequest, MediaDownloader, Monitor, PortError};
@@ -212,8 +213,9 @@ impl YtDlp {
             (
                 "before_dl",
                 PLAN,
-                "%(.{filesize,filesize_approx,requested_formats.:.filesize,\
-                 requested_formats.:.filesize_approx})j",
+                // With its id, a format of unknown size still counts as one.
+                "{\"whole\": %(.{filesize,filesize_approx})j, \"parts\": \
+                 %(requested_formats.:.{format_id,filesize,filesize_approx})j}",
             ),
             ("after_move", FILE, "%(filepath)j"),
             ("playlist", LIST, "%(id)j"),
@@ -342,12 +344,11 @@ struct Page {
     live_status: Option<String>,
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
+/// The size of what will be downloaded, and of each format when there are several to join.
+#[derive(Debug, Deserialize)]
 struct Plan {
-    filesize: Option<f64>,
-    filesize_approx: Option<f64>,
-    requested_formats: Option<Vec<Size>>,
+    whole: Size,
+    parts: Vec<Size>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -423,13 +424,9 @@ impl Default for Parts {
 
 impl Parts {
     fn new(plan: &Plan) -> Self {
-        let whole = Size {
-            filesize: plan.filesize,
-            filesize_approx: plan.filesize_approx,
-        };
-        let parts = match plan.requested_formats.as_deref() {
-            Some(formats) if !formats.is_empty() => formats,
-            _ => &[whole],
+        let parts = match &plan.parts[..] {
+            [] => slice::from_ref(&plan.whole),
+            parts => parts,
         };
         Self {
             pending: parts
@@ -623,7 +620,7 @@ mod tests {
     fn video_and_audio_are_one_download() {
         let (file, events, fractions) = followed(
             r#"@pt-page {"title": "A \u00f1 video", "duration": 60, "live_status": "not_live"}
-@pt-plan {"requested_formats": [{"filesize": 300}, {"filesize_approx": 100.4}]}
+@pt-plan {"whole": {}, "parts": [{"format_id": "136", "filesize": 300}, {"filesize_approx": 100.4}]}
 @pt-part {"status": "downloading", "downloaded_bytes": 150, "total_bytes": 300}
 @pt-part {"status": "finished", "downloaded_bytes": 300, "total_bytes": 300}
 @pt-part {"status": "downloading", "downloaded_bytes": 50, "total_bytes": 100}
@@ -658,7 +655,7 @@ mod tests {
     #[test]
     fn an_unknown_size_reports_bytes_and_no_fraction() {
         let (_, events, fractions) = followed(
-            r#"@pt-plan {"requested_formats": [{}, {"filesize": 100}]}
+            r#"@pt-plan {"whole": {}, "parts": [{"format_id": "0"}, {"filesize": 100}]}
 @pt-part {"status": "downloading", "downloaded_bytes": 5000}
 "#,
         );
@@ -675,7 +672,7 @@ mod tests {
     #[test]
     fn progress_never_goes_back_when_the_estimate_grows() {
         let (_, _, fractions) = followed(
-            r#"@pt-plan {}
+            r#"@pt-plan {"whole": {}, "parts": []}
 @pt-part {"status": "downloading", "downloaded_bytes": 500, "total_bytes_estimate": 1000.5}
 @pt-part {"status": "downloading", "downloaded_bytes": 600, "total_bytes_estimate": 2000.5}
 @pt-part {"status": "downloading", "downloaded_bytes": 1500, "total_bytes_estimate": 2000.5}
@@ -687,7 +684,7 @@ mod tests {
     #[test]
     fn a_file_already_downloaded_is_reused() {
         let (file, events, _) = followed(
-            "@pt-page {\"title\": \"a\"}\n@pt-plan {}\n\
+            "@pt-page {\"title\": \"a\"}\n@pt-plan {\"whole\": {}, \"parts\": []}\n\
              @pt-part {\"status\": \"finished\", \"total_bytes\": 399501}\n\
              @pt-file \"a [abc].mp4\"\r\n",
         );

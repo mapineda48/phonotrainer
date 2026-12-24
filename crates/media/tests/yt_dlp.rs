@@ -19,7 +19,7 @@ use std::{
 use pt_domain::ports::{
     DownloadError, DownloadRequest, MediaDownloader, Monitor, PortError, Unmonitored,
 };
-use pt_media::{DownloadEvent, YtDlp};
+use pt_media::{DownloadEvent, Ffmpeg, YtDlp};
 use tempfile::TempDir;
 
 fn on_path(name: &str) -> Option<PathBuf> {
@@ -44,41 +44,52 @@ fn bench() -> Option<Bench> {
         return None;
     };
     let folder = tempfile::tempdir().unwrap();
-    let clip = folder.path().join("clip.mp4");
-    let made = Command::new(&ffmpeg)
-        .args(
-            "-v error -nostdin -f lavfi -i testsrc=s=64x64:d=2 -f lavfi -i sine=300:d=2".split(' '),
-        )
-        .args(["-c:v", "mpeg4"])
-        .arg(&clip)
-        .status()
-        .unwrap();
-    assert!(made.success());
+    let site = folder.path().join("site");
+    fs::create_dir(&site).unwrap();
+    let make = |arguments: &str| {
+        let status = Command::new(&ffmpeg)
+            .args(
+                "-v error -nostdin -f lavfi -i testsrc=s=64x64:d=2 -f lavfi -i sine=300:d=2"
+                    .split(' '),
+            )
+            .args(arguments.split(' '))
+            .current_dir(&site)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    };
+    make("-c:v mpeg4 clip.mp4");
+    // The video and the audio apart, as most sites serve them.
+    make("-c:v libvpx-vp9 -c:a libopus -f dash -dash_segment_type mp4 apart.mpd");
     Some(Bench {
         yt_dlp: YtDlp::new(program, ffmpeg),
-        site: serve(fs::read(clip).unwrap()),
+        site: serve(site),
         folder,
     })
 }
 
-/// A site with one clip under any `.mp4` name, a page with two clips and a live stream.
-fn serve(clip: Vec<u8>) -> SocketAddr {
+/// The files of a folder, its clip under any other `.mp4` name, a page with two clips and a live
+/// stream.
+fn serve(files: PathBuf) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let clip = clip.clone();
-            thread::spawn(move || answer(stream, &clip));
+            let files = files.clone();
+            thread::spawn(move || answer(stream, &files));
         }
     });
     address
 }
 
-fn answer(mut stream: TcpStream, clip: &[u8]) -> Option<()> {
+fn answer(mut stream: TcpStream, files: &Path) -> Option<()> {
     let mut lines = BufReader::new(stream.try_clone().ok()?).lines();
     let request = lines.next()?.ok()?;
     while !lines.next()?.ok()?.is_empty() {}
     let path = request.split(' ').nth(1)?;
+    let file = fs::read(files.join(&path[1..]))
+        .or_else(|_| fs::read(files.join("clip.mp4")))
+        .ok()?;
     let (status, kind, body): (_, _, &[u8]) = match path {
         "/two.html" => (
             "200 OK",
@@ -90,7 +101,8 @@ fn answer(mut stream: TcpStream, clip: &[u8]) -> Option<()> {
             "application/x-mpegURL",
             b"#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\na.ts\n",
         ),
-        _ if path.ends_with(".mp4") => ("200 OK", "video/mp4", clip),
+        _ if path.ends_with(".mpd") => ("200 OK", "application/dash+xml", &file),
+        _ if path.ends_with(".mp4") || path.ends_with(".m4s") => ("200 OK", "video/mp4", &file),
         _ => ("404 Not Found", "text/plain", b""),
     };
     let length = body.len();
@@ -159,6 +171,36 @@ fn a_video_is_downloaded_once_whatever_its_name_and_folder() {
     assert_eq!(download(), file);
     assert_eq!(fs::metadata(&file).unwrap().modified().unwrap(), written);
     assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
+}
+
+#[test]
+fn a_video_served_apart_from_its_audio_is_one_download_and_one_file() {
+    let Some(bench) = bench() else { return };
+    let mut events = Vec::new();
+    let file = bench
+        .yt_dlp
+        .download_with_events(
+            &DownloadRequest {
+                url: &format!("http://{}/apart.mpd", bench.site),
+                audio_only: false,
+                directory: bench.folder.path(),
+            },
+            &Unmonitored,
+            &mut |event| events.push(event),
+        )
+        .unwrap();
+    assert_eq!(file, bench.folder.path().join("apart [apart].mp4"));
+    let assembling = events
+        .iter()
+        .filter(|event| **event == DownloadEvent::Assembling);
+    assert_eq!(assembling.count(), 1, "{events:?}");
+    assert_eq!(events.last(), Some(&DownloadEvent::Assembling));
+
+    let ffprobe = on_path("ffprobe").expect("it comes with ffmpeg");
+    let info = Ffmpeg::new("ffmpeg", ffprobe)
+        .probe(&file, &Unmonitored)
+        .unwrap();
+    assert!(info.has_video && info.has_audio);
 }
 
 #[test]
