@@ -116,8 +116,16 @@ impl Run {
     fn repeat(&self, labels: &[String], clock: &Clock) -> Vec<String> {
         let separated = self.folder.ends_with("sep-on");
         let mix = wav(&self.written("audio.wav"));
-        let dialogue = separated.then(|| wav(&self.written("audio_dialogue.wav")));
-        let heard = dialogue.as_ref().unwrap_or(&mix).clone();
+        // What the separator gives, and what is left of it in the file that is analyzed.
+        let dialogue = separated.then(|| Audio {
+            samples: npy(&self.folder.join("separation/speech_16k.npy")).values,
+            sample_rate: mix.sample_rate,
+        });
+        let heard = if separated {
+            wav(&self.written("audio_dialogue.wav"))
+        } else {
+            mix.clone()
+        };
         let fake = Fake::new(Given {
             mix,
             dialogue,

@@ -163,7 +163,6 @@ fn write_json(file: &NamedTempFile, analysis: &Analysis) -> io::Result<()> {
 }
 
 fn write_wav(file: &NamedTempFile, audio: &mut Audio) -> io::Result<()> {
-    const FULL_SCALE: f32 = 32_768.0;
     let spec = WavSpec {
         channels: 1,
         sample_rate: audio.sample_rate,
@@ -176,13 +175,21 @@ fn write_wav(file: &NamedTempFile, audio: &mut Audio) -> io::Result<()> {
     };
     let mut writer = WavWriter::new(io::BufWriter::new(file.as_file()), spec).map_err(as_io)?;
     for sample in &mut audio.samples {
-        // The cast holds what is louder than the full scale at its limits.
-        let stored = (*sample * FULL_SCALE).round_ties_even() as i16;
+        let stored = to_16_bits(*sample);
         writer.write_sample(stored).map_err(as_io)?;
-        *sample = f32::from(stored) / FULL_SCALE;
+        *sample = f32::from(stored) / 32_768.0;
     }
     writer.finalize().map_err(as_io)?;
     file.as_file().sync_all()
+}
+
+/// The upper half of the sample in 32 bits, which is how libsndfile wrote the dialogue tracks of
+/// the previous application: rounding to the nearest instead moves the last decimal of some
+/// pitches. A sample that already comes from 16 bits is not altered.
+fn to_16_bits(sample: f32) -> i16 {
+    // The cast holds what is louder than the full scale at its limits.
+    let wide = (sample * 2_147_483_648.0).round_ties_even() as i32;
+    (wide >> 16) as i16
 }
 
 #[cfg(test)]
@@ -200,13 +207,20 @@ mod tests {
             sample_rate: 16_000,
         };
         draft.keep(Track::Mix, &mut audio).unwrap();
-        assert_eq!(audio.samples, [0.0, 0.25, step, 0.0, 1.0 - step, -1.0]);
+        assert_eq!(audio.samples, [0.0, 0.25, 0.0, -step, 1.0 - step, -1.0]);
 
         let written = draft.mix.as_ref().unwrap().path();
         let mut reader = hound::WavReader::open(written).unwrap();
         let stored: Vec<i16> = reader.samples().map(Result::unwrap).collect();
-        assert_eq!(stored, [0, 8192, 1, 0, i16::MAX, i16::MIN]);
+        assert_eq!(stored, [0, 8192, 0, -1, i16::MAX, i16::MIN]);
         assert_eq!(reader.spec().sample_rate, 16_000);
+    }
+
+    #[test]
+    fn a_sample_that_comes_from_16_bits_is_not_altered() {
+        for stored in i16::MIN..=i16::MAX {
+            assert_eq!(to_16_bits(f32::from(stored) / 32_768.0), stored);
+        }
     }
 
     #[test]
