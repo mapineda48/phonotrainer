@@ -1,0 +1,9 @@
+# Settings for the C and C++ code that crates compile (whisper.cpp).
+[env]
+# Without these, the `cmake` crate drops the optimization flags of a release build with MSVC and
+# whisper.cpp runs many times slower. GCC, Clang and MSVC all accept this spelling.
+CMAKE_C_FLAGS_RELEASE = "-O2 -DNDEBUG"
+CMAKE_CXX_FLAGS_RELEASE = "-O2 -DNDEBUG"
+# Build for any x86-64 processor with AVX2 instead of for the one that compiles, whose AVX-512
+# would crash the application on other machines.
+GGML_NATIVE = "OFF"
