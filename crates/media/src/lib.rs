@@ -6,6 +6,8 @@
 mod ffmpeg;
 mod process;
 pub mod wav;
+mod yt_dlp;
 
 pub use ffmpeg::{Ffmpeg, MediaError, MediaInfo};
 pub use process::ToolError;
+pub use yt_dlp::{DownloadEvent, JsRuntime, YtDlp};
