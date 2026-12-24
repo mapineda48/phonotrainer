@@ -273,7 +273,7 @@ export function fakePlayer(overrides: Partial<PlayerApi> = {}): PlayerApi {
  *  like the real open: by then the channel has already wired up its handlers. */
 export class FakeJobsSocket implements JobsSocket {
   onopen: (() => void) | null = null;
-  onmessage: ((event: { data: string }) => void) | null = null;
+  onmessage: JobsSocket["onmessage"] = null;
   onclose: (() => void) | null = null;
 
   constructor(

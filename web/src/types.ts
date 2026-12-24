@@ -14,7 +14,7 @@ export interface WordForm {
   weak: boolean;
   weak_margin: number | null;
   scores: Record<string, number>;
-  h_dropped?: boolean;
+  h_dropped?: boolean | null;
   h_drop_margin?: number | null;
 }
 
@@ -126,7 +126,7 @@ export interface AnalysisMeta {
   language: string;
   phonotrainer_version: string;
   /** Absent in older analyses, which were all made with the espeak engine. */
-  phone_engine?: string;
+  phone_engine?: string | null;
   models: { asr: string; phones: string; alignment: string };
   attraction: boolean;
   phone_cleanup: { normalized_phones: number; attracted_phones: number };
@@ -140,7 +140,7 @@ export interface AnalysisMeta {
   } | null;
   form_scoring?: { weak_margin: number; h_drop_margin: number } | null;
   /** Version of the labeling rules (phenomena.RULES_VERSION); absent in older analyses. */
-  rules_version?: number;
+  rules_version?: number | null;
 }
 
 /** count out of `of`; pct is null when there was nothing to count. */
@@ -158,8 +158,8 @@ export interface Metrics {
   engine: string | null;
   /** Only in corpus aggregates. */
   analyses?: number;
-  /** Corpus aggregates: the rules_version of each pooled analysis, and whether they differ. */
-  rules?: (number | null)[];
+  /** The rules_version of the analysis; in corpus aggregates, that of each pooled analysis. */
+  rules?: number | null | (number | null)[];
   mixed_rules?: boolean;
   words: {
     total: number;

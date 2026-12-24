@@ -1,5 +1,6 @@
-/** Live channel to the server: the analysis list arrives over a WebSocket
- *  (initial snapshot + events) instead of polling /api/jobs every second.
+/** Live channel to the application: the analysis list is pushed (initial snapshot +
+ *  events) instead of polled. In the desktop it travels as Tauri events
+ *  (`jobs/desktop.ts`), elsewhere over the server's WebSocket.
  *
  *  It is an external store like `player/clock.ts`: the UI subscribes with
  *  useSyncExternalStore and only re-renders what changes. Every "job" event
@@ -10,6 +11,7 @@
  *  reconnects with exponential backoff. The socket is injectable for tests.
  */
 
+import type * as bindings from "../bindings";
 import type { Job } from "../types";
 
 export interface JobsState {
@@ -22,16 +24,14 @@ export interface JobsState {
 
 const INITIAL: JobsState = { jobs: [], loaded: false, connected: false, error: null };
 
-/** Messages the server emits (see `server.jobs_ws`). */
-export type JobsMessage =
-  | { type: "snapshot"; jobs: Job[] }
-  | { type: "job"; job: Job }
-  | { type: "deleted"; id: string };
+/** What arrives (src-tauri/src/events.rs). */
+export type JobsMessage = bindings.JobsMessage<Job>;
 
-/** The minimum the channel needs from a WebSocket (injectable in tests). */
+/** The minimum the channel needs from its transport, in the shape of a WebSocket. */
 export interface JobsSocket {
   onopen: (() => void) | null;
-  onmessage: ((event: { data: string }) => void) | null;
+  /** `data` is JSON text from a WebSocket, the message itself from the desktop. */
+  onmessage: ((event: { data: string | JobsMessage }) => void) | null;
   onclose: (() => void) | null;
   close(): void;
 }
@@ -81,7 +81,7 @@ export class JobsChannel {
     };
     socket.onmessage = (event) => {
       try {
-        this.apply(JSON.parse(event.data) as JobsMessage);
+        this.apply(typeof event.data === "string" ? (JSON.parse(event.data) as JobsMessage) : event.data);
       } catch {
         /* a message that is not JSON from the server does not take us down */
       }

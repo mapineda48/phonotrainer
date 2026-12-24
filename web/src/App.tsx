@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { RouterProvider } from "react-aria-components";
 import { Router, useLocation } from "wouter";
 
-import { api, REQUIRED_API_VERSION } from "./api";
+import { api, ApiError, REQUIRED_API_VERSION } from "./api";
 import { useJobs } from "./hooks/useJobs";
 import { ReferenceProvider } from "./reference";
 import { AppRoutes } from "./routes";
@@ -36,19 +36,29 @@ function Workbench() {
   // analyses (and their progress) are then ready on whichever page opens.
   useJobs();
   const [reference, setReference] = useState<Reference | null>(null);
-  const [referenceError, setReferenceError] = useState<string | null>(null);
+  const [referenceError, setReferenceError] = useState<unknown>(null);
 
   useEffect(() => {
     api
       .reference()
       .then(setReference)
-      .catch((err: unknown) => setReferenceError(err instanceof Error ? err.message : String(err)));
+      .catch(setReferenceError);
   }, []);
 
+  if (referenceError instanceof ApiError && referenceError.code === "no_backend") {
+    return (
+      <Message>
+        <p className="font-semibold">{referenceError.message}</p>
+        <p className="text-sm text-ink-2">The desktop application is being rebuilt, one part at a time.</p>
+      </Message>
+    );
+  }
   if (referenceError) {
     return (
       <Message>
-        <p className="font-semibold">Could not reach the backend: {referenceError}</p>
+        <p className="font-semibold">
+          Could not reach the backend: {referenceError instanceof Error ? referenceError.message : String(referenceError)}
+        </p>
         <p className="text-sm text-ink-2">Start the server with “phonotrainer ui”.</p>
       </Message>
     );

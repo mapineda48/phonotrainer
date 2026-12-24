@@ -4,6 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
+    <!-- React Aria adds a small style sheet of its own, which the desktop's
+         Content-Security-Policy only allows with this: Tauri puts a new value here, and in
+         the policy, each time it serves the page. -->
+    <meta property="csp-nonce" nonce="__TAURI_STYLE_NONCE__" />
     <title>PhonoTrainer</title>
     <!-- Applies the saved theme, palette and text size before the first paint (no flash).
          External on purpose: no inline script. -->

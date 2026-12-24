@@ -159,7 +159,8 @@ export function measureCopy(code: string | null, detail: string, maxSeconds: num
 
 export function isLoopback(hostname: string): boolean {
   const host = hostname.replace(/^\[|\]$/g, "");
-  return host === "localhost" || host === "::1" || /^127(\.\d{1,3}){3}$/.test(host);
+  // The desktop application's pages are at tauri.localhost: the whole domain is this machine.
+  return host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127(\.\d{1,3}){3}$/.test(host);
 }
 
 /** The privacy line has to stay true: "on this computer" only when the server is. */

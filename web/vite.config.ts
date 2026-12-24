@@ -29,7 +29,8 @@ function licenseBanner(): Plugin {
     " tailwind-merge: Copyright (c) 2021 Dany Castillo, MIT license;" +
     " tailwind-variants: Copyright (c) 2020 Tailwind Variants, MIT license;" +
     " driver.js: Copyright (c) Kamran Ahmed, MIT license;" +
-    " wouter: Alexey Taktarov, The Unlicense." +
+    " wouter: Alexey Taktarov, The Unlicense;" +
+    " @tauri-apps/api: Copyright (c) 2017 - Present Tauri Apps Contributors, MIT license." +
     ` Full license texts: ${LICENSES_FILE}; attribution: THIRD-PARTY-NOTICES.md. */\n`;
   const css =
     "/*! PhonoTrainer — GPL-3.0-or-later. Includes the Tailwind CSS preflight" +
@@ -86,7 +87,7 @@ function licenseTexts(): Plugin {
       const sections = [...packages].sort(([a], [b]) => a.localeCompare(b)).map(([name, dir]) => {
         const meta = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8"));
         const license = typeof meta.license === "string" ? meta.license : JSON.stringify(meta.license);
-        const file = readdirSync(dir).find((entry) => /^(licen[cs]e|copying)(\.(md|txt))?$/i.test(entry));
+        const file = readdirSync(dir).find((entry) => /^(licen[cs]e|copying)(\.md|\.txt|-mit)?$/i.test(entry));
         const text = file
           ? readFileSync(path.join(dir, file), "utf8").trim()
           : `${license} (declared in its package.json; the package ships no license file).`;
@@ -140,13 +141,15 @@ function reactAriaEnglishOnly(): Plugin {
   };
 }
 
-// The backend (phonotrainer ui) serves dist/ in production; under `npm run dev`
-// we proxy /api to the FastAPI server so we get HMR. /ws is the WebSocket that
-// carries analysis state: it is proxied too.
+// The desktop application (src-tauri) carries dist/ inside, and in development loads this
+// server. The proxies are for the parts of the interface that still call the previous
+// server (/api, and /ws outside the desktop): they work while one runs on port 8000.
 export default defineConfig({
   plugins: [reactAriaEnglishOnly(), react(), tailwindcss(), licenseBanner(), licenseTexts()],
   server: {
     port: 5173,
+    // The desktop looks for the interface on this port: another one would show it nothing.
+    strictPort: true,
     proxy: {
       "/api": "http://127.0.0.1:8000",
       "/ws": { target: "http://127.0.0.1:8000", ws: true },
