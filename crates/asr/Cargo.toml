@@ -14,7 +14,6 @@ vulkan = ["whisper-rs/vulkan"]
 
 [dependencies]
 pt-domain.workspace = true
-thiserror.workspace = true
 tracing.workspace = true
 whisper-rs = { workspace = true, features = ["raw-api", "tracing_backend"] }
 

@@ -51,12 +51,15 @@ pub(crate) struct Decoded {
     /// Where the next window starts when this one ended in the middle of a phrase, which is then
     /// left out here. `None` when the whole window is done.
     pub(crate) resume: Option<f64>,
+    /// How many tokens the phrases took. The rest belong to the phrase left out, or say nothing.
+    pub(crate) read: usize,
 }
 
 /// `tokens` is the output for one window; `silent_since` says when the last word before the
 /// window ended (negative, or zero at the start of the audio).
 pub(crate) fn decode(tokens: &[Token], silent_since: f64) -> Decoded {
     let (spans, finished) = split_phrases(tokens);
+    let tokens_read = spans.iter().map(|span| span.len()).sum();
     let mut phrases: Vec<TimedPhrase> = Vec::with_capacity(spans.len());
     let mut from = 0.0;
     for span in spans {
@@ -77,6 +80,7 @@ pub(crate) fn decode(tokens: &[Token], silent_since: f64) -> Decoded {
         shorten_at_edges(&mut words, start, end, silent_since, typical);
         if let Some(last) = words.last() {
             silent_since = last.end;
+            decoded.read = tokens_read;
             decoded.phrases.push(words);
         }
     }
@@ -421,7 +425,7 @@ mod tests {
         assert_eq!(decoded.phrases.len(), 2);
         assert_eq!(texts(&decoded.phrases[0]), ["Oh", "no."]);
         assert_eq!(texts(&decoded.phrases[1]), ["Yes."]);
-        assert_eq!(decoded.resume, None);
+        assert_eq!((decoded.resume, decoded.read), (None, 9));
     }
 
     #[test]
@@ -440,7 +444,7 @@ mod tests {
             0.0,
         );
         assert_eq!(decoded.phrases.len(), 1);
-        assert_eq!(decoded.resume, Some(0.6));
+        assert_eq!((decoded.resume, decoded.read), (Some(0.6), 5));
     }
 
     #[test]

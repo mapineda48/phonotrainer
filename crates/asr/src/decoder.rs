@@ -55,6 +55,9 @@ impl Decoder {
     ) -> Result<Vec<Vec<Word>>, WhisperError> {
         let mut phrases: Vec<Vec<Word>> = Vec::new();
         let mut at = 0;
+        // What was said so far. Without it the decoder sometimes skips the first sentences of a
+        // window, and it cuts phrases where the speech does not. The model reads only the end.
+        let mut context: Vec<WhisperTokenId> = Vec::new();
         while let Some(rest) = speech.get(at..)
             && timeline.speech_after(seconds(at)) >= LEAST_SPEECH
         {
@@ -65,7 +68,9 @@ impl Decoder {
                 .and_then(|words| words.last())
                 .map_or(0.0, |w| w.end);
 
-            let decoded = words::decode(&self.window(window)?, last_end - offset);
+            let (tokens, ids) = self.window(window, &context)?;
+            let decoded = words::decode(&tokens, last_end - offset);
+            context.extend(ids.iter().take(decoded.read));
             phrases.extend(decoded.phrases.into_iter().map(|mut words| {
                 for word in &mut words {
                     word.start += offset;
@@ -84,14 +89,22 @@ impl Decoder {
         Ok(phrases)
     }
 
-    fn window(&mut self, samples: &[f32]) -> Result<Vec<Token>, WhisperError> {
+    /// The tokens of one window, and the numbers the model knows them by.
+    fn window(
+        &mut self,
+        samples: &[f32],
+        context: &[WhisperTokenId],
+    ) -> Result<(Vec<Token>, Vec<WhisperTokenId>), WhisperError> {
         let mut parameters = FullParams::new(SamplingStrategy::BeamSearch {
             beam_size: BEAM_SIZE,
             patience: -1.0,
         });
         parameters.set_language(Some(&self.language));
         parameters.set_n_threads(self.threads);
+        // Only the context given here, not what whisper.cpp remembers: that includes the phrase
+        // left for the next window.
         parameters.set_no_context(true);
+        parameters.set_tokens(context);
         parameters.set_single_segment(true);
         parameters.set_max_tokens(MOST_TOKENS);
         // No "[Music]", "(laughs)" or notes: only what is said.
@@ -112,22 +125,25 @@ impl Decoder {
         }
 
         let mut tokens = Vec::new();
+        let mut ids = Vec::new();
         for segment in self.state.as_iter() {
             for token in (0..segment.n_tokens()).filter_map(|index| segment.get_token(index)) {
                 let data = token.token_data();
                 if data.id >= self.first_timestamp {
                     let steps = data.id - self.first_timestamp;
                     tokens.push(Token::Time(f64::from(steps) * TIMESTAMP_STEP));
+                    ids.push(data.id);
                 } else if data.id < self.end_of_text {
                     tokens.push(Token::Text {
                         bytes: token.to_bytes()?.to_vec(),
                         probability: f64::from(data.p),
                         end: data.t_dtw as f64 / 100.0,
                     });
+                    ids.push(data.id);
                 }
             }
         }
-        Ok(tokens)
+        Ok((tokens, ids))
     }
 }
 

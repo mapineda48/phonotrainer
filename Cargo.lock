@@ -358,7 +358,6 @@ dependencies = [
  "hound",
  "pt-domain",
  "serde_json",
- "thiserror",
  "tracing",
  "whisper-rs",
 ]
