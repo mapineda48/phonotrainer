@@ -34,6 +34,7 @@ Dependencies point inward, and `pt-domain` depends on no other crate here.
 | `asr` | whisper.cpp behind `ports::SpeechToText` | models |
 | `onnx` | phone recognizer and dialogue separator on ONNX Runtime | models |
 | `media` | ffmpeg, yt-dlp, WAV files | processes, files |
+| `assets` | catalog of tools and models, verified downloads | network, files |
 | `app` | the analysis pipeline, the job queue, storage | through the others |
 | `cli`, `src-tauri` | thin shells over `app` | — |
 

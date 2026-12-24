@@ -18,28 +18,35 @@ pt-dsp = { path = "crates/dsp" }
 pt-asr = { path = "crates/asr" }
 pt-onnx = { path = "crates/onnx" }
 pt-media = { path = "crates/media" }
+pt-assets = { path = "crates/assets" }
 pt-app = { path = "crates/app" }
 
 clap = { version = "4", features = ["derive"] }
 hound = "3.5"
 indexmap = { version = "2", features = ["serde"] }
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz", "optimization"] }
 ndarray = "0.17"
 ort = "=2.0.0-rc.15"
 process-wrap = { version = "11", default-features = false, features = ["std", "creation-flags", "job-object", "kill-on-drop", "process-group", "propagate-thread-death"] }
 rayon = "1"
 realfft = "3.5"
 rubato = "5"
+# `ureq` has a feature for this provider, but it brings certificates of its own.
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
+tar = { version = "0.4", default-features = false }
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ts-rs = { version = "12", features = ["no-serde-warnings"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 whisper-rs = "0.16"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

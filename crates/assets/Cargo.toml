@@ -1,0 +1,27 @@
+[package]
+name = "pt-assets"
+description = "Verified, resumable downloads of the external tools and the models"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+lzma-rust2.workspace = true
+pt-domain.workspace = true
+rustls.workspace = true
+sha2.workspace = true
+tar.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+ureq.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+lzma-rust2 = { workspace = true, features = ["encoder"] }
+
+[lints]
+workspace = true
