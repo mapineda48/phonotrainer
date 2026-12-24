@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "src-tauri"]
 
 [workspace.package]
 version = "0.2.0"
@@ -22,8 +22,10 @@ pt-app = { path = "crates/app" }
 
 clap = { version = "4", features = ["derive"] }
 hound = "3.5"
+http = "1"
 indexmap = { version = "2", features = ["serde"] }
 ndarray = "0.17"
+open = "5"
 ort = "=2.0.0-rc.15"
 rayon = "1"
 realfft = "3.5"
@@ -32,6 +34,8 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 sha2 = "0.10"
+tauri = "2.13"
+tauri-build = "2.8"
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }

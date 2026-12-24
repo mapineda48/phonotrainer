@@ -3,8 +3,10 @@
  *  is remembered on this computer. */
 
 import { Keyboard, Route } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
+import { api } from "../api";
+import type { AppInfo } from "../bindings";
 import { TOUR } from "../didactic/tour-ids";
 import { startTour } from "../features/tour";
 import { useSettings } from "../settings/SettingsProvider";
@@ -21,6 +23,22 @@ const CVD_PREVIEWS: { kind: CvdKind; title: string; note: string }[] = [
   { kind: "deuteranopia", title: "Deuteranopia", note: "no green-sensitive cones (the most common)" },
   { kind: "tritanopia", title: "Tritanopia", note: "no blue-sensitive cones" },
 ];
+
+/** The version, which only the desktop application can tell. */
+function About() {
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  useEffect(() => {
+    api.appInfo().then(setInfo, () => undefined);
+  }, []);
+  if (!info) return null;
+  return (
+    <Card title="About">
+      <p className="text-sm text-ink-2">
+        PhonoTrainer {info.version}, labeling rules version {info.rules_version}.
+      </p>
+    </Card>
+  );
+}
 
 export function SettingsPage() {
   useDocumentTitle("Settings");
@@ -169,6 +187,8 @@ export function SettingsPage() {
           </Button>
         </div>
       </Card>
+
+      <About />
 
       <ShortcutsDialog isOpen={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </div>

@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "All the interface may ask of the application: its own commands, and hearing its events.",
+  "windows": ["main"],
+  "permissions": [
+    "allow-app-info",
+    "allow-watch-jobs",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

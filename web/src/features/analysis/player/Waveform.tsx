@@ -7,39 +7,11 @@ import { useEffect, useRef, useState } from "react";
 
 import { fmtTime } from "../../../lib/format";
 import { useTimeSelector } from "../../../player/clock";
+import { loadPeaks } from "../../../player/peaks";
 import { usePlayer } from "../../../player/PlayerProvider";
 import { cn } from "../../../ui";
 
 const BUCKETS = 900;
-
-/** Peak (absolute maximum) per bucket of the analyzed WAV, normalized to 0–1. */
-async function loadPeaks(url: string, signal: AbortSignal): Promise<Float32Array | null> {
-  const Ctor =
-    window.AudioContext ?? (window as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!Ctor) return null; // jsdom, or no WebAudio: the bar still works as a scrubber
-  const response = await fetch(url, { signal });
-  const buffer = await response.arrayBuffer();
-  const context = new Ctor();
-  try {
-    const audio = await context.decodeAudioData(buffer);
-    const data = audio.getChannelData(0);
-    const size = Math.max(1, Math.floor(data.length / BUCKETS));
-    const peaks = new Float32Array(BUCKETS);
-    for (let i = 0; i < BUCKETS; i += 1) {
-      let peak = 0;
-      const start = i * size;
-      for (let j = start; j < start + size && j < data.length; j += 1) {
-        const value = Math.abs(data[j]);
-        if (value > peak) peak = value;
-      }
-      peaks[i] = peak;
-    }
-    const max = peaks.reduce((a, b) => Math.max(a, b), 0) || 1;
-    return peaks.map((p) => p / max);
-  } finally {
-    void context.close();
-  }
-}
 
 function draw(canvas: HTMLCanvasElement | null, peaks: Float32Array | null, width: number, height: number, color: string) {
   if (!canvas) return;
@@ -82,7 +54,7 @@ export function Waveform({ src, duration, className }: { src: string; duration: 
   useEffect(() => {
     const controller = new AbortController();
     setPeaks(null);
-    loadPeaks(src, controller.signal)
+    loadPeaks(src, BUCKETS, controller.signal)
       .then((result) => {
         if (!controller.signal.aborted) setPeaks(result);
       })

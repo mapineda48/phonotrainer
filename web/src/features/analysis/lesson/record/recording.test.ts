@@ -110,8 +110,8 @@ describe("problems", () => {
 
 describe("privacy", () => {
   it("only says 'on this computer' when the server is", () => {
-    for (const host of ["localhost", "127.0.0.1", "127.1.2.3", "::1", "[::1]"]) expect(isLoopback(host)).toBe(true);
-    for (const host of ["192.168.1.5", "phono.example", "127.0.0.1.example"]) expect(isLoopback(host)).toBe(false);
+    for (const host of ["localhost", "tauri.localhost", "127.0.0.1", "127.1.2.3", "::1", "[::1]"]) expect(isLoopback(host)).toBe(true);
+    for (const host of ["192.168.1.5", "phono.example", "127.0.0.1.example", "localhost.example"]) expect(isLoopback(host)).toBe(false);
     expect(privacyCopy("127.0.0.1").strong).toBe("Stays on this computer.");
     expect(privacyCopy("192.168.1.5").strong).toContain("192.168.1.5");
     expect(privacyCopy("192.168.1.5").rest).toContain("nothing is saved");

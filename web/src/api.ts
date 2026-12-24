@@ -1,7 +1,17 @@
-/** HTTP client for the local API. Same origin as the SPA; under `npm run dev`
- *  Vite proxies /api to the backend. The analysis list does NOT come through
- *  here: it is pushed over the WebSocket (`jobs/channel.ts`). */
+/** Everything the interface asks of the application.
+ *
+ *  In the desktop application (src-tauri) that is `command`: a function of the Rust side,
+ *  answered in process. The calls still written as `request` are HTTP endpoints of the
+ *  previous server that have no command yet: in the desktop they fail with the code
+ *  "no_backend". The analysis list does NOT come through here: it is pushed
+ *  (`jobs/channel.ts`).
+ *
+ *  Importing this outside the desktop (tests, a plain browser) is safe: Tauri is only
+ *  touched when a command is called. */
 
+import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
+
+import { MEDIA_SCHEME, type AppInfo, type CommandError, type CommandName, type ErrorCode, type Track } from "./bindings";
 import type {
   Analysis,
   Browse,
@@ -20,7 +30,7 @@ import type {
   WordVariant,
 } from "./types";
 
-export type AudioTrack = "mix" | "dialogue";
+export type AudioTrack = Exclude<Track, "original">;
 
 /** API version this UI requires (see `server.API_VERSION`). */
 export const REQUIRED_API_VERSION = 5;
@@ -28,8 +38,10 @@ export const REQUIRED_API_VERSION = 5;
 export class ApiError extends Error {
   constructor(
     message: string,
+    /** The HTTP status; 0 for a command, which has none. */
     readonly status: number,
-    /** Machine-readable reason, when the endpoint gives one ("no_voice", "too_long"…). */
+    /** Machine-readable reason: always there from a command (ErrorCode), and from an
+     *  endpoint when it gives one ("no_voice", "too_long"…). */
     readonly code: string | null = null,
   ) {
     super(message);
@@ -37,8 +49,27 @@ export class ApiError extends Error {
   }
 }
 
+const isCommandError = (error: unknown): error is CommandError =>
+  typeof error === "object" && error !== null && "code" in error && "message" in error;
+
+/** Call the Rust side. It fails with an ApiError whose `code` is one of ErrorCode. */
+async function command<T>(name: CommandName, args?: Record<string, unknown>): Promise<T> {
+  if (!isTauri()) throw new ApiError("Only the desktop application can do this.", 0, "unavailable" satisfies ErrorCode);
+  try {
+    return await invoke<T>(name, args);
+  } catch (error) {
+    if (isCommandError(error)) throw new ApiError(error.message, 0, error.code);
+    // Tauri itself refused the call (an argument, a permission): a plain string.
+    throw new ApiError(String(error), 0, "internal" satisfies ErrorCode);
+  }
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
+  // The desktop answers any path it does not know with the interface's own page.
+  if (res.ok && res.headers?.get("Content-Type")?.startsWith("text/html")) {
+    throw new ApiError("This part of the application is not built yet.", 501, "no_backend");
+  }
   if (!res.ok) {
     let detail = `${res.status} ${res.statusText}`;
     let code: string | null = null;
@@ -61,7 +92,15 @@ const jsonInit = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+/** Served from disk by the desktop itself (src-tauri/src/media). */
+const media = (id: string, track: Track) => `${convertFileSrc("", MEDIA_SCHEME)}${id}/${track}`;
+
 export const api = {
+  /** The desktop application itself; fails with "unavailable" anywhere else. */
+  appInfo: () => command<AppInfo>("app_info"),
+  /** Ask for the job events (`jobs/desktop.ts` listens to them). */
+  watchJobs: () => command<void>("watch_jobs"),
+
   reference: () => request<Reference>("/api/reference"),
 
   createJob: (path: string, options: Partial<JobOptions>) =>
@@ -132,8 +171,10 @@ export const api = {
 
   /** "mix" = the original audio; "dialogue" = the separated speech the
    *  analysis actually read (only when the job has it). */
-  audioUrl: (id: string, track: AudioTrack = "mix") =>
-    track === "dialogue" ? `/api/jobs/${id}/audio?track=dialogue` : `/api/jobs/${id}/audio`,
-  mediaUrl: (id: string) => `/api/jobs/${id}/media`,
+  audioUrl: (id: string, track: AudioTrack = "mix") => {
+    if (isTauri()) return media(id, track);
+    return track === "dialogue" ? `/api/jobs/${id}/audio?track=dialogue` : `/api/jobs/${id}/audio`;
+  },
+  mediaUrl: (id: string) => (isTauri() ? media(id, "original") : `/api/jobs/${id}/media`),
   reportUrl: (id: string) => `/api/jobs/${id}/report`,
 };
