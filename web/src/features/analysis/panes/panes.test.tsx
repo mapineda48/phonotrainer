@@ -102,12 +102,13 @@ const sample = {
   ],
 };
 
-const emptyReview = { seed: 48, sampled: 0, ok: 0, wrong: 0, unsure: 0, accuracy: null, items: [] };
+const emptyReview = { seed: 48, n: 20, sampled: 0, ok: 0, wrong: 0, unsure: 0, accuracy: null, outdated: 0, items: [] };
 
 describe("ReviewMode", () => {
   beforeEach(() => {
     vi.mocked(api.review).mockResolvedValue(emptyReview);
     vi.mocked(api.reviewSample).mockResolvedValue(sample);
+    vi.mocked(api.saveReview).mockClear();
     vi.mocked(api.saveReview).mockResolvedValue({ ...emptyReview, sampled: 1, ok: 1, accuracy: 1 });
   });
 
@@ -144,7 +145,7 @@ describe("ReviewMode", () => {
 
   it("recovers a previous review with its seed", async () => {
     vi.mocked(api.review).mockResolvedValue({
-      seed: 7, sampled: 1, ok: 1, wrong: 0, unsure: 0, accuracy: 1,
+      seed: 7, n: 12, sampled: 1, ok: 1, wrong: 0, unsure: 0, accuracy: 1, outdated: 2,
       items: [
         {
           segment: 0, word_idx: 1, word: "that", t_start: 0.4, t_end: 0.5, phenomena: ["t_deletion"],
@@ -153,9 +154,65 @@ describe("ReviewMode", () => {
       ],
     });
     renderReview();
-    await waitFor(() => expect(api.reviewSample).toHaveBeenCalledWith("j1", 1, 7));
+    await waitFor(() => expect(api.reviewSample).toHaveBeenCalledWith("j1", 12, 7));
     expect(await screen.findByDisplayValue("good")).toBeInTheDocument();
+    expect(screen.getByText(/2 not counted, because the analysis has changed/)).toBeInTheDocument();
     expect(verdicts("that").getByRole("radio", { name: "ok" })).toBeChecked();
+  });
+
+  /** Someone who asked for 20 words listened to "that", which is drawn after "wanna", and left. */
+  const unfinished = {
+    seed: 7, n: 20, sampled: 1, ok: 0, wrong: 1, unsure: 0, accuracy: 0, outdated: 0,
+    items: [
+      {
+        segment: 0, word_idx: 1, word: "that", t_start: 0.4, t_end: 0.5, phenomena: ["t_deletion"],
+        attracted_count: 0, low_confidence: false, verdict: "wrong" as const, note: "",
+      },
+    ],
+  };
+  const that = { segment: 0, word_idx: 1, verdict: "wrong", note: "" };
+  const wanna = { segment: 1, word_idx: 0, verdict: "ok", note: "" };
+  const sent = () => vi.mocked(api.saveReview).mock.calls[0][2];
+
+  it("reopens an unfinished review with every word that has a verdict", async () => {
+    vi.mocked(api.review).mockResolvedValue(unfinished);
+    vi.mocked(api.reviewSample).mockImplementation(async (_, n, seed) => ({
+      seed, n, items: n < 2 ? [sample.items[1]] : sample.items,
+    }));
+    renderReview();
+    await screen.findByText("wanna");
+    expect(verdicts("that").getByRole("radio", { name: "wrong" })).toBeChecked();
+    await userEvent.click(verdicts("wanna").getByRole("radio", { name: "ok" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.saveReview).toHaveBeenCalled());
+    expect(sent()).toEqual([that, wanna]);
+  });
+
+  it("saving one sample does not lose the verdicts of another", async () => {
+    vi.mocked(api.review).mockResolvedValue(unfinished);
+    vi.mocked(api.reviewSample).mockImplementation(async (_, n, seed) => ({
+      seed, n, items: seed === 7 ? sample.items : [sample.items[1]],
+    }));
+    renderReview();
+    await screen.findByText("that");
+    const seed = screen.getByRole("spinbutton", { name: "Seed" });
+    await userEvent.clear(seed);
+    await userEvent.type(seed, "99");
+    await userEvent.click(screen.getByRole("button", { name: "Sample" }));
+    await waitFor(() => expect(screen.queryByText("that")).toBeNull());
+    await userEvent.click(verdicts("wanna").getByRole("radio", { name: "ok" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.saveReview).toHaveBeenCalled());
+    expect(sent()).toEqual([that, wanna]);
+  });
+
+  it("saves the sample on the screen and not what is written in the fields", async () => {
+    renderReview();
+    await screen.findByText("that");
+    await userEvent.type(screen.getByRole("spinbutton", { name: "Seed" }), "9");
+    await userEvent.click(verdicts("that").getByRole("radio", { name: "wrong" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.saveReview).toHaveBeenCalledWith("j1", { n: 20, seed: 48 }, [that]));
   });
 
   it("re-samples with a different seed", async () => {

@@ -485,16 +485,29 @@ export interface ReviewItem {
   phenomena: string[];
   attracted_count: number;
   low_confidence: boolean;
+  /** Missing in the reviews of earlier versions. */
+  realized_ipa?: string;
+  verdict: VerdictValue;
+  note: string;
+}
+
+export interface GivenVerdict {
+  segment: number;
+  word_idx: number;
   verdict: VerdictValue;
   note: string;
 }
 
 export interface Review {
+  /** The sample the last verdicts were given on. */
   seed: number;
+  n: number;
   sampled: number;
   ok: number;
   wrong: number;
   unsure: number;
   accuracy: number | null;
+  /** Verdicts on what the analysis no longer says: kept, not counted. */
+  outdated: number;
   items: ReviewItem[];
 }
