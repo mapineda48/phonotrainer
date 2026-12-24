@@ -70,11 +70,23 @@ pub(crate) fn differences(ours: &Value, theirs: &Value, at: &str, found: &mut Ve
 
 /// A one-dimensional `.npy` file of doubles.
 pub(crate) fn npy(path: &Path) -> Vec<f64> {
-    let bytes = std::fs::read(path).unwrap();
+    let bytes = npy_data(path, "'<f8'");
+    let (values, _) = bytes.as_chunks::<8>();
+    values.iter().map(|v| f64::from_le_bytes(*v)).collect()
+}
+
+/// A one-dimensional `.npy` file of single precision.
+pub(crate) fn npy_f32(path: &Path) -> Vec<f32> {
+    let bytes = npy_data(path, "'<f4'");
+    let (values, _) = bytes.as_chunks::<4>();
+    values.iter().map(|v| f32::from_le_bytes(*v)).collect()
+}
+
+fn npy_data(path: &Path, kind: &str) -> Vec<u8> {
+    let mut bytes = std::fs::read(path).unwrap();
     assert_eq!(&bytes[..8], b"\x93NUMPY\x01\x00", "{path:?}");
     let data = 10 + usize::from(u16::from_le_bytes([bytes[8], bytes[9]]));
     let header = String::from_utf8_lossy(&bytes[10..data]).into_owned();
-    assert!(header.contains("'<f8'"), "{path:?}: {header}");
-    let (values, _) = bytes[data..].as_chunks::<8>();
-    values.iter().map(|v| f64::from_le_bytes(*v)).collect()
+    assert!(header.contains(kind), "{path:?}: {header}");
+    bytes.split_off(data)
 }
