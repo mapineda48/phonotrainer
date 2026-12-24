@@ -230,10 +230,11 @@ pub struct Word {
     pub lexical_expansion: Option<String>,
     #[serde(default)]
     pub alignment_fallback: bool,
-    /// Strong/weak scoring, only in documents made with the espeak engine.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Strong/weak scoring, which only the espeak engine did.
+    #[serde(default)]
     pub form: Option<WordForm>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// Those of `phenomena` that come from the scoring and not from the phones heard.
+    #[serde(default)]
     pub variant_labels: Vec<Phenomenon>,
 }
 
