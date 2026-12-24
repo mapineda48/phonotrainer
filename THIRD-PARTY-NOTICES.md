@@ -1,0 +1,60 @@
+# Third-party notices
+
+PhonoTrainer is licensed under the [GPL, version 3 or later](LICENSE). It contains, or
+downloads when the user accepts, work of others under the licenses below.
+
+The Rust crates and npm packages it depends on are not listed here: `Cargo.lock` and
+`web/package-lock.json` name them, and the list with their licenses is made for each
+release. The Android client lists its own in
+`android/core/designsystem/src/main/assets/licenses/`.
+
+## In the source of this repository
+
+| Work | Where | License |
+|---|---|---|
+| [Praat](https://www.praat.org) 6.1.38, (C) 1992-2020 Paul Boersma and David Weenink: pitch and intensity analyses, translated to Rust | `crates/dsp/src/praat/` | GPL-2.0-or-later, used under version 3 or later |
+| [CMU Pronouncing Dictionary](http://www.speech.cs.cmu.edu/cgi-bin/cmudict) 0.7a, (C) 1993-2008 Carnegie Mellon University, re-encoded | `crates/phonetics/assets/cmudict.bin` | BSD-2-Clause: [text](crates/phonetics/assets/LICENSE-cmudict.txt) |
+| [g2p_en](https://github.com/Kyubyong/g2p) 2.1.0, by Kyubyong Park and Jongseok Kim: weights of the spelling model, repacked, and list of homographs | `crates/phonetics/assets/g2p.bin`, `homographs.txt` | Apache-2.0: [text](crates/phonetics/assets/LICENSE-g2p_en.txt) |
+| [PanPhon](https://github.com/dmort27/panphon) 0.22.2, (C) 2015 Carnegie Mellon University: distances between phones, computed with it | `crates/phonetics/src/diff/panphon.rs` | MIT (1) |
+| [faster-whisper](https://github.com/SYSTRAN/faster-whisper), (C) 2023 SYSTRAN: rules that join tokens into words | `crates/asr/src/words.rs` | MIT (1) |
+| [Charis](https://software.sil.org/charis/) 7.000, by SIL Global | `web/src/assets/fonts/charis/` | OFL-1.1: [text](web/src/assets/fonts/charis/OFL.txt) |
+
+## Compiled into the application
+
+| Work | License |
+|---|---|
+| [whisper.cpp and ggml](https://github.com/ggml-org/whisper.cpp), (C) 2023-2024 The ggml authors | MIT (1) |
+
+## Downloaded by the application, after asking
+
+`crates/assets/src/catalog.rs` pins each file by its SHA-256 and names its license and source.
+
+| Work | License |
+|---|---|
+| [FFmpeg](https://ffmpeg.org), run as a separate program | LGPL-3.0-or-later |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp), run as a separate program | GPL-3.0-or-later (the published executable) |
+| [Deno](https://deno.com), run as a separate program | MIT |
+| [Whisper](https://github.com/openai/whisper) models by OpenAI, converted by the authors of whisper.cpp | MIT |
+| [Silero VAD](https://github.com/snakers4/silero-vad), (C) 2020-present Silero Team | MIT |
+| [wav2vec2 phone recognizer](https://huggingface.co/excalibur12/wav2vec2-large-lv60_phoneme-timit_english_timit-4k), trained on TIMIT | Apache-2.0 |
+| [Hybrid Transformer Demucs](https://huggingface.co/adefossez/HTDemucs), by Meta Platforms | MIT |
+
+## (1) MIT License
+
+Applies to each work marked above, with its own copyright line.
+
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this
+> software and associated documentation files (the "Software"), to deal in the Software
+> without restriction, including without limitation the rights to use, copy, modify, merge,
+> publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons
+> to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or
+> substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+> INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+> PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE
+> FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+> OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+> DEALINGS IN THE SOFTWARE.

@@ -11,4 +11,5 @@ Rust. Its window already opens, but the analysis is not in it yet: see
   [`legacy-python`](https://github.com/mapineda48/phonotrainer/tree/legacy-python)
   branch, which is kept for reference and no longer developed.
 
-Licensed under [GPL-3.0-or-later](LICENSE).
+Licensed under [GPL-3.0-or-later](LICENSE); the work of others it includes is
+in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
