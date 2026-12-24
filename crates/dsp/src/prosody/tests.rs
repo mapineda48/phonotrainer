@@ -29,11 +29,7 @@ fn frames(f0: &[Option<f64>]) -> Vec<PitchFrame> {
 
 /// A recording whose pitch is known because it was written by hand.
 fn with_pitch(f0: &[Option<f64>]) -> Prosody {
-    Prosody {
-        pitch: frames(f0),
-        intensity: Vec::new(),
-        ranges: Vec::new(),
-    }
+    Prosody::from_tracks(frames(f0), Vec::new(), Vec::new())
 }
 
 fn words<'a>(spec: &[(&'a str, f64, f64)]) -> Vec<SpokenWord<'a>> {

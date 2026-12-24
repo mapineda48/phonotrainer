@@ -8,6 +8,8 @@ pub mod learner;
 mod numeric;
 pub mod praat;
 pub mod prosody;
+#[cfg(test)]
+mod recorded_calls;
 mod sound;
 #[cfg(test)]
 mod test_signals;

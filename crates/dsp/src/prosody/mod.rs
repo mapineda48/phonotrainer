@@ -112,6 +112,20 @@ impl Prosody {
         Self::analyze(sound, &[sound.span()])
     }
 
+    /// Known tracks instead of a measured sound.
+    #[cfg(test)]
+    pub(crate) fn from_tracks(
+        pitch: Vec<PitchFrame>,
+        intensity: Vec<IntensityFrame>,
+        ranges: Vec<TurnRange>,
+    ) -> Self {
+        Self {
+            pitch,
+            intensity,
+            ranges,
+        }
+    }
+
     pub fn pitch(&self) -> &[PitchFrame] {
         &self.pitch
     }

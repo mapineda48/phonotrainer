@@ -236,14 +236,14 @@ pub fn check_span(span: TimeSpan) -> Result<(), TakeError> {
 
 /// A frame with everything known about it.
 #[derive(Clone, Copy, Debug)]
-struct Frame {
-    time: f64,
-    hz: Option<f64>,
-    db: f64,
-    sounding: bool,
+pub(crate) struct Frame {
+    pub(crate) time: f64,
+    pub(crate) hz: Option<f64>,
+    pub(crate) db: f64,
+    pub(crate) sounding: bool,
 }
 
-fn measure(prosody: &Prosody, span: TimeSpan) -> PitchContour {
+pub(crate) fn measure(prosody: &Prosody, span: TimeSpan) -> PitchContour {
     let frames = frames_of(prosody, span);
     let speech = speech_span(&frames);
     let range = prosody.range_over(span);
@@ -355,7 +355,7 @@ fn seconds(frames: usize) -> f64 {
 
 /// From the first voiced frame to the last, each grown over the sounding frames next to it.
 /// Without voicing, from the first to the last sounding run longer than a click.
-fn speech_span(frames: &[Frame]) -> Option<TimeSpan> {
+pub(crate) fn speech_span(frames: &[Frame]) -> Option<TimeSpan> {
     let anchor = |f: &Frame| f.hz.is_some() && f.sounding;
     let (first, last) = match (
         frames.iter().position(anchor),
