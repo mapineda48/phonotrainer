@@ -1,6 +1,6 @@
 //! A made-up analysis to index, review and measure.
 
-use pt_domain::{Analysis, analysis::Word, job::JobId};
+use pt_domain::{Analysis, analysis::Word, job::JobId, num::round_ms};
 use serde_json::{Value, json};
 
 /// Any number gives a different job, in order.
@@ -13,7 +13,9 @@ pub(crate) fn word(text: &str, start: f64, canonical: &str, realized: &str) -> W
     let aligned = |phones: &str| -> Vec<Value> {
         let times = (0..).map(|i| start + 0.06 * f64::from(i));
         let phones = phones.split_whitespace().zip(times);
-        phones.map(|(p, t)| json!([p, t, t + 0.05])).collect()
+        phones
+            .map(|(p, t)| json!([p, round_ms(t), round_ms(t + 0.05)]))
+            .collect()
     };
     let phones = canonical
         .split_whitespace()
@@ -23,7 +25,7 @@ pub(crate) fn word(text: &str, start: f64, canonical: &str, realized: &str) -> W
     serde_json::from_value(json!({
         "word": text,
         "start": start,
-        "end": start + 0.06 * phones as f64,
+        "end": round_ms(start + 0.06 * phones as f64),
         "canonical_ipa": joined(canonical),
         "canonical_aligned": aligned(canonical),
         "realized_ipa": joined(realized),
