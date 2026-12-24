@@ -8,12 +8,17 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# TypeScript definitions for the web interface.
+typescript = ["dep:ts-rs", "pt-domain/typescript"]
+
 [dependencies]
 pt-domain.workspace = true
 rayon.workspace = true
 realfft.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+ts-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
 hound.workspace = true

@@ -14,6 +14,7 @@ use super::{
 
 /// [`Metrics`] of several analyses, word by word.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct CorpusMetrics {
     pub version: u32,
     /// `None` when the analyses come from more than one engine.
@@ -35,7 +36,9 @@ pub struct CorpusMetrics {
     pub glottal_prevocalic: Ratio,
     pub weak_forms: WeakForms,
     pub final_t_prevocalic: FinalTOutcomes,
+    #[cfg_attr(feature = "typescript", ts(type = "Record<string, number>"))]
     pub labels: IndexMap<Phenomenon, u32>,
+    #[cfg_attr(feature = "typescript", ts(type = "Record<string, number>"))]
     pub labels_per_100_words: IndexMap<Phenomenon, f64>,
     pub rhythm: Option<Rhythm>,
 }

@@ -2665,6 +2665,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.24",
+ "ts-rs",
 ]
 
 [[package]]
@@ -2699,6 +2700,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.24",
+ "ts-rs",
 ]
 
 [[package]]

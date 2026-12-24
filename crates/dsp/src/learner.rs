@@ -15,7 +15,8 @@ pub use compare::{
 };
 pub use measure::{
     ContourPoint, MAX_SPAN_S, MAX_TAKE_S, MIN_SPAN_S, MIN_TAKE_S, Peak, PeakPlace, PitchContour,
-    TAKE_SLACK_S, Take, TakeError, check_span, measure_clip, measure_take,
+    TAKE_SLACK_S, Take, TakeError, check_span, clip_part, measure_clip, measure_excerpt,
+    measure_take,
 };
 #[cfg(test)]
 pub(crate) use measure::{Frame, measure, speech_span};

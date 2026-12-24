@@ -18,6 +18,7 @@ const RANGE_SIMILAR_RATIO: f64 = 1.5;
 const RANGE_MIN_DIFF_ST: f64 = 2.0;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct Comparison {
     /// Length of the take's speech over that of the clip's: how much the overlay stretches it.
     /// `None` when either has no speech.
@@ -29,6 +30,11 @@ pub struct Comparison {
 /// Both pitches at one moment, written as `[x, native, take]`: seconds from the start of the
 /// clip's speech, and semitones from the median of each recording (`None` where unvoiced).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "typescript",
+    ts(type = "[x: number, native: number | null, take: number | null]")
+)]
 #[serde(into = "(f64, Option<f64>, Option<f64>)")]
 pub struct OverlayPoint {
     pub x: f64,
@@ -44,6 +50,7 @@ impl From<OverlayPoint> for (f64, Option<f64>, Option<f64>) {
 
 /// One likeness or difference. Never a verdict.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct Observation {
     pub key: ObservationKey,
     pub kind: ObservationKind,
@@ -51,11 +58,13 @@ pub struct Observation {
     pub take: Option<Reading>,
     /// Take over clip, for lengths and ranges.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub ratio: Option<f64>,
     pub text: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ObservationKey {
     Ending,
@@ -66,6 +75,7 @@ pub enum ObservationKey {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ObservationKind {
     Match,
@@ -84,6 +94,7 @@ pub enum ObservationKind {
 
 /// What an observation read in one recording.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(untagged)]
 pub enum Reading {
     /// How the pitch ends.
@@ -97,6 +108,7 @@ pub enum Reading {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum PeakReading {
     Early,
