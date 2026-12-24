@@ -1,0 +1,85 @@
+{
+  "meta": {
+    "source": "clip.wav",
+    "duration": 1.2,
+    "language": "en",
+    "phonotrainer_version": "0.1.0",
+    "rules_version": 2,
+    "phone_engine": "espeak",
+    "models": {
+      "asr": "faster-whisper small (int8)",
+      "phones": "facebook/wav2vec2-lv-60-espeak-cv-ft",
+      "alignment": "torchaudio forced_align over wav2vec2-espeak emissions"
+    },
+    "attraction": true,
+    "dialogue_separation": {"applied": false, "model": "htdemucs", "error": "the demucs package is not installed"},
+    "form_scoring": {"weak_margin": 2.0, "h_drop_margin": 4.5},
+    "phone_cleanup": {"normalized_phones": 0, "attracted_phones": 0}
+  },
+  "segments": [
+    {
+      "start": 0.0,
+      "end": 1.2,
+      "text": "tell her",
+      "f0_stats": {"mean": 118.0, "range": 62.0, "final_contour": "falling", "range_st": 6.3, "final_slope_st": -7.3, "f0_floor": 71.7, "f0_ceiling": 160.7},
+      "f0_track": [[0.1, 110.0]],
+      "emphasis_word_idx": 0,
+      "prominence": [1.0],
+      "word_classes": ["function"],
+      "intonation_units": [
+        {"start": 0.1, "end": 0.5, "words": [0, 0], "text": "her", "type": "incomplete", "final_contour": "falling", "final_slope_st": -7.3, "expected_contour": null, "matches_expected": null, "uptalk": false}
+      ],
+      "rhythm": null,
+      "words": [
+        {
+          "word": "her",
+          "start": 0.1,
+          "end": 0.5,
+          "canonical_ipa": "hɜː",
+          "canonical_aligned": [["h", 0.1, 0.2], ["ɜː", 0.2, 0.5]],
+          "realized_ipa": "hɚ",
+          "realized_aligned": [["h", 0.1, 0.2], ["ɚ", 0.2, 0.5]],
+          "realized_raw_ipa": "",
+          "attracted_count": 0,
+          "diff_cost": 0.1,
+          "dict_ipa": "hˈɝ",
+          "oov": false,
+          "phenomena": ["h_dropping", "vowel_reduction"],
+          "low_confidence": false,
+          "boundary_link_next": false,
+          "boundary_link_type": null,
+          "lexical_form": null,
+          "lexical_expansion": null,
+          "alignment_fallback": false,
+          "form": {"ipa": "ɚ", "strong_ipa": "hɜː", "weak": true, "weak_margin": 3.5, "scores": {"hɜː": -3.5, "ɚ": 0.0}, "h_dropped": true, "h_drop_margin": 5.0},
+          "variant_labels": ["h_dropping"]
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "phenomena_counts": {"h_dropping": 1, "vowel_reduction": 1},
+    "metrics": {
+      "version": 3,
+      "engine": "espeak",
+      "rules": 2,
+      "words": {"total": 1, "analyzed": 1, "low_confidence": 0, "low_confidence_pct": 0.0},
+      "deviate": {"count": 1, "of": 1, "pct": 100.0},
+      "segment_loss": {"count": 0, "of": 1, "pct": 0.0},
+      "syllable_loss": {"count": 0, "of": 1, "pct": 0.0},
+      "schwa_share": {"count": 1, "of": 1, "pct": 100.0},
+      "function_words": {"count": 1, "of": 1, "pct": 100.0},
+      "weak_forms": {
+        "greedy": {"count": 1, "of": 1, "pct": 100.0},
+        "variant": {"weak": 1, "strong": 0, "uncertain": 0, "count": 1, "of": 1, "pct": 100.0}
+      },
+      "flapping": {"count": 0, "of": 0, "pct": null},
+      "glottal_before_syllabic_n": {"count": 0, "of": 0, "pct": null},
+      "glottal_prevocalic": {"count": 0, "of": 0, "pct": null},
+      "final_t_prevocalic": {"released": 0, "flap": 0, "glottal": 0, "unreleased": 0, "other": 0, "of": 0},
+      "labels": {"h_dropping": 1, "vowel_reduction": 1},
+      "labels_per_100_words": {"h_dropping": 100.0, "vowel_reduction": 100.0},
+      "rhythm": null
+    }
+  }
+}
