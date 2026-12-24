@@ -110,6 +110,14 @@ CASES = [
                      segment(0.6, 1.0, ("you!", 0.6, 1.0))],
         "emissions": [padded(spoken("hh ey", lead=1), 27), padded(spoken("y uw"), 27)],
     },
+    {   # neither /h/ is there, but at the start of a phrase that is no dropped h; nor is the /t/
+        # of "not", which this engine would have written had it been held
+        "name": "sounds missing at the start and at the end",
+        "audio": [VOICE, HIGH_VOICE],
+        "segments": [segment(0.2, 1.4, ("He", 0.2, 0.4), ("told", 0.4, 0.8),
+                             ("her", 0.8, 1.0), ("not.", 1.0, 1.4))],
+        "emissions": [padded(spoken("iy", "tcl t ow l dcl d", "er", "n aa"), 75)],
+    },
     {
         "name": "words over silence",
         "audio": [SILENCE, SILENCE],
