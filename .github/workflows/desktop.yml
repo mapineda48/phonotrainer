@@ -1,0 +1,90 @@
+# Desktop application: the interface, and the Rust workspace on Windows and Linux.
+# Tests that need models, ffmpeg or the recorded parity data skip here with a message.
+name: Desktop
+
+on:
+  push:
+    branches: [main, tauri-rewrite]
+    paths-ignore:
+      - "android/**"
+      - "docs/**"
+      - "references/**"
+      - "tools/**"
+  pull_request:
+    paths-ignore:
+      - "android/**"
+      - "docs/**"
+      - "references/**"
+      - "tools/**"
+  workflow_dispatch:
+
+# Least privilege: the jobs only read the repository. No secret is used and nothing is published.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Every action is pinned to a full commit SHA (the comment names its release).
+jobs:
+  web:
+    name: Interface
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+
+  rust:
+    name: Rust (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Tauri's window on Linux, and what whisper.cpp needs to compile. The Windows image has
+      # CMake, LLVM and the compiler already.
+      - name: System libraries
+        if: runner.os == 'Linux'
+        run: >-
+          sudo apt-get update && sudo apt-get install --yes --no-install-recommends
+          libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev
+          cmake g++ libclang-dev
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # The window embeds the built interface.
+      - run: npm ci && npm run build
+        working-directory: web
+
+      # rust-toolchain.toml says which toolchain and components: rustup installs them here.
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- --deny warnings
+      - run: cargo test --workspace --locked
