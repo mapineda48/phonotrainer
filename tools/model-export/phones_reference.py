@@ -36,6 +36,9 @@ def load_network(path: str, threads: int = 0):
 
     options = ort.SessionOptions()
     options.intra_op_num_threads = threads      # 0: onnxruntime decides
+    # Every segment has another length. With the memory pattern on, a second run of
+    # the same length took five times the CPU time of the first with one thread.
+    options.enable_mem_pattern = False
     return ort.InferenceSession(path, options, providers=["CPUExecutionProvider"])
 
 

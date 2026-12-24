@@ -130,13 +130,133 @@ multiply by 64, window, overlap-add, divide by 1.5, and keep the 343980 samples 
   values of the triangle, not the middle ones.
 - **Bin 0 of `vocals_spec` has an imaginary part.** The network's output is not the
   transform of a real signal. An inverse real FFT must ignore that part; `realfft`
-  returns an error when it is not zero, so set it to 0 first.
+  does the transform but returns an error when it is not zero, so set it to 0 first.
 - **FFT scaling.** `realfft` and `rustfft` do not scale. The forward transform needs
   `/ 64`; the inverse needs `* 64 / 4096`, that is `/ 64` as well.
 - **Hann window**: periodic (`2πn / 4096`), not symmetric (`2πn / 4095`).
 - **Three epsilons, three places**: `1e-7` inside the square root for the phones, `1e-8`
   outside it for the track's std, and `1e-5` for the segments, already in the graph.
+- **Turn the memory pattern off for the phones** (`enable_mem_pattern = False`). With one
+  thread and the default options, the first run of a 6.1 s input took 4.8 s of CPU time and
+  the next ones 28 to 31 s, all of it in `MatMul`; with the pattern off, 6 s each time. A
+  2.7 s input did not show it. The cause was not investigated.
 - **The vocals go through more steps in the application**: resampling to 16 kHz with
   torchaudio's `sinc_interp_hann` (`lowpass_filter_width=6`, `rolloff=0.99`), clipping to
   ±1 and 16-bit PCM. They are not part of this reference, and another resampler will not
   give identical samples.
+
+## Parity with the Python application
+
+Measured with `verify_phones.py` and `verify_separation.py`: PyTorch 2.15.0 (CPU),
+onnxruntime 1.31.1, eSpeak NG speech (three voices), over a synthetic music bed for the
+separator.
+
+**Phones**, against `TimitPhoneEngine.log_probs`. The greedy decoding is identical on the
+six inputs with every graph, frame by frame. Largest absolute difference of a
+log-probability:
+
+| Input | Frames | `phones.onnx` | PyTorch, 1 thread against 8 | `phones.fp16.onnx` | `phones.fp16-weights.onnx` |
+|---|---|---|---|---|---|
+| 0.3 s | 14 | 0.0006 | 0.0007 | 0.073 | 0.050 |
+| 1 s | 49 | 0.0010 | 0.0010 | 0.072 | 0.014 |
+| 2.7 s | 134 | 0.0005 | 0.0005 | 0.033 | 0.014 |
+| 6.1 s | 304 | 0.0009 | 0.0008 | 0.058 | 0.032 |
+| 13 s | 649 | 0.0016 | 0.0017 | 0.229 | 0.204 |
+| 25 s | 1249 | 0.0011 | 0.0011 | 0.160 | 0.156 |
+
+The export is as close to PyTorch as PyTorch is to itself with another thread count.
+
+**Separation**, `separation_reference.separate` against `phonotrainer.separation`, on the
+mono vocals of the whole track:
+
+| Input (44.1 kHz stereo) | `separation.onnx`: max. error | SNR | `separation.fp16.onnx`: max. error | SNR |
+|---|---|---|---|---|
+| 3 s (less than a segment) | 0.0000075 | 96.3 dB | 0.00013 | 69.0 dB |
+| 20 s | 0.000097 | 87.9 dB | 0.00025 | 68.5 dB |
+| 70 s (two 60 s chunks) | 0.000083 | 91.4 dB | 0.00028 | 69.2 dB |
+
+One step of 16-bit PCM is 0.00003. The STFT and the inverse STFT alone match demucs' at
+135 dB and 134 dB.
+
+## Shipping the graphs without the weights
+
+**It works, for both models.** `link_weights.py` rewrites a graph so that its initializers
+point into the safetensors file its authors published. The application can ship the graph
+and download the weights from their own repository.
+
+| Graph | Size | Reads | Output |
+|---|---|---|---|
+| `phones.linked.onnx` | 154 kB | `model.safetensors` (1262 MB) | bit for bit that of `phones.onnx` |
+| `separation.linked.onnx` | 609 kB | `955717e8.safetensors` (84 MB) | bit for bit that of `separation.onnx` |
+
+- Every weight that inference uses is mapped. The graphs hold no weights, only shape constants and, in the separator's, 367 kB of positional-embedding
+  tables that the exporter computed.
+- 277 phone tensors are used as they are. 146 matrices are stored transposed with respect
+  to what `MatMul` wants, so the graph has a `Transpose` after each. The weight-normalized
+  positional convolution is computed in the graph from its two original tensors.
+- The separator's file is **float16**, so all its 533 mapped initializers have a `Cast` to
+  float32 (26 also a `Transpose`). The network computes in float32, as in PyTorch.
+- onnxruntime runs those nodes once, while it loads the model.
+- The offsets belong to one exact file. **Download a pinned revision and check its
+  SHA-256** (both in `manifest.json`): with another file onnxruntime may load garbage
+  without an error.
+
+Where onnxruntime 1.31.1 accepts the weights (`check_external_data.py`):
+
+| Location | Result |
+|---|---|
+| Same folder as the graph, a subfolder, or a hard link there | loads |
+| `../` or an absolute path in the graph | refused |
+| Through a directory junction that leads out of the graph's folder | refused: the check is on the resolved path |
+| Graph given as bytes, nothing else | refused: it looks in the working directory |
+| Graph given as bytes + `session.model_external_initializers_file_folder_path` | loads |
+| Graph given as bytes + the weights file in memory | loads |
+
+For the application, the fifth row is the convenient one: embed the graph in the binary,
+download the weights to any folder under their original name, set that session entry
+(`with_config_entry` in `ort`) and use `commit_from_memory`. The folder must hold the real
+file. Symbolic links could not be tested here (Windows asks for a privilege); according to
+onnxruntime's source they are resolved before the check, so the Hugging Face cache on Linux
+and macOS, whose files are links into `blobs/`, should be refused in this mode.
+
+## Float16
+
+| File | Size | Weights | Arithmetic |
+|---|---|---|---|
+| `phones.fp16.onnx` + `.data` | 648 MB | float16 | float16 |
+| `phones.fp16-weights.onnx` + `.data` | 631 MB | float16 | float32 |
+| `separation.fp16.onnx` + `.data` | 91 MB | float16 | float16 |
+| `separation.linked.onnx` + the original file | 85 MB | float16 | float32, lossless |
+
+The float16-arithmetic graphs are meant for GPU providers. They were only run on the CPU
+provider, which has few float16 kernels and wraps the other operators in casts: the errors
+above include rounding the weights and the intermediate tensors to float16, but they are
+not a test on a GPU. Inputs and outputs stay float32. These stay float32 inside:
+
+- `LogSoftmax`: float16 has steps of 1/64 at the -16 to -32 of the unlikely labels.
+- `InstanceNormalization` (the export of `GroupNorm(1, C)`): it adds up to 8 million
+  values, and float16 ends at 65504.
+- The separator's mean/std normalization of a segment and its inverse. The sums of squares
+  reach 741513 on the test input. They are the only two of its 1362 intermediate tensors
+  over 65504; the phone model has none (its largest value is 587).
+- Weight normalization and positional embeddings, which run once, at load time.
+
+## CPU time
+
+AMD Ryzen 7 PRO 250 (8 cores, 16 threads), Windows 11, `benchmark.py`, five rounds,
+**provisional**: other jobs were using the machine, by the share of the CPU in the last
+column. Compare runners inside a row, not rows with each other. Seconds, fastest round
+(median), for the network alone.
+
+| Input | Threads | PyTorch | `*.onnx` | `*.fp16.onnx` | Third graph | Others |
+|---|---|---|---|---|---|---|
+| Phones, 6.1 s | 1 | 5.35 (5.74) | 4.95 (5.23) | 11.43 (12.61) | 4.76 (5.32) | 82 % |
+| Phones, 6.1 s | 4 | 2.30 (3.73) | 1.73 (1.98) | 1.87 (3.24) | 1.99 (2.23) | 78 % |
+| Phones, 6.1 s | 8 | 1.02 (1.09) | 1.06 (1.16) | 1.01 (1.21) | 0.98 (1.12) | 34 % |
+| Separation, one 7.8 s segment | 1 | 5.40 (5.60) | 4.40 (4.81) | 5.05 (5.59) | 4.44 (4.97) | 39 % |
+| Separation, one 7.8 s segment | 4 | 10.02 (12.20) | 4.32 (4.87) | 5.64 (6.18) | 4.47 (5.06) | 84 % |
+| Separation, one 7.8 s segment | 8 | 3.79 (6.60) | 3.13 (4.00) | 5.03 (6.85) | 3.18 (4.96) | 72 % |
+
+The third graph is `phones.fp16-weights.onnx` or `separation.linked.onnx`. The last row
+comes from an earlier run; the later one was stopped before it. A full 60 s chunk of the
+separator takes 11 network runs. To do: repeat all of it on an idle machine.

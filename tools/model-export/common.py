@@ -52,15 +52,14 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def session(path: Path | str, threads: int = 0, **config: str):
+def session(path: Path | str, threads: int = 0, memory_pattern: bool = True):
     """An onnxruntime CPU session; `threads` 0 lets onnxruntime choose."""
     import onnxruntime as ort
 
     options = ort.SessionOptions()
     options.intra_op_num_threads = threads
     options.log_severity_level = 3
-    for key, value in config.items():
-        options.add_session_config_entry(key.replace("__", "."), value)
+    options.enable_mem_pattern = memory_pattern
     return ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
 
 

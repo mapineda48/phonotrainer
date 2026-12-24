@@ -69,7 +69,9 @@ def torch_runner(module: torch.nn.Module, inputs: dict[str, np.ndarray], threads
 
 
 def onnx_runner(graph: str, inputs: dict[str, np.ndarray], threads: int):
-    network = session(MODELS / graph, threads)
+    # The phones as phones_reference.py runs them: no memory pattern.
+    network = session(MODELS / graph, threads,
+                      memory_pattern=not graph.startswith("phones"))
     return lambda: network.run(None, inputs)
 
 
