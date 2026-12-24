@@ -64,5 +64,7 @@ with a message when it is absent. Fixtures in the repository are synthetic.
 
 ## Pointers
 
+- `src-tauri/README.md` — running and building the desktop application, and how the
+  interface and Rust talk (commands, events, media).
 - `references/NOTES.md` — the research behind the engines and the rules.
 - `android/docs/server-contract.md` — what the phone expects of the computer.
