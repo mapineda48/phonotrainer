@@ -333,7 +333,7 @@ an EV certificate [3]. scrcpy, which uses this protocol, sends its Windows users
 by hand [8], and Google's own Android Auto test tool warns that it "might require installation of
 the WinUSB driver" and "might interfere with the ADB connection" [11]. Samsung's driver package
 adds a complication: it claims the accessory-with-adb identity (`18D1:2D01`) for itself, and has no
-entry for the accessory's own interface (read in the INF files of version 2.21.4.0).
+entry for the accessory's own interface (read in the INF files of version 2.21.4).
 
 **adb gives away too much.** It is a Unix shell on the phone [12], and it installs applications. The
 phone asks once whether to trust the computer's key; from then on every program that can use that
