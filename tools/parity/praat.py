@@ -171,7 +171,11 @@ def parts() -> None:
 
 
 def on_clips() -> None:
-    """The source clips as they are (their own sample rate; Praat averages the channels)."""
+    """The source clips as they are: own sample rate, own channels.
+
+    In stereo Praat averages the channels' energy, not their samples, so music_mix does
+    not match an analysis of its downmix. The application only analyzes mono files.
+    """
     import parselmouth
 
     folder = fresh_dir(out_dir() / "praat" / "clips")

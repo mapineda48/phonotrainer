@@ -270,6 +270,7 @@ def alignment_table() -> None:
 
 def main() -> None:
     require_app()
+    fresh_dir(out_dir() / "tables")
     phone_tables()
     dictionary_tables()
     numeral_table()
