@@ -14,23 +14,42 @@ pub(crate) fn segments(phrases: Vec<Vec<Word>>, timeline: &Timeline) -> Vec<Tran
     let mut piece = 0;
     for phrase in phrases {
         let mut open: Vec<Word> = Vec::with_capacity(phrase.len());
-        for word in phrase {
-            let Some(placed) = timeline.place(word.start, word.end, piece) else {
-                continue;
-            };
-            if placed.piece != piece {
-                piece = placed.piece;
+        for (found, word) in place(phrase, timeline, piece) {
+            if found != piece {
+                piece = found;
                 segments.extend(segment(std::mem::take(&mut open)));
             }
-            open.push(Word {
-                start: placed.start,
-                end: placed.end,
-                ..word
-            });
+            open.push(word);
         }
         segments.extend(segment(open));
     }
     segments
+}
+
+/// The words with their times in the recording, and the stretch of speech each belongs to, which
+/// is never before `earliest`.
+fn place(phrase: Vec<Word>, timeline: &Timeline, earliest: usize) -> Vec<(usize, Word)> {
+    let mut piece = earliest;
+    let mut words = Vec::with_capacity(phrase.len());
+    for word in phrase {
+        if let Some(placed) = timeline.place(word.start, word.end, piece) {
+            piece = placed.piece;
+            let (start, end) = (placed.start, placed.end);
+            words.push((piece, Word { start, end, ..word }));
+        }
+    }
+    // The first word of a phrase tends to get the end of the one before, and stays there alone
+    // when a long silence separates them. Without a mark after it, it was said with the second.
+    if let [(first_piece, first), (second_piece, second), ..] = words.as_mut_slice()
+        && first_piece != second_piece
+        && first.text.ends_with(char::is_alphanumeric)
+    {
+        let duration = first.end - first.start;
+        first.start = (second.start - duration).max(timeline.start_of(*second_piece));
+        first.end = second.start;
+        *first_piece = *second_piece;
+    }
+    words
 }
 
 /// A segment lasts from its first word to its last one. `None` when there are no words.
@@ -94,6 +113,23 @@ mod tests {
             assert_eq!(segment.start, segment.words[0].start);
             assert_eq!(segment.end, segment.words.last().unwrap().end);
         }
+    }
+
+    #[test]
+    fn a_first_word_is_not_left_alone_before_a_long_silence() {
+        let before = vec![word(" Good", 0.2, 0.8), word(" night.", 0.8, 1.8)];
+        let after = vec![word(" But", 1.8, 2.1), word(" he", 3.0, 3.2)];
+        let found = segments(vec![before.clone(), after], &timeline());
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[1].text, "But he");
+        let words = &found[1].words;
+        assert!(words[0].start > 11.5 && words[0].end - words[0].start > 0.25);
+        assert_eq!(words[0].end, words[1].start);
+
+        let answer = vec![word(" Yes.", 1.8, 2.1), word(" He", 3.0, 3.2)];
+        let found = segments(vec![before, answer], &timeline());
+        let texts: Vec<&str> = found.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(texts, ["Good night.", "Yes.", "He"]);
     }
 
     #[test]

@@ -127,6 +127,13 @@ impl Timeline {
             end: (end + offset).clamp(heard.start, heard.end),
         })
     }
+
+    /// Where a stretch of speech starts in the recording, with its padding.
+    pub(crate) fn start_of(&self, piece: usize) -> f64 {
+        self.pieces
+            .get(piece)
+            .map_or(0.0, |piece| seconds(piece.heard.start))
+    }
 }
 
 impl Piece {
