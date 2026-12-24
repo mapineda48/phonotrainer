@@ -2597,9 +2597,13 @@ dependencies = [
 name = "pt-app"
 version = "0.2.0"
 dependencies = [
+ "hound",
  "pt-domain",
  "pt-dsp",
  "pt-phonetics",
+ "serde",
+ "serde_json",
+ "tempfile",
  "thiserror 2.0.24",
  "tracing",
 ]

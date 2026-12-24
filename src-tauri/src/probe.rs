@@ -12,7 +12,7 @@ use crate::{
     media::{MediaLibrary, MediaProtocol, Track},
 };
 
-/// `PHONOTRAINER_PROBE_MEDIA/<job id>/`, holding `audio.wav`, `dialogue.wav` and `media.*`.
+/// `PHONOTRAINER_PROBE_MEDIA/<job id>/`, holding `audio.wav`, `audio_dialogue.wav` and `media.*`.
 #[derive(Clone, Debug)]
 struct SampleFolder(PathBuf);
 
@@ -21,7 +21,7 @@ impl MediaLibrary for SampleFolder {
         let folder = self.0.join(job.as_str());
         match track {
             Track::Mix => Some(folder.join("audio.wav")),
-            Track::Dialogue => Some(folder.join("dialogue.wav")),
+            Track::Dialogue => Some(folder.join("audio_dialogue.wav")),
             Track::Original => std::fs::read_dir(folder)
                 .ok()?
                 .filter_map(|entry| Some(entry.ok()?.path()))

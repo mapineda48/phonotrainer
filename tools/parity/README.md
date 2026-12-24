@@ -39,6 +39,11 @@ Three things differ from a plain run of the application; `manifest.json` lists t
 2. The separation stage reads a frozen clock: `meta.dialogue_separation.seconds` is `0.0`.
 3. One phone engine instance serves all the clips instead of one per analysis.
 
+`edges.py` is apart from the rest: its input is made up, so its output is committed, as
+`crates/app/tests/pipeline/fixtures/edges.json`, and CI compares with it. It holds what no clip
+does: words with no citation form, phrases that do not align, silence. Run it by hand, from the
+same folder and with the same interpreter as `export.py`, after adding a case.
+
 ## Conventions
 
 - JSON is UTF-8 with LF. Floats keep their full precision unless the application itself

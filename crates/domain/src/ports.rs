@@ -68,6 +68,11 @@ impl PortError {
 }
 
 pub trait SpeechToText: Send {
+    /// What the document names as the author of the transcript: the engine and its model.
+    fn model_id(&self, model: WhisperModel) -> String {
+        format!("whisper {}", model.key())
+    }
+
     /// `audio` is mono at [`crate::audio::ANALYSIS_RATE`]. The text is not post-processed.
     fn transcribe(
         &mut self,

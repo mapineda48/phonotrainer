@@ -199,9 +199,13 @@ no_canonical: boolean, phenomena: Array<Phenomenon>, low_confidence: boolean, bo
  */
 lexical_form: string | null, lexical_expansion: string | null, alignment_fallback: boolean,
 /**
- * Strong/weak scoring, only in documents made with the espeak engine.
+ * Strong/weak scoring, which only the espeak engine did.
  */
-form?: WordForm | null, variant_labels?: Array<Phenomenon>, };
+form: WordForm | null,
+/**
+ * Those of `phenomena` that come from the scoring and not from the phones heard.
+ */
+variant_labels: Array<Phenomenon>, };
 
 export type WordClass = "content" | "function";
 
