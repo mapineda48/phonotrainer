@@ -254,13 +254,14 @@ macro_rules! whisper {
                 "https://huggingface.co/ggerganov/whisper.cpp/resolve/",
                 "5359861c739e955e79d9a303bcbc70fb988958b1/ggml-",
                 $key,
-                ".bin"
+                "-q8_0.bin"
             ),
             size: $size,
             sha256: $sha256,
             folder: "models/whisper",
             content: Content::File {
-                name: concat!("ggml-", $key, ".bin"),
+                // The name `pt-asr` looks for.
+                name: concat!("ggml-", $key, "-q8_0.bin"),
             },
         }
     };
@@ -269,23 +270,23 @@ macro_rules! whisper {
 pub const MODELS: &[Asset] = &[
     whisper!(
         "tiny",
-        77_691_713,
-        "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21"
+        43_537_433,
+        "c2085835d3f50733e2ff6e4b41ae8a2b8d8110461e18821b09a15c40c42d1cca"
     ),
     whisper!(
         "base",
-        147_951_465,
-        "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"
+        81_768_585,
+        "c577b9a86e7e048a0b7eada054f4dd79a56bbfa911fbdacf900ac5b567cbb7d9"
     ),
     whisper!(
         "small",
-        487_601_967,
-        "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"
+        264_464_607,
+        "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f"
     ),
     whisper!(
         "medium",
-        1_533_763_059,
-        "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208"
+        823_369_779,
+        "42a1ffcbe4167d224232443396968db4d02d4e8e87e213d3ee2e03095dea6502"
     ),
     Asset {
         id: WHISPER_VAD,

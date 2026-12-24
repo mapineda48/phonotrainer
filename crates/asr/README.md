@@ -55,11 +55,25 @@ Face, and are looked up by these names in the directory given to `WhisperCpp`:
 
 | File | SHA-256 |
 |---|---|
-| `ggml-tiny.bin` | `be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21` |
-| `ggml-base.bin` | `60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe` |
-| `ggml-small.bin` | `1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b` |
-| `ggml-medium.bin` | `6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208` |
+| `ggml-tiny-q8_0.bin` | `c2085835d3f50733e2ff6e4b41ae8a2b8d8110461e18821b09a15c40c42d1cca` |
+| `ggml-base-q8_0.bin` | `c577b9a86e7e048a0b7eada054f4dd79a56bbfa911fbdacf900ac5b567cbb7d9` |
+| `ggml-small-q8_0.bin` | `49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f` |
+| `ggml-medium-q8_0.bin` | `42a1ffcbe4167d224232443396968db4d02d4e8e87e213d3ee2e03095dea6502` |
 | `ggml-silero-v6.2.0.bin` (always needed) | `2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987` |
+
+Their weights have eight bits. Against the original sixteen, `small` gives the same word
+error rate as the Python application or better, is half the download, and is 15 % faster on
+the CPU (13.1 against 15.6 s for a minute of speech on eight Zen 4 cores). Measured on 22
+minutes of read and synthetic English, 2,210 words:
+
+| `small` | Word error rate |
+|---|---|
+| faster-whisper, as in the Python application | 4.12 % |
+| 16 bits, CPU / GPU | 3.85 % / 3.94 % |
+| 8 bits, CPU / GPU | 3.94 % / 3.94 % |
+
+With eight bits the other models give 8.0 % (`tiny`), 5.7 % (`base`) and 3.3 % (`medium`);
+their original weights were not measured.
 
 ## Trying it
 
