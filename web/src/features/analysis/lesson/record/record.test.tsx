@@ -311,7 +311,7 @@ describe("Record yourself — the flow", () => {
     renderPanel({
       reference: {
         ...reference,
-        recording: { max_seconds: 25, min_seconds: 0.25, max_bytes: 1e6, max_span_seconds: 30, accepted_types: [] },
+        recording: { max_seconds: 25, min_seconds: 0.25, max_span_seconds: 30 },
       },
     });
     await recordWithoutLeadIn(user);

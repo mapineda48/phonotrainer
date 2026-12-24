@@ -30,8 +30,8 @@ To add a command: write it in `commands.rs`, list it in `command_names.rs` and i
 `generate_handler!` (`main.rs`), allow it in `capabilities/main.json`, add its types to
 `typescript.rs`, write the bindings again and call it from `api.ts`.
 
-`web/src/bindings.ts` is generated from the Rust types. A test fails when it is stale; this
-writes it again:
+`web/src/bindings.ts` is generated from the Rust types, and `web/src/test/reference.full.json`
+from the `reference` command. A test fails when one is stale; this writes them again:
 
 ```bash
 UPDATE_BINDINGS=1 cargo test -p phonotrainer-desktop bindings

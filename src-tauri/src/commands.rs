@@ -1,6 +1,7 @@
 //! What the interface can ask for. Each command is listed in `command_names.rs`, allowed in
 //! `capabilities/main.json` and called from `web/src/api.ts`.
 
+use pt_app::reference::{self, Reference};
 use pt_domain::phenomenon::RULES_VERSION;
 use serde::Serialize;
 use tauri::{AppHandle, Runtime, Webview};
@@ -37,6 +38,12 @@ pub(crate) fn app_info<R: Runtime>(app: AppHandle<R>) -> Result<AppInfo, Command
         rules_version: RULES_VERSION,
         capabilities: vec![Capability::Media, Capability::Jobs],
     })
+}
+
+/// The vocabulary of the interface: phenomena, figures and choices, with their texts.
+#[tauri::command(async)]
+pub(crate) fn reference() -> Reference {
+    reference::reference()
 }
 
 /// Start hearing about jobs. The list as it stands is the first message, sent as an event like

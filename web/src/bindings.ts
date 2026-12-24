@@ -1,7 +1,7 @@
 /** Generated from Rust by src-tauri/src/typescript.rs, which says how. Do not edit. */
 
 /** The commands `invoke` can call. */
-export type CommandName = "app_info" | "watch_jobs";
+export type CommandName = "app_info" | "reference" | "watch_jobs";
 
 /** The event that carries JobsMessage. */
 export const JOBS_EVENT = "jobs";

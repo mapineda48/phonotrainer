@@ -24,7 +24,6 @@ import { ContourOverlay } from "./ContourOverlay";
 import { Observations } from "./Observations";
 import {
   comparisonSummary,
-  DEFAULT_LIMITS,
   fmtClock,
   levelPercent,
   levelWord,
@@ -102,7 +101,7 @@ function writePlayFirst(value: boolean) {
 
 export function RecordPanel({ jobId, span, isSingleWord, original, onBusyChange, stopSignal }: Props) {
   const reference = useReference();
-  const limits = reference.recording ?? DEFAULT_LIMITS;
+  const limits = reference.recording;
   const headingId = useId();
   const buttonBox = useRef<HTMLDivElement>(null);
   const support = recordingSupport();

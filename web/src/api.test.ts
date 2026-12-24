@@ -53,5 +53,5 @@ describe("media", () => {
 it("an endpoint nothing answers yet fails as no_backend, not as bad JSON", async () => {
   const page = () => new Response("<!doctype html>", { headers: { "Content-Type": "text/html" } });
   vi.stubGlobal("fetch", async () => page());
-  expect(await failure(api.reference())).toMatchObject({ name: "ApiError", code: "no_backend" });
+  expect(await failure(api.corpusStats())).toMatchObject({ name: "ApiError", code: "no_backend" });
 });

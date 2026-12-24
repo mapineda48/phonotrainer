@@ -1,7 +1,6 @@
 /** New analysis: pick the material (a file on this computer, an upload, or a YouTube
  *  link), decide how to analyze it, start, and watch the pipeline's steps. Every option
- *  says in one line what it changes; the engine notes come from the backend, license
- *  included, so the choice is honest. */
+ *  says in one line what it changes. */
 
 import {
   ArrowLeft,
@@ -37,9 +36,6 @@ import {
   LinkButton,
   Notice,
   PageHeader,
-  RadioCard,
-  RadioCardGroup,
-  Segmented,
   Select,
   Switch,
   Tab,
@@ -48,16 +44,11 @@ import {
   Tabs,
   TextField,
 } from "../../ui";
-import { engineLabel, rememberJob } from "./jobInfo";
+import { rememberJob } from "./jobInfo";
 import { PathBrowser } from "./PathBrowser";
 
 type Source = "path" | "upload" | "youtube";
-type Attraction = "auto" | "on" | "off";
 
-const ENGINE_TITLE: Record<string, string> = {
-  timit61: "TIMIT-61 · recommended",
-  espeak: "espeak",
-};
 
 const MODEL_HINT: Record<string, string> = {
   tiny: "fastest, least accurate",
@@ -65,11 +56,6 @@ const MODEL_HINT: Record<string, string> = {
   small: "balanced, the default",
   medium: "most accurate, slowest",
 };
-
-const toAttraction = (value: boolean | null | undefined): Attraction =>
-  value == null ? "auto" : value ? "on" : "off";
-const fromAttraction = (value: Attraction): boolean | null =>
-  value === "on" ? true : value === "off" ? false : null;
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const isMedia = (file: File) => /^(video|audio)\//.test(file.type) || file.type === "";
@@ -83,8 +69,6 @@ export function NewAnalysisPage() {
 }
 
 function NewAnalysisForm({ onStarted }: { onStarted: (job: Job) => void }) {
-  // Models, engines, notes and defaults are published by the backend: a new engine
-  // shows up here without touching the interface.
   const reference = useReference();
   const channel = useJobsChannel();
   const [, navigate] = useLocation();
@@ -139,9 +123,6 @@ function NewAnalysisForm({ onStarted }: { onStarted: (job: Job) => void }) {
     setError(null);
     setFile(picked);
   };
-
-  const engines = reference.options.phone_engines.filter((engine) => engine !== "wav2vec2");
-  const notes = reference.options.phone_engine_notes ?? {};
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
@@ -245,25 +226,8 @@ function NewAnalysisForm({ onStarted }: { onStarted: (job: Job) => void }) {
       <Card title="2. Choose how to analyze it" description="The defaults suit most clips.">
         <div className="flex flex-col gap-5">
           <div className="flex flex-col gap-1.5">
-            <RadioCardGroup
-              label="Phone engine"
-              value={options.phone_engine === "wav2vec2" ? "espeak" : options.phone_engine}
-              onChange={(value) => set("phone_engine", value as JobOptions["phone_engine"])}
-            >
-              {engines.map((engine) => (
-                <RadioCard key={engine} value={engine} title={ENGINE_TITLE[engine] ?? engineLabel(engine)}>
-                  {notes[engine] ?? ""}
-                </RadioCard>
-              ))}
-            </RadioCardGroup>
-            <Explain term="engine" className="text-sm text-ink-2">
-              What does the phone engine do?
-            </Explain>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
             <Switch
-              isSelected={options.separate_dialogue ?? false}
+              isSelected={options.separate_dialogue}
               onChange={(value) => set("separate_dialogue", value)}
               description="Slower (about 0.7× the clip's length), but much better on films and series with music. You can still listen to the original mix."
             >
@@ -271,26 +235,6 @@ function NewAnalysisForm({ onStarted }: { onStarted: (job: Job) => void }) {
             </Switch>
             <Explain term="separation" className="pl-14 text-sm text-ink-2">
               Why separate?
-            </Explain>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <Segmented<Attraction>
-              label="Phonetic attraction"
-              options={[
-                { id: "auto", label: "Auto" },
-                { id: "on", label: "On" },
-                { id: "off", label: "Off" },
-              ]}
-              value={toAttraction(options.attraction)}
-              onChange={(value) => set("attraction", fromAttraction(value))}
-            />
-            <p className="text-xs text-ink-muted">
-              It undoes the recognizer's acoustic confusions. Auto follows the engine: on for espeak, off for
-              TIMIT-61.
-            </p>
-            <Explain term="attraction" className="text-sm text-ink-2">
-              What is attraction?
             </Explain>
           </div>
 
@@ -407,7 +351,7 @@ function Started({ initial, onAnother }: { initial: Job; onAnother: () => void }
             : undefined
         }
       />
-      <Card title={job.source} description={`Engine: ${engineLabel(job.options.phone_engine) || "default"}`}>
+      <Card title={job.source}>
         <JobStepper job={job} />
       </Card>
 

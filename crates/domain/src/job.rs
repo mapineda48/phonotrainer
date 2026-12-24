@@ -86,6 +86,9 @@ pub enum WhisperModel {
 }
 
 impl WhisperModel {
+    /// From the smallest to the largest.
+    pub const ALL: [Self; 4] = [Self::Tiny, Self::Base, Self::Small, Self::Medium];
+
     pub const fn key(self) -> &'static str {
         match self {
             Self::Tiny => "tiny",

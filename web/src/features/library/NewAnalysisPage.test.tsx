@@ -55,24 +55,15 @@ beforeEach(() => {
 });
 
 describe("NewAnalysisPage", () => {
-  it("explains each engine honestly, license included, and preselects the default", async () => {
-    const { container } = render();
-
-    const engines = screen.getByRole("radiogroup", { name: "Phone engine" });
-    expect(within(engines).getByRole("radio", { name: /TIMIT-61/ })).toBeChecked();
-    expect(within(engines).getByText(/non-commercial research/)).toBeInTheDocument();
-    expect(within(engines).getByText(/tends to hear the dictionary form/)).toBeInTheDocument();
-    await expectNoAxeViolations(container);
-  });
-
   it("cannot start before a clip is chosen", async () => {
-    render();
+    const { container } = render();
+    await expectNoAxeViolations(container);
     expect(screen.getByRole("button", { name: "Start analysis" })).toBeDisabled();
     await typePath("/home/me/ep1.webm");
     expect(screen.getByRole("button", { name: "Start analysis" })).toBeEnabled();
   });
 
-  it("sends the backend's defaults: TIMIT-61, the engine's attraction, dialogue separated", async () => {
+  it("sends the application's defaults, with the dialogue separated", async () => {
     render();
     await typePath("/home/me/ep1.webm");
     await start();
@@ -80,7 +71,7 @@ describe("NewAnalysisPage", () => {
     await waitFor(() => expect(api.createJob).toHaveBeenCalled());
     expect(vi.mocked(api.createJob).mock.calls[0]).toEqual([
       "/home/me/ep1.webm",
-      { whisper_model: "small", phone_engine: "timit61", language: "en", attraction: null, separate_dialogue: true },
+      { whisper_model: "small", language: "en", separate_dialogue: true },
     ]);
   });
 
@@ -93,12 +84,8 @@ describe("NewAnalysisPage", () => {
     expect(vi.mocked(api.createJob).mock.calls[0][0]).toBe("C:\\Users\\me\\Videos\\clip.mp4");
   });
 
-  it("every option can be changed: engine, attraction (three-way), separation, speech model", async () => {
+  it("every option can be changed", async () => {
     render();
-    await userEvent.click(screen.getByRole("radio", { name: /espeak/ }));
-    await userEvent.click(
-      within(screen.getByRole("radiogroup", { name: "Phonetic attraction" })).getByRole("radio", { name: "Off" }),
-    );
     await userEvent.click(screen.getByRole("switch", { name: /Separate the dialogue/ }));
     await userEvent.click(screen.getByRole("button", { name: /Speech model/ }));
     // each model is named by itself and described by its trade-off
@@ -112,9 +99,7 @@ describe("NewAnalysisPage", () => {
     await waitFor(() => expect(api.createJob).toHaveBeenCalled());
     expect(vi.mocked(api.createJob).mock.calls[0][1]).toEqual({
       whisper_model: "medium",
-      phone_engine: "espeak",
       language: "en",
-      attraction: false,
       separate_dialogue: false,
     });
   });

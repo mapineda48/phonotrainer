@@ -21,9 +21,9 @@ import type { Job, Reference } from "../types";
 import { fakeJobsChannel, reference as basicReference } from "./fixtures";
 import fullReferenceJson from "./reference.full.json";
 
-/** The real /api/reference of the current backend (every label, family, practice
- *  advice, metric reference and engine note), exported from the server. Use it when a
- *  test needs the complete taxonomy; `reference` from fixtures.tsx is a small subset. */
+/** The real vocabulary of the application (every label, family, practice advice, metric
+ *  reference and engine note), written by a test of src-tauri. Use it when a test needs
+ *  the complete taxonomy; `reference` from fixtures.tsx is a small subset. */
 export const fullReference = fullReferenceJson as unknown as Reference;
 
 export interface RenderPageOptions extends Omit<RenderOptions, "wrapper"> {

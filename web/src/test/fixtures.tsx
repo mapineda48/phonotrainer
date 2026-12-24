@@ -11,7 +11,6 @@ import type { PlayerApi } from "../player/PlayerProvider";
 import type { AlignedPhone, Analysis, Job, Metrics, Reference, Word } from "../types";
 
 export const reference: Reference = {
-  api_version: 5,
   families: [
     {
       key: "reduction",
@@ -107,20 +106,18 @@ export const reference: Reference = {
   verdicts: ["ok", "wrong", "unsure"],
   options: {
     whisper_models: ["tiny", "base", "small", "medium"],
-    phone_engines: ["timit61", "espeak"],
     phone_engine_notes: {
       timit61: "Narrow recognizer trained on TIMIT (LDC), licensed for non-commercial research.",
       espeak: "The original engine: it tends to hear the dictionary form.",
     },
     defaults: {
       whisper_model: "small",
-      phone_engine: "timit61",
       language: "en",
-      attraction: null,
       separate_dialogue: true,
     },
   },
   review: { default_n: 20, default_seed: 48, max_n: 500 },
+  recording: { max_seconds: 30, min_seconds: 0.25, max_span_seconds: 30 },
 };
 
 function aligned(ipa: string, start: number): AlignedPhone[] {
@@ -224,7 +221,7 @@ export const job: Job = {
   id: "20260726-120000-abcd",
   source: "clip.wav",
   status: "done",
-  options: { whisper_model: "small", phone_engine: "wav2vec2", attraction: true },
+  options: { whisper_model: "small", phone_engine: "wav2vec2" },
   created: "2026-07-26T12:00:00+00:00",
   started: "2026-07-26T12:00:01+00:00",
   finished: "2026-07-26T12:00:30+00:00",

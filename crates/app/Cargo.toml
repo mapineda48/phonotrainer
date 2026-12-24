@@ -13,13 +13,11 @@ hound.workspace = true
 pt-domain.workspace = true
 pt-dsp.workspace = true
 pt-phonetics.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-
-[dev-dependencies]
-serde.workspace = true
 
 [lints]
 workspace = true

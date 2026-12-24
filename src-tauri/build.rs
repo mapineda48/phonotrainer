@@ -3,7 +3,7 @@ mod command_names;
 
 fn main() {
     let commands: &[&str] = if std::env::var_os("CARGO_FEATURE_PROBE").is_some() {
-        &["app_info", "watch_jobs", "probe_jobs"]
+        &["app_info", "reference", "watch_jobs", "probe_jobs"]
     } else {
         command_names::COMMANDS
     };

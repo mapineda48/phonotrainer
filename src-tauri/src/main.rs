@@ -35,6 +35,7 @@ fn main() -> ExitCode {
         .register_asynchronous_uri_scheme_protocol(media::SCHEME, media.into_handler())
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            commands::reference,
             commands::watch_jobs,
             #[cfg(feature = "probe")]
             probe::probe_jobs,

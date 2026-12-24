@@ -1,4 +1,7 @@
-/** Shapes returned by the API (mirrors analysis.json and jobs.Job). */
+/** What the interface works with: what the application sends (bindings.ts), and the shapes of
+ *  analyses made by earlier versions, which lack some fields. */
+
+import type { AnalysisOptions } from "./bindings";
 
 /** [phone, start, end] in absolute seconds. */
 export type AlignedPhone = [string, number, number];
@@ -216,15 +219,8 @@ export interface Analysis {
 
 export type JobStatus = "queued" | "running" | "done" | "error" | "cancelled";
 
-export interface JobOptions {
-  whisper_model: "tiny" | "base" | "small" | "medium";
-  /** "wav2vec2" is the espeak engine's old name, still found on old jobs. */
-  phone_engine: "timit61" | "espeak" | "wav2vec2";
-  language: string;
-  /** null = the engine's default (on for espeak, off for timit61). */
-  attraction: boolean | null;
-  separate_dialogue?: boolean;
-}
+/** What can be chosen for an analysis. */
+export type JobOptions = AnalysisOptions;
 
 export interface CorpusStats {
   analyses: number;
@@ -295,7 +291,8 @@ export interface Job {
   /** Present if the analysis started by downloading a video. */
   source_url?: string | null;
   status: JobStatus;
-  options: Partial<JobOptions>;
+  /** `phone_engine` is only in jobs of earlier versions ("wav2vec2": espeak's old name). */
+  options: Partial<JobOptions> & { phone_engine?: string };
   created: string;
   started: string | null;
   finished: string | null;
@@ -337,8 +334,6 @@ export interface Practice {
 }
 
 export interface Reference {
-  /** API contract. Absent = server older than the field itself. */
-  api_version?: number;
   families: Family[];
   family_of: Record<string, string>;
   labels: Record<string, string>;
@@ -356,22 +351,20 @@ export interface Reference {
   metric_labels?: Record<string, string>;
   options: {
     whisper_models: JobOptions["whisper_model"][];
-    phone_engines: JobOptions["phone_engine"][];
-    phone_engine_notes?: Record<string, string>;
+    /** The engine of new analyses and the one of earlier versions. */
+    phone_engine_notes: { timit61: string; espeak: string };
     defaults: JobOptions;
   };
   review: { default_n: number; default_seed: number; max_n: number };
-  /** Record yourself: what the server accepts (absent on servers before API 5). */
-  recording?: RecordingLimits;
+  /** Record yourself. */
+  recording: RecordingLimits;
 }
 
 export interface RecordingLimits {
   /** The interface stops recording here. */
   max_seconds: number;
   min_seconds: number;
-  max_bytes: number;
   max_span_seconds: number;
-  accepted_types: string[];
 }
 
 /* ---- Record yourself (POST /api/jobs/{id}/compare, GET /api/jobs/{id}/contour) ---- */

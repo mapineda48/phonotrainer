@@ -32,9 +32,6 @@ import type {
 
 export type AudioTrack = Exclude<Track, "original">;
 
-/** API version this UI requires (see `server.API_VERSION`). */
-export const REQUIRED_API_VERSION = 5;
-
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -101,7 +98,8 @@ export const api = {
   /** Ask for the job events (`jobs/desktop.ts` listens to them). */
   watchJobs: () => command<void>("watch_jobs"),
 
-  reference: () => request<Reference>("/api/reference"),
+  /** The phenomena, the figures and the choices, with their texts. */
+  reference: () => command<Reference>("reference"),
 
   createJob: (path: string, options: Partial<JobOptions>) =>
     request<Job>("/api/jobs", jsonInit("POST", { path, options })),

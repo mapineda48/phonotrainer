@@ -2484,6 +2484,7 @@ version = "0.2.0"
 dependencies = [
  "http",
  "open",
+ "pt-app",
  "pt-domain",
  "serde",
  "serde_json",

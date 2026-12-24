@@ -1,7 +1,7 @@
-/** Phenomenon taxonomy served by the backend (`/api/reference`).
+/** The phenomenon taxonomy, from the Rust side (the `reference` command).
  *
- *  The UI keeps no copy of its own for labels or families: if `phenomena.py`
- *  gains a rule tomorrow, it shows up here without touching the frontend.
+ *  The UI keeps no copy of its own for labels or families: if the rules gain a phenomenon
+ *  tomorrow, it shows up here without touching the interface.
  */
 
 import { createContext, useContext } from "react";

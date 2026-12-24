@@ -2,20 +2,15 @@
 //
 //   node src-tauri/probe/pages.mjs --media <folder> --out <folder>
 //
-// The endpoints that have no command yet are missing, so first it looks at the interface as it
-// is, and then with the vocabulary every page needs (/api/reference) taken from the tests.
 // It ends in an analysis of the one-hour sample, whose data this script makes up.
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { launch, options, sleep } from "./app.mjs";
 import { JOBS } from "./samples.mjs";
 
 const args = options();
-const reference = readFileSync(
-  path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../web/src/test/reference.full.json"), "utf8");
 
 const PAGES = {
   library: "/",
@@ -73,7 +68,6 @@ try {
     window.localStorage.setItem("phonotrainer:tour", "dismissed");
   });
   await sleep(2000);
-  await look("as-it-is");
 
   report.bridge = await app.evaluate(async () => {
     const { invoke } = window.__TAURI_INTERNALS__;
@@ -96,13 +90,13 @@ try {
   report.bridge.afterLeaving = await app.evaluate(() => window.location.href);
   app.problems(); // the refusals just provoked
 
-  await app.send("Fetch.enable", { patterns: [{ urlPattern: "*/api/reference" }, { urlPattern: `*/api/jobs/${job.id}/analysis` }] });
-  app.on("Fetch.requestPaused", ({ requestId, request }) =>
+  await app.send("Fetch.enable", { patterns: [{ urlPattern: `*/api/jobs/${job.id}/analysis` }] });
+  app.on("Fetch.requestPaused", ({ requestId }) =>
     app.send("Fetch.fulfillRequest", {
       requestId,
       responseCode: 200,
       responseHeaders: [{ name: "Content-Type", value: "application/json" }],
-      body: Buffer.from(request.url.endsWith("reference") ? reference : JSON.stringify(analysis)).toString("base64"),
+      body: Buffer.from(JSON.stringify(analysis)).toString("base64"),
     }));
   for (const [name, route] of Object.entries(PAGES)) {
     await app.open(route);

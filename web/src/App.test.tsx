@@ -1,6 +1,6 @@
 /** End-to-end walkthroughs of the whole app: the real App (settings, router, shell and
- *  every page), REST stubbed at the fetch level, and analysis state pushed by a fake
- *  WebSocket channel (just as in production, /api/jobs is not polled here either).
+ *  every page) as if inside the desktop, with the Rust side's commands stubbed (and, at the
+ *  fetch level, what is not a command yet), and analysis state pushed by a fake channel.
  *  The page tests cover each screen in depth; these follow a learner across screens. */
 
 import { act, render, screen, waitFor, within } from "@testing-library/react";
@@ -11,14 +11,16 @@ import App from "./App";
 import { TOUR } from "./didactic/tour-ids";
 import { resolveSteps } from "./features/tour/steps";
 import { JobsProvider } from "./jobs/JobsProvider";
+import { insideDesktop } from "./test/desktop";
 import { analysis, fakeJobsChannel, job, reference, wordButton } from "./test/fixtures";
 import { phoneScreen } from "./test/media";
 import { fullReference } from "./test/render";
-import type { CorpusStats, Job, Occurrence } from "./types";
+import type { CorpusStats, Job, Occurrence, Reference } from "./types";
 
 type Handler = (url: string, init?: RequestInit) => unknown;
 
-function mockFetch(routes: Record<string, Handler>) {
+function mockBackend(routes: Record<string, Handler>, vocabulary: Reference = reference) {
+  insideDesktop((command) => (command === "reference" ? vocabulary : undefined));
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : String(input);
     const path = url.split("?")[0];
@@ -92,7 +94,7 @@ beforeEach(() => {
 
 describe("App", () => {
   it("offers to create one when there are no previous analyses", async () => {
-    mockFetch({ "GET /api/reference": () => reference });
+    mockBackend({});
     renderApp([]);
 
     expect(await screen.findByRole("heading", { name: "Your library is empty" })).toBeInTheDocument();
@@ -102,8 +104,7 @@ describe("App", () => {
   });
 
   it("opens an analysis from the library and shows the transcript", async () => {
-    mockFetch({
-      "GET /api/reference": () => reference,
+    mockBackend({
       [`GET /api/jobs/${job.id}/analysis`]: () => analysis,
     });
     renderApp([job]);
@@ -140,8 +141,7 @@ describe("App", () => {
         { at: "2026-07-26T12:00:03+00:00", message: "Segment 3/10: phones + alignment…" },
       ],
     };
-    mockFetch({
-      "GET /api/reference": () => reference,
+    mockBackend({
       [`GET /api/jobs/${job.id}/analysis`]: () => analysis,
     });
     const { socket } = renderApp([running]);
@@ -163,8 +163,7 @@ describe("App", () => {
   });
 
   it("launches a new analysis with the chosen path and options", async () => {
-    const fetchMock = mockFetch({
-      "GET /api/reference": () => reference,
+    const fetchMock = mockBackend({
       "POST /api/jobs": () => ({ ...job, id: "new", status: "queued", percent: 0, has_analysis: false }),
     });
     renderApp([]);
@@ -184,9 +183,7 @@ describe("App", () => {
         path: "/home/me/videos/ep1.webm",
         options: {
           whisper_model: "medium",
-          phone_engine: "timit61",
           language: "en",
-          attraction: null,
           separate_dialogue: true,
         },
       });
@@ -208,8 +205,7 @@ describe("App", () => {
       last_message: "Downloading from YouTube… 45%",
       progress: [{ at: "2026-07-26T12:00:02+00:00", message: "Downloading from YouTube… 45%" }],
     };
-    const fetchMock = mockFetch({
-      "GET /api/reference": () => reference,
+    const fetchMock = mockBackend({
       "POST /api/jobs/youtube": () => ({ ...downloading, status: "queued", percent: 0, progress: [] }),
     });
     const { socket } = renderApp([], "/new");
@@ -236,8 +232,7 @@ describe("App", () => {
   });
 
   it("Insights → Open → the word lesson, and back to Insights", async () => {
-    const fetchMock = mockFetch({
-      "GET /api/reference": () => reference,
+    const fetchMock = mockBackend({
       [`GET /api/jobs/${job.id}/analysis`]: () => analysis,
       "GET /api/corpus/stats": () =>
         corpusStats([{ phenomenon: "contraction_lex", count: 1, analyses: 1 }]),
@@ -287,8 +282,7 @@ describe("App", () => {
 
   it("Learn → a phenomenon → “Practice this” → a practice session on it", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
-    mockFetch({
-      "GET /api/reference": () => fullReference,
+    mockBackend({
       [`GET /api/jobs/${job.id}/analysis`]: () => analysis,
       "GET /api/corpus/stats": () => corpusStats([{ phenomenon: "t_deletion", count: 2, analyses: 1 }]),
       "GET /api/corpus/occurrences": () => ({
@@ -301,7 +295,7 @@ describe("App", () => {
         word: new URL(url, "http://x").searchParams.get("word"),
         variants: [{ realized_ipa: "ðæʔ", count: 1, analyses: 1, dict_ipa: null }],
       }),
-    });
+    }, fullReference);
     renderApp([job]);
     await screen.findByRole("grid", { name: "Your analyses" });
 
@@ -324,8 +318,7 @@ describe("App", () => {
   });
 
   it("the tour finds every one of its anchors on the real pages", async () => {
-    mockFetch({
-      "GET /api/reference": () => reference,
+    mockBackend({
       [`GET /api/jobs/${job.id}/analysis`]: () => analysis,
     });
     renderApp([job], `/analysis/${job.id}/w/0/1`);
@@ -351,8 +344,7 @@ describe("App", () => {
 
   it("on a phone the tour points at the Menu button and at the tabs that open each pane", async () => {
     phoneScreen();
-    mockFetch({
-      "GET /api/reference": () => reference,
+    mockBackend({
       [`GET /api/jobs/${job.id}/analysis`]: () => analysis,
     });
     renderApp([job], `/analysis/${job.id}/w/0/1`);
@@ -374,34 +366,12 @@ describe("App", () => {
     expect(anchors().map(([anchor]) => anchor)).toEqual([TOUR.nav, TOUR.transcript, TOUR.wordLesson, TOUR.playerSpeed]);
   });
 
-  it("warns when the server is older than the interface", async () => {
-    // The real case: an earlier `phonotrainer ui` is left running on that port.
-    // It serves the new dist/ from disk, so the UI loads and then requests
-    // routes that server does not have ("Method Not Allowed").
-    const { api_version: _omitted, ...old } = reference;
-    mockFetch({ "GET /api/reference": () => old });
+  it("says why when the application does not answer", async () => {
+    insideDesktop(() => {
+      throw { code: "internal", message: "no vocabulary" };
+    });
     renderApp([]);
 
-    expect(await screen.findByText(/older than this interface/)).toBeInTheDocument();
-    expect(screen.getByText(/Stop it \(Ctrl-C\)/)).toBeInTheDocument();
-  });
-
-  it("a server from before the timit61 engine is also too old", async () => {
-    mockFetch({ "GET /api/reference": () => ({ ...reference, api_version: 3 }) });
-    renderApp([]);
-
-    expect(await screen.findByText(/older than this interface/)).toBeInTheDocument();
-  });
-
-  it("warns when the backend does not respond", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => {
-        throw new Error("connection refused");
-      }),
-    );
-    renderApp([]);
-
-    expect(await screen.findByText(/Could not reach the backend/)).toBeInTheDocument();
+    expect(await screen.findByText(/PhonoTrainer could not start: no vocabulary/)).toBeInTheDocument();
   });
 });

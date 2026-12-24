@@ -16,6 +16,7 @@ probe = []
 tauri-build.workspace = true
 
 [dependencies]
+pt-app.workspace = true
 pt-domain.workspace = true
 http.workspace = true
 open.workspace = true
