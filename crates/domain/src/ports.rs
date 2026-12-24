@@ -3,7 +3,7 @@
 //! Each trait is implemented by one crate (`pt-asr`, `pt-onnx`, `pt-media`) and by the fakes the
 //! tests use. Calls block: the application runs them on threads of its own, one model at a time.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::{Audio, Emissions, Transcript, job::WhisperModel};
 
@@ -100,14 +100,48 @@ pub trait DialogueSeparator: Send {
 }
 
 pub trait MediaDecoder: Send + Sync {
-    /// The first audio track of `media`, downmixed to mono and resampled.
-    fn decode_mono(&self, media: &Path, sample_rate: u32) -> Result<Audio, PortError>;
+    /// The main audio track of `media`, downmixed to mono and resampled.
+    fn decode_mono(
+        &self,
+        media: &Path,
+        sample_rate: u32,
+        monitor: &dyn Monitor,
+    ) -> Result<Audio, PortError>;
 
     /// Interleaved stereo in blocks, for tracks too long to hold in memory.
     fn decode_stereo(
         &self,
         media: &Path,
         sample_rate: u32,
+        monitor: &dyn Monitor,
         on_block: &mut dyn FnMut(&[f32]) -> Result<(), PortError>,
     ) -> Result<(), PortError>;
+}
+
+/// One video to download.
+#[derive(Clone, Copy, Debug)]
+pub struct DownloadRequest<'a> {
+    pub url: &'a str,
+    pub audio_only: bool,
+    /// Created when missing. A file it already holds for the same video is reused.
+    pub directory: &'a Path,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum DownloadError {
+    #[error("that is a playlist: paste the link of a single video")]
+    Playlist,
+    #[error("this is a live or upcoming stream: streams cannot be analyzed")]
+    LiveStream,
+    #[error(transparent)]
+    Port(#[from] PortError),
+}
+
+pub trait MediaDownloader: Send + Sync {
+    /// The downloaded file. Progress is reported only while the size is known.
+    fn download(
+        &self,
+        request: &DownloadRequest<'_>,
+        monitor: &dyn Monitor,
+    ) -> Result<PathBuf, DownloadError>;
 }
