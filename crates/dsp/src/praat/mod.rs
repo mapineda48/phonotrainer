@@ -1,12 +1,16 @@
 //! Two analyses of Praat, by Paul Boersma and David Weenink (<https://www.praat.org>).
 //!
-//! A port of Praat 6.1.38 (GPL-2.0-or-later as published, GPL-3.0-or-later here), which is the
-//! version the previous application measured with. Files followed:
+//! A port of Praat 6.1.38, the version inside parselmouth 0.4.7, with which the previous
+//! application measured. Its files are published under the GPL, version 2 or later, and are
+//! used here under version 3 or later. Files followed:
 //!
-//! - `fon/Sound_to_Pitch.cpp` and `fon/Pitch.cpp` (path finder): [`Pitch`];
+//! - `fon/Sound_to_Pitch.cpp` and `fon/Pitch.cpp` (the path finder): [`Pitch`];
 //! - `fon/Sound_to_Intensity.cpp` and `melder/NUMspecfunc.cpp` (Bessel function): [`Intensity`];
 //! - `melder/NUMinterpol.cpp` and `dwsys/NUM2.cpp` (Brent's minimizer): interpolation;
 //! - `fon/Sampled.cpp` and `fon/Sound.cpp`: frame placement and excerpts ([`crate::Sound`]).
+//!
+//! Copyright (C) 1992-2020 Paul Boersma; `NUM2.cpp`, copyright (C) 1993-2020 David Weenink and
+//! Paul Boersma.
 //!
 //! The pitch algorithm is described in P. Boersma (1993), "Accurate short-term analysis of the
 //! fundamental frequency and the harmonics-to-noise ratio of a sampled sound", IFA Proceedings 17.
