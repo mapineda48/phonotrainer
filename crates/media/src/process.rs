@@ -88,12 +88,13 @@ impl From<ToolError> for PortError {
     fn from(error: ToolError) -> Self {
         match error {
             ToolError::Cancelled => Self::Cancelled,
-            ToolError::Missing { tool, .. } | ToolError::Blocked { tool, .. } => {
-                Self::Unavailable {
-                    what: tool.to_owned(),
-                    reason: error.to_string(),
-                }
-            }
+            ToolError::Missing { tool, .. } => Self::Unavailable {
+                what: tool.to_owned(),
+                reason: error.to_string(),
+            },
+            ToolError::Blocked { tool, .. } => Self::Blocked {
+                what: tool.to_owned(),
+            },
             ToolError::Run { tool, .. } | ToolError::Failed { tool, .. } => {
                 Self::failed(format!("{tool} did not finish"), error)
             }
@@ -443,10 +444,7 @@ mod tests {
         for error in [at_start, at_load] {
             assert!(matches!(error, ToolError::Blocked { .. }), "{error:?}");
             assert!(error.to_string().contains("Smart App Control"));
-            assert!(matches!(
-                PortError::from(error),
-                PortError::Unavailable { .. }
-            ));
+            assert!(matches!(PortError::from(error), PortError::Blocked { .. }));
         }
         let missing = ToolError::from_start("yt-dlp", path, io::Error::from_raw_os_error(2));
         assert!(matches!(missing, ToolError::Missing { .. }));

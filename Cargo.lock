@@ -2598,7 +2598,9 @@ dependencies = [
 name = "pt-app"
 version = "0.2.0"
 dependencies = [
+ "getrandom 0.4.4",
  "hound",
+ "indexmap",
  "pt-domain",
  "pt-dsp",
  "pt-phonetics",
@@ -2606,7 +2608,9 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.24",
+ "time",
  "tracing",
+ "ts-rs",
 ]
 
 [[package]]

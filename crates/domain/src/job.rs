@@ -16,6 +16,13 @@ pub struct JobId(String);
 pub struct InvalidJobId(pub String);
 
 impl JobId {
+    /// The digits of a date (`20261010`) and of a time (`91503` is 09:15:03), and something to
+    /// tell apart the jobs of one second.
+    pub fn new(date: u32, time: u32, suffix: u16) -> Self {
+        let (date, time) = (date % 100_000_000, time % 1_000_000);
+        Self(format!("{date:08}-{time:06}-{suffix:04x}"))
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -142,6 +149,25 @@ pub struct Progress {
     pub fraction: Option<f32>,
 }
 
+impl Progress {
+    /// How far the whole job is, 0 to 100, from what each stage usually takes. It never goes back
+    /// while the stages follow their order: a stage that is skipped is a jump forward.
+    pub fn percent(self) -> u8 {
+        let (from, to) = match self.stage {
+            Stage::Download => (0, 15),
+            Stage::ExtractAudio => (15, 18),
+            Stage::SeparateDialogue => (18, 45),
+            Stage::Transcribe => (45, 65),
+            Stage::RecognizePhones => (65, 92),
+            Stage::MeasureProsody => (92, 95),
+            Stage::LabelPhenomena => (95, 97),
+            Stage::Save => (97, 99),
+        };
+        let within = f32::from(to - from) * self.fraction.unwrap_or(0.0).clamp(0.0, 1.0);
+        from + within as u8
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,6 +185,37 @@ mod tests {
             assert_eq!(id.parse::<JobId>(), Err(InvalidJobId(id.into())));
         }
         assert!(serde_json::from_str::<JobId>("\"../../etc\"").is_err());
+    }
+
+    #[test]
+    fn a_new_job_id_is_a_valid_one() {
+        let id = JobId::new(20_261_010, 91_503, 0x4b);
+        assert_eq!(id.as_str(), "20261010-091503-004b");
+        assert_eq!(id.as_str().parse(), Ok(id));
+        assert!(JobId::is_valid(
+            JobId::new(u32::MAX, u32::MAX, u16::MAX).as_str()
+        ));
+    }
+
+    #[test]
+    fn the_percentage_never_goes_back() {
+        let stages = [
+            Stage::Download,
+            Stage::ExtractAudio,
+            Stage::SeparateDialogue,
+            Stage::Transcribe,
+            Stage::RecognizePhones,
+            Stage::MeasureProsody,
+            Stage::LabelPhenomena,
+            Stage::Save,
+        ];
+        let steps = [None, Some(0.0), Some(0.4), Some(1.0), Some(7.0)];
+        let percents: Vec<u8> = stages
+            .into_iter()
+            .flat_map(|stage| steps.map(|fraction| Progress { stage, fraction }.percent()))
+            .collect();
+        assert!(percents.is_sorted(), "{percents:?}");
+        assert_eq!((percents[0], percents[percents.len() - 1]), (0, 99));
     }
 
     #[test]

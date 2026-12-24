@@ -12,6 +12,8 @@ pub(crate) enum ErrorCode {
     Cancelled,
     /// Something it needs is not installed or not downloaded yet.
     Unavailable,
+    /// The system refuses to start one of the tools.
+    Blocked,
     /// What it was given cannot be processed.
     BadInput,
     /// It should have worked.
@@ -32,6 +34,7 @@ impl From<PortError> for CommandError {
         let code = match error {
             PortError::Cancelled => ErrorCode::Cancelled,
             PortError::Unavailable { .. } => ErrorCode::Unavailable,
+            PortError::Blocked { .. } => ErrorCode::Blocked,
             PortError::BadInput(_) => ErrorCode::BadInput,
             PortError::Failed { .. } => ErrorCode::Internal,
         };
