@@ -1,0 +1,30 @@
+# Words outside CMUdict: recent coinages, slang, names, respellings, foreign words and
+# spellings with apostrophes. tables.py checks each one against the dictionary, keeps
+# those that are missing from it, and adds generated pseudo-words.
+selfie selfies blockchain cryptocurrency bitcoin emoji emojis hashtag hashtags podcast podcasts podcaster vlog vlogger
+youtuber youtubers googled googling tweeting retweet unfollow unfriend smartphone smartphones wifi bluetooth livestream
+livestreaming streamer screenshot screenshots chatbot chatbots deepfake malware ransomware spyware phishing clickbait
+crowdfunding crowdsourcing coworking glamping staycation mansplain mansplaining hangry bingeable freemium gamification
+brexit covid coronavirus quarantini doomscrolling zoomer zoomers boomerish yeet yeeted yolo fomo lol lmao bruh brah
+rizz skibidi sus cringey adulting ghosting catfishing simping stan stanning woke-ish vape vaping vaped keto paleo vegan
+gluteny kombucha matcha sriracha quinoa acai edamame ramen udon pho banhmi tzatziki gnocchi bruschetta prosciutto
+poopsikins snookums muy bueno gracias amigo hola senorita bonjour croissanterie schadenfreude zeitgeisty doppelganger
+gwynplaine polychrome ruggedo kaliko irolg brion shimerda yulka cosette valjean bartley euston deucalion pyrrha
+hermione dumbledore voldemort hogwarts quidditch muggle muggles gandalf frodo bilbo mordor legolas aragorn hobbit hobbits
+daenerys targaryen lannister westeros khaleesi tyrion wakanda thanos groot jedi sith padawan darth wookiee lightsaber
+pikachu charizard pokemon mewtwo naruto goku minecraft fortnite roblox zelda bowser yoshi
+zuckerberg musk tesla spotify netflix airbnb uber lyft tiktok snapchat instagram whatsapp reddit linkedin
+gonnae wannabe wannabes gotcher whatchamacallit thingamajig thingamabob doohickey whatsit gizmo-like
+innit bruv oi crikey gday yall'd y'all'd y'all've y'all're wouldn't've couldn't've shouldn't've mustn't've hadn't've
+i'd've you'd've he'd've she'd've they'd've we'd've it'd've who'd've that'd've what're what'd where'd why'd how'd when'd
+there'd there'll that'll this'll who're who've somebody'd everybody'll nothin' somethin' goin' doin' talkin' walkin'
+thinkin' lookin' comin' makin' takin' nothin's ol' lil' li'l gon' tryin' feelin' sayin' runnin' playin' workin'
+whaddya whaddaya whatcha whatchu gotchu gotcha didja didya dontcha doncha betcha lemme gimme gotta gonna wanna hafta hasta
+shoulda coulda woulda musta mighta oughta useta usta supposta sposta tryna finna imma dunno cuppa lotsa lotta outta kinda
+sorta cuz 'cuz 'cause 'em c'mon cmon s'posta wouldja couldja watcha
+unputdownable rewatchable shareable clickable googleable uncancelled overengineered microservice microservices kubernetes
+docker linux ubuntu debian github gitlab javascript typescript python's numpy pytorch tensorflow backend frontend
+fullstack serverless dataset datasets metadata timestamp timestamps timestamped plugin plugins refactor refactored
+refactoring tokenizer tokenizers phonemizer wav2vec spectrograms formants mispronunciations diarization
+snarkiest cutesiest floofy sproing kerplunk kaboom shazam vroom brrr hmm hmmm mmhmm uhhuh psst pfft ugh ughh tsk shh
+zzz xyz qwerty asdf aaa bbb rhythmless strengthless twelfthly psst's

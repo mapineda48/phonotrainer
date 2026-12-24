@@ -1,0 +1,77 @@
+# Common English words for the dictionary table (hand-written list, one line per theme).
+time year people way day man thing woman life child world school state family student group country problem hand part
+place case week company system program question work government number night point home water room mother area money
+story fact month lot right study book eye job word business issue side kind head house service friend father power hour
+game line end member law car city community name president team minute idea kid body information back parent face others
+level office door health person art war history party result change morning reason research girl guy moment air teacher
+force education foot boy age policy music market sense nation plan college interest death experience effect class control
+field development role effort rate heart drug show leader light voice wife police mind price report decision son view
+be have do say get make go know take see come think look want give use find tell ask seem feel try leave call good new
+first last long great little own other old big high different small large next early young important few public bad same
+able better best sure clear free real whole true hard strong possible certain easy ready simple left late full close
+open red blue green black white yellow brown gray orange purple pink warm cold hot cool dry wet clean dirty quick slow
+again also always never often sometimes usually really very quite rather almost already still yet soon later now then
+here there where when why how what who whom whose which today tomorrow yesterday tonight together alone maybe perhaps
+probably actually basically especially exactly finally generally immediately naturally obviously recently suddenly
+one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen
+nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion zero oh first second
+third fourth fifth sixth seventh eighth ninth tenth twelfth twentieth thirtieth half quarter percent dollar dollars cent
+cents point minus plus o'clock
+monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september
+october november december spring summer fall winter
+water city better butter letter matter pretty party forty thirty dirty daughter thought bought caught ladder rider writer
+atom atomic metal medal petal pedal beauty duty computer united community winter center twenty plenty county gentle
+mental dental internet international interview interesting wanted painted printed counter hunter mountain fountain button
+cotton kitten written certain curtain sentence important student didn't couldn't wouldn't shouldn't isn't wasn't hadn't
+sudden garden hidden wooden bottle little middle riddle people apple simple table able cable castle whistle listen often
+soften fasten muscle island debt doubt subtle receipt knife knee know knock write wrong wrist comb climb lamb thumb
+camera chocolate different every favorite family vegetable comfortable interesting several separate restaurant memory
+history battery factory mystery evening business average general natural national actually usually temperature laboratory
+library february probably police support suppose believe balloon potato tomato banana around about again above along
+nature picture future culture furniture question suggestion education situation graduate individual schedule soldier
+issue tissue sugar sure pressure measure pleasure treasure vision usual casual garage beige massage
+rose roses bus buses watch watches judge judges fix fixes box boxes kiss kisses wish wishes wanted needed added started
+ended asked worked stopped helped looked missed passed washed watched robbed begged loved used closed called played
+cats dogs horses boys girls hands friends facts acts texts tests desks lists asks tasks risks months clothes sixths
+strengths lengths twelfths
+bird word world girl first turn burn learn earth work worst nurse her were fur sir stir prefer occur refer
+car far star start heart part large park dark mark card hard farm arm four more door floor store before score course
+horse north force hair care share bear pear chair stair their there where ear hear near year beer deer cheer fear clear
+tour poor cure pure fire tire wire higher flower power tower our hour sour liar science quiet diet lion idea area theory
+era museum various material period audience radio video studio
+red read lead dead bread head said again against friend many any men ten pen pin him hymn gym build built busy women
+cat bat hat man fan bad bag back pack act fact apple ask bath path laugh half can't aunt dance chance
+cut cup bus luck love come some done none blood flood enough rough tough young double trouble
+book look cook foot good wood could should would put push pull full bull wolf
+food moon soon school tool cool rule true blue shoe two new few view music use huge human beautiful
+law saw draw talk walk ball call fall tall small salt also off soft lost cost dog long song strong wrong gone
+go no so show know low slow snow road boat coat home phone stone alone open over ocean
+eye high sky dry fly try my buy guy night light right might sight time life wife knife
+now how cow down town brown out about house mouse sound round found ground loud cloud
+boy toy joy enjoy oil boil soil point join voice choice noise
+say day way may play stay gray great break rain train wait name same game late plate eight weight
+see sea tea key ski people piece police machine believe receive
+think thing thank three through throw thought theater author method both mouth month north tooth teeth
+this that these those they them then than though weather whether father mother brother other another either breathe
+yes yellow you your young use unit unique europe university
+what which white while wheel whistle where why one once wander wonder wind window winter wine
+singer finger longer stronger anger angry hungry single language bank think drink ink uncle
+hello hi hey goodbye please thanks sorry okay alright welcome excuse pardon
+eat ate eaten drink drank drunk sleep slept wake woke woken run ran speak spoke spoken break broke broken choose chose
+chosen drive drove driven ride rode ridden rise rose risen begin began begun sing sang sung swim swam swum
+bring brought buy bought catch caught teach taught seek sought fight fought hold held keep kept lose lost meet met pay
+paid sell sold send sent sit sat stand stood understand understood win won
+record records present presents object objects project projects produce permit increase decrease content contract conduct
+conflict contest desert refuse rebel subject suspect use close live lead wind tear bow row minute separate estimate
+alternate deliberate perfect absent
+economy economic economics photograph photographer photographic photography democracy democratic analysis analyze
+analytical politics political politician technology technological biology biological psychology psychological
+electricity electrical electronic mathematics mathematical grammar grammatical pronunciation pronounce phonetics phonetic
+vowel consonant syllable stress rhythm intonation accent reduction linking flapping schwa
+paris london york chicago denver boston texas california florida washington america american canada mexico england france
+germany italy spain china japan india africa europe asia australia
+john mary michael david james robert william richard thomas charles joseph daniel matthew anthony mark paul steven andrew
+kenneth george joshua kevin brian edward ronald timothy jason jeffrey ryan jacob gary nicholas eric jonathan stephen
+larry justin scott brandon benjamin samuel gregory frank alexander raymond patrick jack dennis jerry tyler aaron
+jennifer linda elizabeth barbara susan jessica sarah karen lisa nancy betty margaret sandra ashley kimberly emily donna
+michelle carol amanda dorothy melissa deborah stephanie rebecca sharon laura cynthia kathleen amy angela shirley anna
