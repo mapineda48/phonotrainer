@@ -40,3 +40,9 @@ data/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Rust
+/target/
+
+# local data for development: parity dumps, exported models, test clips
+/.local/

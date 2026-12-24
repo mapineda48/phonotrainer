@@ -1,0 +1,19 @@
+[package]
+name = "pt-app"
+description = "The application: analysis pipeline, job queue and storage"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pt-domain.workspace = true
+pt-phonetics.workspace = true
+pt-dsp.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

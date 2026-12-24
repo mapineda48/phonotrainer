@@ -1,0 +1,113 @@
+//! What the application needs from the outside world.
+//!
+//! Each trait is implemented by one crate (`pt-asr`, `pt-onnx`, `pt-media`) and by the fakes the
+//! tests use. Calls block: the application runs them on threads of its own, one model at a time.
+
+use std::path::Path;
+
+use crate::{Audio, Emissions, Transcript, job::WhisperModel};
+
+/// How a long call reports back, and how it learns it should stop.
+pub trait Monitor: Sync {
+    /// Work done so far within the call, 0 to 1.
+    fn progress(&self, fraction: f32);
+
+    fn is_cancelled(&self) -> bool;
+
+    /// Call it between units of work: `checkpoint()?` ends the call once the user cancels.
+    fn checkpoint(&self) -> Result<(), PortError> {
+        if self.is_cancelled() {
+            Err(PortError::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// Reports nothing and never cancels.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Unmonitored;
+
+impl Monitor for Unmonitored {
+    fn progress(&self, _fraction: f32) {}
+
+    fn is_cancelled(&self) -> bool {
+        false
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum PortError {
+    /// The user cancelled: an order, not a failure.
+    #[error("cancelled")]
+    Cancelled,
+    /// Something this needs is not installed or not downloaded yet.
+    #[error("{what} is not available: {reason}")]
+    Unavailable { what: String, reason: String },
+    /// The input cannot be processed (a corrupt file, a file with no audio).
+    #[error("{0}")]
+    BadInput(String),
+    #[error("{context}")]
+    Failed {
+        context: String,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+}
+
+impl PortError {
+    pub fn failed(
+        context: impl Into<String>,
+        source: impl Into<Box<dyn std::error::Error + Send + Sync>>,
+    ) -> Self {
+        Self::Failed {
+            context: context.into(),
+            source: source.into(),
+        }
+    }
+}
+
+pub trait SpeechToText: Send {
+    /// `audio` is mono at [`crate::audio::ANALYSIS_RATE`]. The text is not post-processed.
+    fn transcribe(
+        &mut self,
+        audio: &Audio,
+        model: WhisperModel,
+        language: &str,
+        monitor: &dyn Monitor,
+    ) -> Result<Transcript, PortError>;
+}
+
+/// A CTC phone recognizer.
+pub trait PhoneRecognizer: Send {
+    /// Key written in the document (`timit61`).
+    fn engine(&self) -> &str;
+
+    fn model_id(&self) -> &str;
+
+    /// The labels of the emission columns, in order.
+    fn labels(&self) -> &[String];
+
+    /// `samples` is a mono excerpt at [`crate::audio::ANALYSIS_RATE`].
+    fn emissions(&mut self, samples: &[f32]) -> Result<Emissions, PortError>;
+}
+
+pub trait DialogueSeparator: Send {
+    fn model_id(&self) -> &str;
+
+    /// The dialogue of any media file, mono at [`crate::audio::ANALYSIS_RATE`].
+    fn separate(&mut self, media: &Path, monitor: &dyn Monitor) -> Result<Audio, PortError>;
+}
+
+pub trait MediaDecoder: Send + Sync {
+    /// The first audio track of `media`, downmixed to mono and resampled.
+    fn decode_mono(&self, media: &Path, sample_rate: u32) -> Result<Audio, PortError>;
+
+    /// Interleaved stereo in blocks, for tracks too long to hold in memory.
+    fn decode_stereo(
+        &self,
+        media: &Path,
+        sample_rate: u32,
+        on_block: &mut dyn FnMut(&[f32]) -> Result<(), PortError>,
+    ) -> Result<(), PortError>;
+}

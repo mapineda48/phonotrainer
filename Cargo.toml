@@ -1,0 +1,63 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.92"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/mapineda48/phonotrainer"
+publish = false
+
+# Every third-party version is chosen here; crates only say `workspace = true`.
+[workspace.dependencies]
+pt-domain = { path = "crates/domain" }
+pt-phonetics = { path = "crates/phonetics" }
+pt-dsp = { path = "crates/dsp" }
+pt-asr = { path = "crates/asr" }
+pt-onnx = { path = "crates/onnx" }
+pt-media = { path = "crates/media" }
+pt-app = { path = "crates/app" }
+
+clap = { version = "4", features = ["derive"] }
+hound = "3.5"
+indexmap = { version = "2", features = ["serde"] }
+ndarray = "0.17"
+ort = "=2.0.0-rc.15"
+rayon = "1"
+realfft = "3.5"
+rubato = "5"
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+ts-rs = { version = "12", features = ["no-serde-warnings"] }
+whisper-rs = "0.16"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+dbg_macro = "deny"
+todo = "deny"
+print_stdout = "warn"
+print_stderr = "warn"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
