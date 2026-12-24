@@ -309,6 +309,21 @@ fn coverage_goes_from_the_first_phone_to_the_last() {
     assert!(!alone(business, NARROW).low_confidence);
 }
 
+/// Whisper sometimes gives a word no time at all, and its two t's are then equal in everything. The
+/// previous application took the last for the first and lost the label.
+#[test]
+fn equal_phones_are_told_apart_by_their_position() {
+    let treat = Said {
+        canonical: phones_at("t ɹ i t", 0.0, 0.0),
+        end: 0.0,
+        ..said("treat", "", "t ɹ i ʔ")
+    };
+    assert_eq!(
+        alone(treat, NARROW).phenomena,
+        BTreeSet::from([Glottalization])
+    );
+}
+
 // Weak forms.
 
 #[test]
