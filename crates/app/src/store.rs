@@ -14,7 +14,8 @@ const DOCUMENT: &str = "analysis.json";
 const REVIEW: &str = "review.json";
 
 /// The recordings kept next to a document.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Track {
     /// The recording as it was, for playback.
     Mix,
