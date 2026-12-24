@@ -10,6 +10,9 @@ pub mod notices;
 pub mod numerals;
 pub mod timit;
 
+#[cfg(test)]
+mod parity;
+
 /// Data built into the program is not what this version reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("the {0} is damaged or of another version")]
