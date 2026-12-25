@@ -62,3 +62,4 @@ gradlew text eol=lf
 *.safetensors binary
 *.gpg binary
 *.sig binary
+*.der binary
