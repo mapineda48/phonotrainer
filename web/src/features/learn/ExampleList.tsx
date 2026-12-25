@@ -11,7 +11,7 @@ import { Ipa, TextLink } from "../../ui";
 import { clipPadding, displayWord, stripStress } from "./corpus";
 
 interface Props {
-  examples: readonly (Occurrence & { job_id: string })[];
+  examples: readonly Occurrence[];
   /** The phenomenon being taught: decides whether the clip runs into the next word. */
   phenomenon?: string;
   /** Accessible name of the list. */

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import type { PitchContour, TakeObservation } from "../../../../types";
+import type { PitchContour, Observation } from "../../../../types";
 import {
+  canRecord,
   comparisonSummary,
   fmtClock,
   fmtSt,
   groupObservations,
-  isLoopback,
   levelOf,
   levelPercent,
   levelWord,
@@ -14,13 +14,11 @@ import {
   micProblem,
   nativeSummary,
   pickMimeType,
-  privacyCopy,
-  recordingSupport,
   takeGainDb,
   takeRange,
 } from "./recording";
 
-const obs = (key: TakeObservation["key"], kind: TakeObservation["kind"], text = `${key} ${kind}`): TakeObservation => ({
+const obs = (key: Observation["key"], kind: Observation["kind"], text = `${key} ${kind}`): Observation => ({
   key,
   kind,
   native: null,
@@ -55,22 +53,20 @@ function contour(over: Partial<PitchContour> = {}): PitchContour {
 describe("support", () => {
   const win = (over: Record<string, unknown>) =>
     ({
-      isSecureContext: true,
       navigator: { mediaDevices: { getUserMedia: () => undefined } },
       MediaRecorder: function MediaRecorder() {},
       ...over,
     }) as unknown as Window & typeof globalThis;
 
-  it("needs a secure context, getUserMedia and MediaRecorder", () => {
-    expect(recordingSupport(win({}))).toBe("ok");
-    expect(recordingSupport(win({ isSecureContext: false }))).toBe("insecure");
-    expect(recordingSupport(win({ MediaRecorder: undefined }))).toBe("unsupported");
-    expect(recordingSupport(win({ navigator: {} }))).toBe("unsupported");
+  it("needs getUserMedia and MediaRecorder", () => {
+    expect(canRecord(win({}))).toBe(true);
+    expect(canRecord(win({ MediaRecorder: undefined }))).toBe(false);
+    expect(canRecord(win({ navigator: {} }))).toBe(false);
   });
 
-  it("picks the first container the server reads that the browser records", () => {
+  it("picks the first container the web view records", () => {
     expect(pickMimeType((t) => t.startsWith("audio/webm"))).toBe("audio/webm;codecs=opus");
-    expect(pickMimeType((t) => t === "audio/mp4")).toBe("audio/mp4"); // Safari
+    expect(pickMimeType((t) => t === "audio/mp4")).toBe("audio/mp4"); // WebKit
     expect(pickMimeType(() => false)).toBeUndefined();
     expect(pickMimeType(undefined)).toBeUndefined();
   });
@@ -97,24 +93,14 @@ describe("problems", () => {
     expect(micProblem(undefined)).toBe("other");
   });
 
-  it("has plain copy for every server code", () => {
+  it("has plain copy for every reason", () => {
     expect(measureCopy("no_voice", "", 30).title).toBe("We couldn't hear a voice");
     expect(measureCopy("too_long", "", 30).body).toBe("Takes stop at 30 seconds.");
     expect(measureCopy("undecodable", "bad file", 30).body).toContain("bad file");
-    expect(measureCopy(null, "connection refused", 30)).toEqual({
+    expect(measureCopy("storage", "The files of this analysis cannot be read.", 30)).toEqual({
       title: "Couldn't measure the take",
-      body: "connection refused",
+      body: "The files of this analysis cannot be read.",
     });
-  });
-});
-
-describe("privacy", () => {
-  it("only says 'on this computer' when the server is", () => {
-    for (const host of ["localhost", "tauri.localhost", "127.0.0.1", "127.1.2.3", "::1", "[::1]"]) expect(isLoopback(host)).toBe(true);
-    for (const host of ["192.168.1.5", "phono.example", "127.0.0.1.example", "localhost.example"]) expect(isLoopback(host)).toBe(false);
-    expect(privacyCopy("127.0.0.1").strong).toBe("Stays on this computer.");
-    expect(privacyCopy("192.168.1.5").strong).toContain("192.168.1.5");
-    expect(privacyCopy("192.168.1.5").rest).toContain("nothing is saved");
   });
 });
 

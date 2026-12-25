@@ -1,21 +1,15 @@
-/** Record yourself — the pure parts: browser support, microphone settings, the input
- *  level, the copy for every problem, the privacy line and how the server's observations
- *  are grouped. Nothing here touches the microphone; useRecorder does. */
+/** Record yourself — the pure parts: support, microphone settings, the input level, the copy
+ *  for every problem and how the observations are grouped. Nothing here touches the
+ *  microphone; useRecorder does. */
 
-import type { PitchContour, TakeObservation, TakePitchContour } from "../../../../types";
+import type { ErrorCode } from "../../../../bindings";
+import type { PitchContour, Observation, Take } from "../../../../types";
 
 /* ---- support ------------------------------------------------------------------------ */
 
-export type Support = "ok" | "insecure" | "unsupported";
-
-/** Recording needs a secure context (127.0.0.1 and localhost count), getUserMedia and
- *  MediaRecorder. */
-export function recordingSupport(win: Window & typeof globalThis = window): Support {
-  const hasApis =
-    typeof win.navigator?.mediaDevices?.getUserMedia === "function" && typeof win.MediaRecorder === "function";
-  // browsers hide mediaDevices altogether outside a secure context
-  if (!win.isSecureContext) return "insecure";
-  return hasApis ? "ok" : "unsupported";
+/** The web view of some systems has no microphone or no recorder. */
+export function canRecord(win: Window & typeof globalThis = window): boolean {
+  return typeof win.navigator?.mediaDevices?.getUserMedia === "function" && typeof win.MediaRecorder === "function";
 }
 
 /** Raw input: noise suppression and automatic gain damage quiet voicing and the pitch
@@ -24,7 +18,7 @@ export const MIC_CONSTRAINTS: MediaStreamConstraints = {
   audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
 };
 
-/** What the server reads: WebM/Opus (Chrome, Firefox), Ogg/Opus, MP4/AAC (Safari). */
+/** What web views record: WebM/Opus (WebView2), Ogg/Opus, MP4/AAC (WebKit). */
 const PREFERRED_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"];
 
 export function pickMimeType(isTypeSupported: ((type: string) => boolean) | undefined): string | undefined {
@@ -100,7 +94,7 @@ export function micProblem(error: unknown): MicProblem {
 export const MIC_COPY: Record<MicProblem, Copy> = {
   blocked: {
     title: "Microphone blocked",
-    body: "Your browser blocked the microphone for this page. Click the icon at the left of the address bar, allow the microphone, then press Try again.",
+    body: "Your system doesn't let PhonoTrainer use the microphone. In Windows, open Settings › Privacy & security › Microphone and let desktop apps use it, then press Try again.",
   },
   "no-device": {
     title: "No microphone found",
@@ -112,12 +106,14 @@ export const MIC_COPY: Record<MicProblem, Copy> = {
   },
   other: {
     title: "The microphone didn't start",
-    body: "The browser couldn't open the microphone. Press Try again; if it keeps failing, reload the page.",
+    body: "Press Try again; if it keeps failing, restart PhonoTrainer.",
   },
 };
 
-/** The server's `code` (or none, for a network error) → copy. */
-export function measureCopy(code: string | null, detail: string, maxSeconds: number): Copy {
+/** Why a take was not measured: what the application answered, or that it was never sent. */
+export type TakeProblem = ErrorCode | "empty" | "undecodable";
+
+export function measureCopy(code: TakeProblem, detail: string, maxSeconds: number): Copy {
   switch (code) {
     case "no_voice":
       return {
@@ -128,44 +124,12 @@ export function measureCopy(code: string | null, detail: string, maxSeconds: num
       return { title: "That was very short", body: "Record the whole word or phrase." };
     case "too_long":
       return { title: "Too long", body: `Takes stop at ${Math.round(maxSeconds)} seconds.` };
-    case "too_large":
-    case "unsupported_type":
     case "undecodable":
     case "empty":
-      return {
-        title: "Couldn't read the recording",
-        body: `This browser recorded in a format PhonoTrainer couldn't read (${detail}).`,
-      };
-    case "ffmpeg_missing":
-      return {
-        title: "Can't measure recordings",
-        body: "ffmpeg isn't installed on this computer; PhonoTrainer needs it to read recordings.",
-      };
+      return { title: "Couldn't read the recording", body: `Record it again (${detail}).` };
     default:
       return { title: "Couldn't measure the take", body: detail };
   }
-}
-
-/* ---- privacy ------------------------------------------------------------------------ */
-
-export function isLoopback(hostname: string): boolean {
-  const host = hostname.replace(/^\[|\]$/g, "");
-  // The desktop application's pages are at tauri.localhost: the whole domain is this machine.
-  return host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127(\.\d{1,3}){3}$/.test(host);
-}
-
-/** The privacy line has to stay true: "on this computer" only when the server is. */
-export function privacyCopy(hostname: string): { strong: string; rest: string } {
-  if (isLoopback(hostname)) {
-    return {
-      strong: "Stays on this computer.",
-      rest: "PhonoTrainer measures your recording on this machine and deletes it right away; nothing is saved. You can replay it until you leave this word.",
-    };
-  }
-  return {
-    strong: `Sent only to the PhonoTrainer server at ${hostname},`,
-    rest: "measured there and deleted right away; nothing is saved. You can replay it until you leave this word.",
-  };
 }
 
 /* ---- the comparison ---------------------------------------------------------------- */
@@ -174,13 +138,13 @@ const DIFFER = new Set(["mismatch", "different", "narrower", "wider", "longer", 
 const ALIKE = new Set(["match", "same", "similar"]);
 
 export interface ObservationGroups {
-  differ: TakeObservation[];
-  alike: TakeObservation[];
-  unmeasured: TakeObservation[];
+  differ: Observation[];
+  alike: Observation[];
+  unmeasured: Observation[];
 }
 
-/** Group by what the server says (`kind`), keeping its order. Never a verdict. */
-export function groupObservations(observations: TakeObservation[]): ObservationGroups {
+/** Group by their `kind`, keeping their order. Never a verdict. */
+export function groupObservations(observations: Observation[]): ObservationGroups {
   return {
     differ: observations.filter((o) => DIFFER.has(o.kind)),
     alike: observations.filter((o) => ALIKE.has(o.kind)),
@@ -189,7 +153,7 @@ export function groupObservations(observations: TakeObservation[]): ObservationG
 }
 
 /** The chart's summary: how each one ends and where it peaks. */
-export function comparisonSummary(observations: TakeObservation[]): string {
+export function comparisonSummary(observations: Observation[]): string {
   const said = observations
     .filter((o) => (o.key === "ending" || o.key === "peak") && o.kind !== "unmeasured")
     .map((o) => o.text);
@@ -221,7 +185,7 @@ function maxDbInSpeech(contour: PitchContour): number | null {
   if (!contour.speech) return null;
   let best: number | null = null;
   for (const [t, , , db] of contour.track) {
-    if (db === null || t < contour.speech.start || t > contour.speech.end) continue;
+    if (t < contour.speech.start || t > contour.speech.end) continue;
     if (best === null || db > best) best = db;
   }
   return best;
@@ -238,7 +202,7 @@ export function takeGainDb(native: PitchContour, take: PitchContour): number {
 export const TAKE_MARGIN_S = 0.15;
 
 /** The part of the take to play: the speech plus a margin, or all of it. */
-export function takeRange(take: TakePitchContour | null, seconds: number): { start: number; end: number } {
+export function takeRange(take: Take | null, seconds: number): { start: number; end: number } {
   if (!take?.speech) return { start: 0, end: seconds };
   return {
     start: Math.max(0, take.speech.start - TAKE_MARGIN_S),

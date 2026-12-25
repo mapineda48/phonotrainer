@@ -1,5 +1,5 @@
 /** Record yourself: the whole flow with a fake microphone (getUserMedia +
- *  MediaRecorder), a fake server (fetch) and a fake player for the original. */
+ *  MediaRecorder), a fake application and a fake player for the original. */
 
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -8,8 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Clock } from "../../../../player/clock";
 import { expectNoAxeViolations } from "../../../../test/axe";
 import { analysis, fakePlayer, reference } from "../../../../test/fixtures";
+import { insideDesktop } from "../../../../test/desktop";
 import { renderPage } from "../../../../test/render";
-import type { NativePitchContour, PitchFrame, Reference, TakeComparison } from "../../../../types";
+import type { NativeContour, ContourPoint, Reference, TakeComparison } from "../../../../types";
 import { PracticeStep } from "../PracticeStep";
 import { RecordPanel, type OriginalPlayer } from "./RecordPanel";
 
@@ -55,8 +56,8 @@ class FakeMediaRecorder {
 
 const SPAN = { start: 0.4, end: 1.2 };
 
-function frames(from: number, to: number, st: (t: number) => number | null): PitchFrame[] {
-  const out: PitchFrame[] = [];
+function frames(from: number, to: number, st: (t: number) => number | null): ContourPoint[] {
+  const out: ContourPoint[] = [];
   for (let t = from; t <= to + 1e-9; t += 0.01) {
     const value = st(t);
     out.push([Math.round(t * 100) / 100, value === null ? null : 200, value, 70]);
@@ -64,7 +65,7 @@ function frames(from: number, to: number, st: (t: number) => number | null): Pit
   return out;
 }
 
-const native: NativePitchContour = {
+const native: NativeContour = {
   start: 0.4,
   end: 1.2,
   speech: { start: 0.45, end: 1.15 },
@@ -131,27 +132,38 @@ const comparison: TakeComparison = {
   },
 };
 
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+/** What the application answers to a take. It throws as Rust fails: `{ code, message }`. */
+type Reply = () => unknown;
+
+function installApplication(compare: Reply = () => comparison) {
+  const answer = vi.fn((command: string, _args: unknown): unknown => {
+    if (command === "contour") return native;
+    if (command === "compare_take") return compare();
+    throw new Error(`unexpected ${command}`);
+  });
+  insideDesktop(answer);
+  return answer;
 }
 
-type Reply = () => Response | Promise<Response>;
+const takesSent = (answer: ReturnType<typeof installApplication>) =>
+  answer.mock.calls.filter(([command]) => command === "compare_take").map(([, body]) => body);
 
-function installServer(compare: Reply = () => json(comparison)) {
-  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-    if (url.startsWith("/api/jobs/job1/contour")) return json(native);
-    if (url === "/api/jobs/job1/compare" && init?.method === "POST") return compare();
-    return json({ detail: `unexpected ${url}` }, 404);
+/** Decodes any recording as two channels of two samples. */
+class FakeOfflineAudioContext {
+  static decode = async (_data: ArrayBuffer): Promise<unknown> => ({
+    length: 2,
+    numberOfChannels: 2,
+    sampleRate: 16_000,
+    getChannelData: (channel: number) => Float32Array.from(channel ? [0.5, 0] : [0, -1]),
   });
-  vi.stubGlobal("fetch", fetchMock);
-  return fetchMock;
+  decodeAudioData = (data: ArrayBuffer) => FakeOfflineAudioContext.decode(data);
 }
 
 function installMic(getUserMedia: () => Promise<unknown> = async () => new FakeStream()) {
   const spy = vi.fn(getUserMedia);
-  Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: spy } });
   vi.stubGlobal("MediaRecorder", FakeMediaRecorder);
+  vi.stubGlobal("OfflineAudioContext", FakeOfflineAudioContext);
   return spy;
 }
 
@@ -188,10 +200,9 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: undefined });
-  Object.defineProperty(window, "isSecureContext", { configurable: true, value: false });
 });
 
-/** Let a second of "speech" go by (takes under 0.25 s are refused before upload). */
+/** Let a second of "speech" go by (takes under 0.25 s are not even sent). */
 async function speak(seconds = 1) {
   await act(async () => {
     vi.advanceTimersByTime(seconds * 1000);
@@ -207,31 +218,20 @@ async function recordWithoutLeadIn(user: ReturnType<typeof userEvent.setup>) {
 /* ---- tests ------------------------------------------------------------------------ */
 
 describe("Record yourself — availability and privacy", () => {
-  it("says so plainly when the browser cannot record, and offers no button", () => {
-    installServer();
-    Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
+  it("says so plainly when there is no way to record, and offers no button", () => {
+    installApplication();
     renderPanel();
     expect(screen.getByText("Recording isn't available here")).toBeInTheDocument();
-    expect(screen.getByText(/doesn't let pages use the microphone/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Record/ })).toBeNull();
   });
 
-  it("outside a secure context, explains where it does work", () => {
-    installServer();
-    installMic();
-    Object.defineProperty(window, "isSecureContext", { configurable: true, value: false });
-    renderPanel();
-    expect(screen.getByText(/http:\/\/127\.0\.0\.1 or http:\/\/localhost/)).toBeInTheDocument();
-  });
-
-  it("before recording: the privacy line, the permission note and the original's pitch", async () => {
-    installServer();
+  it("before recording: the privacy line and the original's pitch", async () => {
+    installApplication();
     installMic();
     renderPanel({ single: true });
     expect(screen.getByRole("heading", { level: 4, name: "Record yourself" })).toBeInTheDocument();
     expect(screen.getByText("Stays on this computer.")).toBeInTheDocument();
-    expect(screen.getByText(/deletes it right away; nothing is saved/)).toBeInTheDocument();
-    expect(screen.getByText(/your browser will ask to use the microphone/)).toBeInTheDocument();
+    expect(screen.getByText(/measured in memory and never saved/)).toBeInTheDocument();
     expect(screen.getByText(/Pitch shapes need a few syllables/)).toBeInTheDocument();
     expect(await screen.findByRole("heading", { level: 5, name: "The original's pitch" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "The pitch peaks early and falls at the end." })).toBeInTheDocument();
@@ -241,7 +241,7 @@ describe("Record yourself — availability and privacy", () => {
 
 describe("Record yourself — the flow", () => {
   it("asks, records, measures and describes; the microphone is released after the take", async () => {
-    const fetchMock = installServer();
+    const answer = installApplication();
     let grant: (stream: FakeStream) => void = () => undefined;
     installMic(() => new Promise((resolve) => (grant = resolve)));
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -250,8 +250,7 @@ describe("Record yourself — the flow", () => {
     await user.click(screen.getByRole("switch", { name: "Play the original first" }));
     await user.click(mainButton(/^Record/));
     expect(mainButton(/^Cancel/)).toBeInTheDocument();
-    expect(screen.getByText(/Your browser is asking whether PhonoTrainer may use it/)).toBeInTheDocument();
-    expect(status()).toHaveTextContent("Waiting for microphone permission");
+    expect(status()).toHaveTextContent("Waiting for the microphone");
 
     const stream = new FakeStream();
     await act(async () => grant(stream));
@@ -264,12 +263,9 @@ describe("Record yourself — the flow", () => {
     expect(await screen.findByRole("heading", { level: 5, name: "Your pitch and the original's" })).toBeInTheDocument();
     expect(stream.tracks[0].stop).toHaveBeenCalled();
 
-    const [url, init] = fetchMock.mock.calls.find(([u]) => u === "/api/jobs/job1/compare")!;
-    expect(url).toBe("/api/jobs/job1/compare");
-    const form = init!.body as FormData;
-    expect(form.get("start")).toBe("0.400");
-    expect(form.get("end")).toBe("1.200");
-    expect((form.get("file") as File).type).toBe("audio/webm;codecs=opus");
+    // one channel, the mean of the two that were recorded
+    const [body] = takesSent(answer) as Uint8Array<ArrayBuffer>[];
+    expect([...new Float32Array(body.buffer)]).toEqual([0.25, -0.5]);
 
     expect(status()).toHaveTextContent("Comparison ready. The original falls at the end; yours rises.");
     const differ = screen.getByRole("list", { name: "How they differ" });
@@ -285,7 +281,7 @@ describe("Record yourself — the flow", () => {
   });
 
   it("plays the original first, then records when it ends", async () => {
-    installServer();
+    installApplication();
     installMic();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     // a 60 s clip: the listening window can't run out while the test looks at it
@@ -304,8 +300,8 @@ describe("Record yourself — the flow", () => {
     expect(original.stop).toHaveBeenCalled(); // the speed is given back before the mic listens
   });
 
-  it("stops by itself at the server's limit and says why", async () => {
-    installServer();
+  it("stops by itself at the time limit and says why", async () => {
+    installApplication();
     installMic();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderPanel({
@@ -324,7 +320,7 @@ describe("Record yourself — the flow", () => {
   });
 
   it("works from the keyboard: R records and stops, Esc cancels and keeps nothing", async () => {
-    const fetchMock = installServer();
+    const answer = installApplication();
     installMic();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderPanel();
@@ -346,11 +342,11 @@ describe("Record yourself — the flow", () => {
     });
     await user.keyboard("R");
     await screen.findByRole("heading", { level: 5, name: "Your pitch and the original's" });
-    expect(fetchMock.mock.calls.filter(([u]) => u === "/api/jobs/job1/compare")).toHaveLength(1);
+    expect(takesSent(answer)).toHaveLength(1);
   });
 
   it("while the microphone is open, the clip's playback keys do nothing", async () => {
-    installServer();
+    installApplication();
     installMic();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderPanel();
@@ -365,7 +361,7 @@ describe("Record yourself — the flow", () => {
 
 describe("Record yourself — honest problems", () => {
   it("a blocked microphone says how to allow it", async () => {
-    installServer();
+    installApplication();
     installMic(async () => {
       throw new DOMException("Permission denied", "NotAllowedError");
     });
@@ -373,13 +369,13 @@ describe("Record yourself — honest problems", () => {
     renderPanel();
     await user.click(mainButton(/^Record/));
     await waitFor(() => expect(visible("Microphone blocked")).toHaveLength(1));
-    expect(screen.getByText(/allow the microphone, then press Try again/)).toBeInTheDocument();
+    expect(screen.getByText(/let desktop apps use it, then press Try again/)).toBeInTheDocument();
     expect(mainButton(/^Try again/)).toBeInTheDocument();
     expect(status()).toHaveTextContent("Microphone blocked");
   });
 
   it("no microphone at all", async () => {
-    installServer();
+    installApplication();
     installMic(async () => {
       throw new DOMException("none", "NotFoundError");
     });
@@ -390,7 +386,9 @@ describe("Record yourself — honest problems", () => {
   });
 
   it("a take with no voice can still be played back to hear what went wrong", async () => {
-    installServer(() => json({ detail: "no voice could be heard in the recording", code: "no_voice" }, 422));
+    installApplication(() => {
+      throw { code: "no_voice", message: "No voice could be heard in the recording.", components: [] };
+    });
     installMic();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderPanel();
@@ -403,6 +401,22 @@ describe("Record yourself — honest problems", () => {
   });
 });
 
+describe("Record yourself — a recording that cannot be read", () => {
+  it("is not sent, and says so", async () => {
+    const answer = installApplication();
+    installMic();
+    vi.spyOn(FakeOfflineAudioContext, "decode").mockRejectedValue(new DOMException("no sound in it", "EncodingError"));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderPanel();
+    await recordWithoutLeadIn(user);
+    await speak();
+    await user.click(mainButton(/^Stop/));
+    await waitFor(() => expect(visible("Couldn't read the recording")).toHaveLength(1));
+    expect(takesSent(answer)).toEqual([]);
+    vi.mocked(FakeOfflineAudioContext.decode).mockRestore();
+  });
+});
+
 describe("Record yourself — listening and the chart", () => {
   async function toResult(user: ReturnType<typeof userEvent.setup>) {
     await recordWithoutLeadIn(user);
@@ -412,7 +426,7 @@ describe("Record yourself — listening and the chart", () => {
   }
 
   it("A/B: the original through the player, yours from memory, one at a time", async () => {
-    installServer();
+    installApplication();
     installMic();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { original } = renderPanel();
@@ -433,7 +447,7 @@ describe("Record yourself — listening and the chart", () => {
   });
 
   it("Alternate plays original, yours, original… and says which", async () => {
-    installServer();
+    installApplication();
     installMic();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { original } = renderPanel({ original: fakeOriginal(60_000) });
@@ -453,7 +467,7 @@ describe("Record yourself — listening and the chart", () => {
   });
 
   it("tells the lines apart without color: style, markers, labels, legend and a table", async () => {
-    installServer();
+    installApplication();
     installMic();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderPanel();
@@ -491,7 +505,7 @@ describe("Record yourself — listening and the chart", () => {
   });
 
   it("Discard forgets the take and gives focus back to Record", async () => {
-    installServer();
+    installApplication();
     installMic();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderPanel();
@@ -503,7 +517,7 @@ describe("Record yourself — listening and the chart", () => {
   });
 
   it("has no axe violations before and after a take", async () => {
-    installServer();
+    installApplication();
     installMic();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { container } = renderPanel();
@@ -517,7 +531,7 @@ describe("Record yourself — listening and the chart", () => {
 
 describe("Record yourself — inside the Practice step", () => {
   it("plays the original at normal speed, gives the speed back, and silences shadowing while recording", async () => {
-    installServer();
+    installApplication();
     installMic();
     const player = fakePlayer({ rate: 0.75 });
     // a 5.9 s phrase (still "the whole phrase": ≤ 6 s), so the listening window is wide
@@ -542,7 +556,7 @@ describe("Record yourself — inside the Practice step", () => {
   });
 
   it("without the analysis id there is nothing to compare against: no recording", () => {
-    installServer();
+    installApplication();
     installMic();
     const segment = analysis.segments[0];
     renderPage(<PracticeStep word={segment.words[1]} next={null} segment={segment} canPlay />, { player: fakePlayer() });

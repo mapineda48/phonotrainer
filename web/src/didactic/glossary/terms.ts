@@ -1,7 +1,7 @@
 /** General terms. Keys are plain kebab-case: <Explain term="weak-form">.
  *  IPA symbols live in ipa.ts (keys "ipa:<symbol>") and metrics in metrics.ts (keys
  *  "metric:<name>"). Phenomenon explanations are NOT here: they come from
- *  /api/reference (<Explain phenomenon="flapping">). */
+ *  the reference (<Explain phenomenon="flapping">). */
 
 import { paths } from "../../paths";
 import type { Glossary } from "./types";

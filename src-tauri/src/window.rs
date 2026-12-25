@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use tauri::{
-    App, DragDropEvent, Runtime, Url, WebviewWindowBuilder, WindowEvent, webview::NewWindowResponse,
+    App, DragDropEvent, Runtime, Url, WebviewWindowBuilder, WindowEvent,
+    webview::{NewWindowResponse, PermissionKind, PermissionResponse},
 };
 
 use crate::{
@@ -23,6 +24,7 @@ pub(crate) fn open<R: Runtime>(app: &App<R>, state: &Arc<AppState>) -> tauri::Re
                 open_in_browser(&url);
                 NewWindowResponse::Deny
             })
+            .on_permission_request(|_, kind| answer_to(&kind))
             .build()?;
         let state = Arc::clone(state);
         window.on_window_event(move |event| {
@@ -53,6 +55,17 @@ fn is_ours(url: &Url, dev_url: Option<&Url>) -> bool {
         "tauri" => true,
         "http" | "https" if url.host_str() == Some("tauri.localhost") => true,
         _ => dev_url.is_some_and(|dev| dev.origin() == url.origin()),
+    }
+}
+
+/// What the page may use. It is always the interface ([`is_ours`]), and it opens the microphone
+/// only when the learner presses Record. The question of the web view is not shown because it
+/// would ask on behalf of an address nobody knows, and a "Block" there could not be undone. The
+/// system still has the last word on the microphone.
+fn answer_to(kind: &PermissionKind) -> PermissionResponse {
+    match kind {
+        PermissionKind::Microphone => PermissionResponse::Allow,
+        _ => PermissionResponse::Deny,
     }
 }
 

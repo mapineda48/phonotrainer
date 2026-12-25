@@ -5,9 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
 import { expectNoAxeViolations } from "../../test/axe";
 import { phoneScreen } from "../../test/media";
-import { metrics } from "../../test/fixtures";
+import { metrics as measured } from "../../test/fixtures";
 import { fullReference, renderPage } from "../../test/render";
-import type { CorpusMetrics, Occurrence } from "../../types";
+import type { CorpusAnalysis, CorpusMetrics, CorpusReduction, CorpusSummary, Occurrence } from "../../types";
 import { InsightsPage } from ".";
 import { takeaways } from "./ReductionSection";
 
@@ -21,12 +21,12 @@ vi.mock("../../api", async (importOriginal) => {
       corpusAnalyses: vi.fn(),
       corpusOccurrences: vi.fn(),
       corpusVariants: vi.fn(),
-      corpusMetrics: vi.fn(),
+      corpusReduction: vi.fn(),
     },
   };
 });
 
-const stats = {
+const stats: CorpusSummary = {
   analyses: 3,
   sources: 2,
   materials: 1,
@@ -39,15 +39,21 @@ const stats = {
     { phenomenon: "flapping", count: 18, analyses: 2 },
   ],
   top_words: [{ word: "to", count: 12 }],
+  pending: 0,
 };
 
-const analyses = [
+const words = { ...measured.words, no_canonical: 0 };
+
+/** The same measures, of several analyses. */
+const metrics: CorpusMetrics = { ...measured, words, analyses: 3, rules: [4], mixed_rules: false };
+
+const analyses: CorpusAnalysis[] = [
   { id: "/tmp/out", job_id: "job1", source: "ep1.webm", duration: 42.7, words: 182, segments: 27,
     attraction: false, duplicate_source: true, indexed_at: "2026-07-26T18:00:00+00:00",
-    metrics: { ...metrics, engine: "timit61" } },
+    phone_model: "timit61", metrics: { ...measured, words, rules: 4 } },
   { id: "/tmp/out_esp", job_id: "job2", source: "ep1.webm", duration: 42.7, words: 182, segments: 27,
     attraction: false, duplicate_source: true, indexed_at: "2026-07-26T18:01:00+00:00",
-    metrics: { ...metrics, engine: "espeak" } },
+    phone_model: "espeak", metrics: { ...measured, words, rules: 4, engine: "espeak" } },
 ];
 
 const occurrence: Occurrence = {
@@ -78,7 +84,7 @@ const recognizeOnly: Occurrence = {
   ...occurrence, word_idx: 5, word: "ten", realized_ipa: "tɛm", phenomena: ["place_assimilation"],
 };
 
-const corpusMetrics = (overrides: Partial<CorpusMetrics> = {}): CorpusMetrics => ({
+const corpusReduction = (overrides: Partial<CorpusReduction> = {}): CorpusReduction => ({
   analyses: 3,
   materials: 2,
   measured: 3,
@@ -93,7 +99,7 @@ function setup(path = "/insights") {
 }
 
 beforeEach(() => {
-  vi.mocked(api.corpusMetrics).mockRejectedValue(new Error("not there"));
+  vi.mocked(api.corpusReduction).mockRejectedValue(new Error("not there"));
   vi.mocked(api.corpusStats).mockResolvedValue(stats);
   vi.mocked(api.corpusAnalyses).mockResolvedValue({ items: analyses });
   vi.mocked(api.corpusOccurrences).mockResolvedValue({
@@ -136,6 +142,23 @@ describe("InsightsPage — the corpus at a glance", () => {
     setup();
     expect(await screen.findByText(/Your corpus is empty/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "New analysis" })).toHaveAttribute("href", "/new");
+  });
+
+  it("while the corpus is being filled it says so, and reads it again until it is whole", async () => {
+    const filling = { ...stats, analyses: 0, phenomena: [], top_words: [], pending: 3 };
+    vi.mocked(api.corpusStats)
+      .mockResolvedValueOnce(filling)
+      .mockResolvedValueOnce({ ...stats, analyses: 1, pending: 2 });
+    setup();
+    expect(await screen.findByText(/Adding your analyses to the corpus/)).toBeInTheDocument();
+    expect(screen.queryByText(/Your corpus is empty/)).toBeNull();
+
+    expect(await screen.findByText(/2 analyses are still being added/, {}, { timeout: 3000 })).toBeInTheDocument();
+    vi.mocked(api.corpusOccurrences).mockClear();
+
+    expect(await screen.findByText(/3 analyses of 1 recording/, {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.queryByText(/still being added/)).toBeNull();
+    await waitFor(() => expect(api.corpusOccurrences).toHaveBeenCalled());
   });
 });
 
@@ -258,12 +281,12 @@ describe("InsightsPage — occurrences", () => {
     );
   });
 
-  it("is honest about words it cannot compare or open", async () => {
+  it("is honest about words it cannot compare", async () => {
     vi.mocked(api.corpusOccurrences).mockResolvedValue({
       phenomenon: null, word: "9", total: 2,
       items: [
         { ...occurrence, word: "9", dict_ipa: "", canonical_ipa: "", phenomena: [], low_confidence: true },
-        { ...occurrence, word_idx: 7, word: "cliword", job_id: null, too_short: true },
+        { ...occurrence, word_idx: 7, word: "quick", too_short: true },
       ],
     });
     setup();
@@ -271,10 +294,8 @@ describe("InsightsPage — occurrences", () => {
     expect(within(numeral).getByText("no dictionary form")).toBeInTheDocument();
     expect(within(numeral).getByText(/low confidence/)).toBeInTheDocument();
 
-    const cli = screen.getByRole("rowheader", { name: /cliword/ }).closest("tr")!;
-    expect(within(cli).getByText(/Indexed from the command line/)).toBeInTheDocument();
-    expect(within(cli).queryByRole("link")).toBeNull();
-    expect(within(cli).getByText(/very short/)).toBeInTheDocument();
+    const quick = screen.getByRole("rowheader", { name: /quick/ }).closest("tr")!;
+    expect(within(quick).getByText(/very short/)).toBeInTheDocument();
   });
 
   it("a long list grows on demand instead of rendering every row at once", async () => {
@@ -304,12 +325,12 @@ describe("InsightsPage on a narrow screen", () => {
     phoneScreen();
     vi.mocked(api.corpusOccurrences).mockResolvedValue({
       phenomenon: null, word: null, total: 2,
-      items: [occurrence, { ...occurrence, word_idx: 7, word: "cliword", job_id: null, phenomena: ["linking"] }],
+      items: [occurrence, { ...occurrence, word_idx: 7, word: "meet", phenomena: ["linking"] }],
     });
     const { container } = setup();
     const list = await screen.findByRole("list", { name: /Occurrences, most different/ });
     expect(screen.queryByRole("table", { name: /Occurrences/ })).toBeNull();
-    const [better, cli] = within(list).getAllByRole("listitem");
+    const [better, meet] = within(list).getAllByRole("listitem");
 
     // the same facts as a table row: the word, dictionary → heard, the changes, where
     expect(within(better).getByText("Dictionary:")).toBeInTheDocument();
@@ -321,17 +342,15 @@ describe("InsightsPage on a narrow screen", () => {
       "href",
       "/analysis/job1/w/4/2?from=insights",
     );
-    expect(within(cli).getByText(/cliword/)).toBeInTheDocument();
-    expect(within(cli).getByText(/‿you/)).toBeInTheDocument();
-    expect(within(cli).getByText(/Indexed from the command line/)).toBeInTheDocument();
-    expect(within(cli).queryByRole("link")).toBeNull();
+    expect(within(meet).getByText(/meet/)).toBeInTheDocument();
+    expect(within(meet).getByText(/‿you/)).toBeInTheDocument();
     await expectNoAxeViolations(container);
   });
 });
 
 describe("InsightsPage — how reduced is what you hear", () => {
   it("each measure stands next to the published figure and its source", async () => {
-    vi.mocked(api.corpusMetrics).mockResolvedValue(corpusMetrics());
+    vi.mocked(api.corpusReduction).mockResolvedValue(corpusReduction());
     setup();
 
     const meter = await screen.findByRole("meter", { name: /Words that differ from the dictionary, TIMIT-61/ });
@@ -341,8 +360,8 @@ describe("InsightsPage — how reduced is what you hear", () => {
 
   it("one engine at a time, never added up; the table shows them side by side", async () => {
     const espeak = { ...metrics, engine: "espeak", deviate: { count: 42, of: 100, pct: 42 } };
-    vi.mocked(api.corpusMetrics).mockResolvedValue(
-      corpusMetrics({ by_engine: { timit61: metrics, espeak }, missing: 1 }),
+    vi.mocked(api.corpusReduction).mockResolvedValue(
+      corpusReduction({ by_engine: { timit61: metrics, espeak }, missing: 1 }),
     );
     setup();
 
@@ -363,7 +382,7 @@ describe("InsightsPage — how reduced is what you hear", () => {
   });
 
   it("explains each measure in plain words", async () => {
-    vi.mocked(api.corpusMetrics).mockResolvedValue(corpusMetrics());
+    vi.mocked(api.corpusReduction).mockResolvedValue(corpusReduction());
     setup();
     const listening = await screen.findByRole("region", { name: "What this means for your listening" });
     expect(listening).toHaveTextContent(/About 7 in 10 words you hear do not sound the way the dictionary writes them/);
@@ -374,8 +393,8 @@ describe("InsightsPage — how reduced is what you hear", () => {
   });
 
   it("warns when the pool mixes rule versions", async () => {
-    vi.mocked(api.corpusMetrics).mockResolvedValue(
-      corpusMetrics({ by_engine: { timit61: { ...metrics, mixed_rules: true } } }),
+    vi.mocked(api.corpusReduction).mockResolvedValue(
+      corpusReduction({ by_engine: { timit61: { ...metrics, mixed_rules: true } } }),
     );
     setup();
     expect(await screen.findByText(/Mixed rule versions/)).toBeInTheDocument();
@@ -397,7 +416,7 @@ describe("InsightsPage — how reduced is what you hear", () => {
 
 describe("InsightsPage — accessibility", () => {
   it("has no serious axe violations", async () => {
-    vi.mocked(api.corpusMetrics).mockResolvedValue(corpusMetrics());
+    vi.mocked(api.corpusReduction).mockResolvedValue(corpusReduction());
     const { container } = setup();
     await screen.findByRole("meter", { name: /Words that differ from the dictionary, TIMIT-61/ });
     await screen.findByRole("rowheader", { name: /better/ });

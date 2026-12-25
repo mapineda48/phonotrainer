@@ -3,17 +3,17 @@
  *  and collects a verdict for each — by keyboard too. It writes the same review.json
  *  as `phonotrainer review`. */
 
-import { Play, Save, Shuffle } from "lucide-react";
+import { Play, RotateCcw, Save, Shuffle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ToggleButton as AriaToggleButton, ToggleButtonGroup } from "react-aria-components";
 
-import { api } from "../../../api";
+import { api, messageOf } from "../../../api";
 import { useHotkeys } from "../../../hooks/useHotkeys";
 import { wordSpan } from "../../../lib/analysis";
 import { fmtTime } from "../../../lib/format";
 import { usePlayer } from "../../../player/PlayerProvider";
 import { phenomenonLabel, useReference } from "../../../reference";
-import type { GivenVerdict, Review, SampleItem, VerdictValue } from "../../../types";
+import type { GivenVerdict, Review, SampleItem, Verdict } from "../../../types";
 import { Button, ButtonRow, cn, IconButton, Ipa, Kbd, Notice, Switch } from "../../../ui";
 
 const key = (item: { segment: number; word_idx: number }) => `${item.segment}:${item.word_idx}`;
@@ -39,6 +39,10 @@ export function ReviewMode({ jobId }: { jobId: string }) {
   const [autoplay, setAutoplay] = useState(true);
   const [saved, setSaved] = useState<Review | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Why the review it had cannot be shown. There may be verdicts in it: until it is read, nothing
+   *  can be added. */
+  const [unopened, setUnopened] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const listRef = useRef<HTMLOListElement | null>(null);
 
@@ -52,7 +56,7 @@ export function ReviewMode({ jobId }: { jobId: string }) {
         setDrawn({ n: result.n, seed: result.seed });
         setCurrent(0);
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        setError(messageOf(err));
       } finally {
         setBusy(false);
       }
@@ -64,34 +68,32 @@ export function ReviewMode({ jobId }: { jobId: string }) {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      let existing: Review | null = null;
+      let existing: Review;
       try {
         existing = await api.review(jobId);
-      } catch {
-        existing = null;
+      } catch (err) {
+        if (!cancelled) setUnopened(messageOf(err));
+        return;
       }
       if (cancelled) return;
-      const given = (existing?.items ?? []).map(({ segment, word_idx, verdict, note }) => ({
+      setUnopened(null);
+      const given = existing.items.map(({ segment, word_idx, verdict, note }) => ({
         segment,
         word_idx,
         verdict,
         note,
       }));
       setVerdicts(Object.fromEntries(given.map((each) => [key(each), each])));
-      setSaved(existing && existing.sampled + existing.outdated > 0 ? existing : null);
-      const { n: size, seed: withSeed } = existing ?? {
-        n: reference.review.default_n,
-        seed: reference.review.default_seed,
-      };
-      setN(size);
-      setSeed(withSeed);
-      void sample(size, withSeed);
+      setSaved(existing.sampled + existing.outdated > 0 ? existing : null);
+      setN(existing.n);
+      setSeed(existing.seed);
+      void sample(existing.n, existing.seed);
     })();
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jobId, sample]);
+  }, [jobId, sample, attempt]);
 
   const item = items[current];
 
@@ -109,7 +111,7 @@ export function ReviewMode({ jobId }: { jobId: string }) {
       return { ...all, [key(target)]: { ...before, ...change } };
     });
 
-  const decide = (index: number, value: VerdictValue, advance: boolean) => {
+  const decide = (index: number, value: Verdict, advance: boolean) => {
     const target = items[index];
     if (!target) return;
     give(target, { verdict: value });
@@ -139,13 +141,26 @@ export function ReviewMode({ jobId }: { jobId: string }) {
     setBusy(true);
     setError(null);
     try {
-      setSaved(await api.saveReview(jobId, drawn, Object.values(verdicts)));
+      setSaved(await api.saveReview(jobId, { ...drawn, verdicts: Object.values(verdicts) }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(messageOf(err));
     } finally {
       setBusy(false);
     }
   };
+
+  if (unopened) {
+    return (
+      <Notice tone="caution" title="The review of this analysis could not be opened" live>
+        <span className="flex flex-col items-start gap-2">
+          <span>{unopened}</span>
+          <Button size="sm" icon={RotateCcw} onPress={() => setAttempt((before) => before + 1)}>
+            Try again
+          </Button>
+        </span>
+      </Notice>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -253,7 +268,7 @@ export function ReviewMode({ jobId }: { jobId: string }) {
                   selectedKeys={state ? [state.verdict] : []}
                   onSelectionChange={(keys) => {
                     const value = [...keys][0];
-                    if (value !== undefined) decide(index, String(value) as VerdictValue, false);
+                    if (value !== undefined) decide(index, String(value) as Verdict, false);
                   }}
                   className="inline-flex rounded-control bg-surface p-0.5 shadow-[inset_0_0_0_1px_var(--line-strong)]"
                 >

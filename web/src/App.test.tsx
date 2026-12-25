@@ -1,6 +1,6 @@
 /** End-to-end walkthroughs of the whole app: the real App (settings, router, shell and
- *  every page) as if inside the desktop, with the Rust side's commands stubbed (and, at the
- *  fetch level, what is not a command yet), and analysis state pushed by a fake channel.
+ *  every page) as if inside the desktop, with the Rust side's commands stubbed and analysis
+ *  state pushed by a fake channel.
  *  The page tests cover each screen in depth; these follow a learner across screens. */
 
 import { act, render, screen, waitFor, within } from "@testing-library/react";
@@ -15,30 +15,19 @@ import { insideDesktop } from "./test/desktop";
 import { analysis, fakeJobsChannel, job, jobAt, queued, reference, wordButton } from "./test/fixtures";
 import { phoneScreen } from "./test/media";
 import { fullReference } from "./test/render";
-import type { CorpusStats, Job, Occurrence, Reference } from "./types";
-
-type Handler = (url: string, init?: RequestInit) => unknown;
+import type { CorpusSummary, Job, Occurrence, Reference } from "./types";
 
 type Commands = Record<string, (args: unknown) => unknown>;
 
-function mockBackend(routes: Record<string, Handler>, vocabulary: Reference = reference, commands: Commands = {}) {
-  insideDesktop((command, args) => {
+/** The Rust side: the vocabulary, one analysis and whatever else a test needs. */
+function application(commands: Commands = {}, vocabulary: Reference = reference) {
+  const answer = vi.fn((command: string, args: unknown): unknown => {
     if (command === "reference") return vocabulary;
     if (command === "analysis") return analysis;
     return commands[command]?.(args);
   });
-  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === "string" ? input : String(input);
-    const path = url.split("?")[0];
-    const handler = routes[`${init?.method ?? "GET"} ${path}`] ?? routes[`GET ${path}`];
-    if (!handler) {
-      return { ok: false, status: 404, statusText: "Not Found", json: async () => ({}) } as Response;
-    }
-    const body = handler(url, init);
-    return { ok: true, status: 200, json: async () => body } as Response;
-  });
-  vi.stubGlobal("fetch", fetchMock);
-  return fetchMock;
+  insideDesktop(answer);
+  return answer;
 }
 
 /** The app with its channel, opened at `path`: analyses arrive in the snapshot. */
@@ -56,7 +45,7 @@ function renderApp(jobs: Job[], path = "/") {
 const nav = () => screen.getByRole("navigation", { name: "Main" });
 const here = () => `${window.location.pathname}${window.location.search}`;
 
-const corpusStats = (phenomena: CorpusStats["phenomena"]): CorpusStats => ({
+const corpusStats = (phenomena: CorpusSummary["phenomena"]): CorpusSummary => ({
   analyses: 1,
   sources: 1,
   materials: 1,
@@ -65,6 +54,7 @@ const corpusStats = (phenomena: CorpusStats["phenomena"]): CorpusStats => ({
   duration: 3,
   phenomena,
   top_words: [],
+  pending: 0,
 });
 
 function occurrence(over: Partial<Occurrence>): Occurrence {
@@ -100,7 +90,7 @@ beforeEach(() => {
 
 describe("App", () => {
   it("offers to create one when there are no previous analyses", async () => {
-    mockBackend({});
+    application();
     renderApp([]);
 
     expect(await screen.findByRole("heading", { name: "Your library is empty" })).toBeInTheDocument();
@@ -110,7 +100,7 @@ describe("App", () => {
   });
 
   it("opens an analysis from the library and shows the transcript", async () => {
-    mockBackend({});
+    application();
     renderApp([job]);
 
     // "/" lists the analyses and no longer opens the last one by itself
@@ -133,7 +123,7 @@ describe("App", () => {
 
   it("shows progress for an analysis in flight, then opens it when done", async () => {
     const running = jobAt("recognize_phones", 0.3);
-    mockBackend({});
+    application();
     const { socket } = renderApp([running]);
 
     const row = await screen.findByRole("row", { name: /clip\.wav/ });
@@ -152,7 +142,7 @@ describe("App", () => {
 
   it("launches a new analysis with the chosen file and options", async () => {
     const createJob = vi.fn(() => queued);
-    mockBackend({}, reference, {
+    application({
       choose_media: () => ({ handle: "picked-1", name: "ep1.webm", kind: "media" }),
       create_job: createJob,
     });
@@ -178,7 +168,7 @@ describe("App", () => {
   it("analyzes a YouTube URL without going through disk", async () => {
     const downloading = jobAt("download", 0.45, { id: "yt", percent: 8, source_url: "https://youtu.be/abc123" });
     const createJob = vi.fn(() => ({ ...queued, id: "yt", source_url: downloading.source_url }));
-    mockBackend({}, reference, { create_job: createJob });
+    application({ create_job: createJob });
     const { socket } = renderApp([], "/new");
 
     await userEvent.click(await screen.findByRole("tab", { name: /YouTube link/ }));
@@ -200,10 +190,10 @@ describe("App", () => {
   });
 
   it("Insights → Open → the word lesson, and back to Insights", async () => {
-    const fetchMock = mockBackend({
-      "GET /api/corpus/stats": () =>
+    const answer = application({
+      corpus_stats: () =>
         corpusStats([{ phenomenon: "contraction_lex", count: 1, analyses: 1 }]),
-      "GET /api/corpus/analyses": () => ({
+      corpus_analyses: () => ({
         items: [
           {
             id: "/tmp/out", job_id: job.id, source: "clip.wav", duration: 3, words: 5, segments: 2,
@@ -211,7 +201,7 @@ describe("App", () => {
           },
         ],
       }),
-      "GET /api/corpus/occurrences": () => ({
+      corpus_occurrences: () => ({
         phenomenon: null,
         word: null,
         total: 1,
@@ -237,10 +227,10 @@ describe("App", () => {
     expect(screen.getByRole("heading", { level: 2, name: "“wanna”" })).toBeInTheDocument();
     expect(screen.getByText("reduced form")).toBeInTheDocument();
     // and only once: the deep link must not re-trigger itself
-    const before = fetchMock.mock.calls.length;
+    const before = answer.mock.calls.length;
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(wordButton("wanna")).toHaveAttribute("aria-pressed", "true");
-    expect(fetchMock.mock.calls.length - before).toBeLessThan(5);
+    expect(answer.mock.calls.length - before).toBeLessThan(5);
 
     await userEvent.click(screen.getByRole("button", { name: "Back to Insights" }));
     await waitFor(() => expect(window.location.pathname).toBe("/insights"));
@@ -249,17 +239,17 @@ describe("App", () => {
 
   it("Learn → a phenomenon → “Practice this” → a practice session on it", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
-    mockBackend({
-      "GET /api/corpus/stats": () => corpusStats([{ phenomenon: "t_deletion", count: 2, analyses: 1 }]),
-      "GET /api/corpus/occurrences": () => ({
+    application({
+      corpus_stats: () => corpusStats([{ phenomenon: "t_deletion", count: 2, analyses: 1 }]),
+      corpus_occurrences: () => ({
         phenomenon: "t_deletion",
         word: null,
         total: 2,
         items: [occurrence({}), occurrence({ segment: 0, word_idx: 0, word: "does", start: 0, end: 0.3 })],
       }),
-      "GET /api/corpus/variants": (url) => ({
-        word: new URL(url, "http://x").searchParams.get("word"),
-        variants: [{ realized_ipa: "ðæʔ", count: 1, analyses: 1, dict_ipa: null }],
+      corpus_variants: (args) => ({
+        ...(args as { word: string }),
+        variants: [{ realized_ipa: "ðæʔ", count: 1, analyses: 1, dict_ipa: "ðæt" }],
       }),
     }, fullReference);
     renderApp([job]);
@@ -284,7 +274,7 @@ describe("App", () => {
   });
 
   it("the tour finds every one of its anchors on the real pages", async () => {
-    mockBackend({});
+    application();
     renderApp([job], `/analysis/${job.id}/w/0/1`);
     await waitFor(() => expect(wordButton("that")).toHaveAttribute("aria-pressed", "true"));
     const anchored = () =>
@@ -308,7 +298,7 @@ describe("App", () => {
 
   it("on a phone the tour points at the Menu button and at the tabs that open each pane", async () => {
     phoneScreen();
-    mockBackend({});
+    application();
     renderApp([job], `/analysis/${job.id}/w/0/1`);
     const lessonTab = await screen.findByRole("tab", { name: "Lesson" });
     await waitFor(() => expect(lessonTab).toHaveAttribute("aria-selected", "true"));

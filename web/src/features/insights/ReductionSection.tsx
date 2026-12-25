@@ -9,7 +9,7 @@ import { lookupGlossary, metricTerm } from "../../didactic/glossary";
 import { plural } from "../../lib/format";
 import { EXTRA_METRIC_LABELS, fmtPct, metricRows, standing, STANDING_TEXT, type MetricRow } from "../../lib/metrics";
 import { useReference } from "../../reference";
-import type { CorpusMetrics, MetricReference, Metrics, Reference } from "../../types";
+import type { CorpusMetrics, CorpusReduction, Norm, Reference } from "../../types";
 import { Card, ChartFrame, DataTable, MetricMeter, Notice, RichText, Segmented, type MetricReferenceBand } from "../../ui";
 import { engineName } from "./data";
 
@@ -23,7 +23,7 @@ export function metricLabel(reference: Reference, key: string): string {
 
 /** The report's figure as a meter band (0–1). A point estimate ("≈ 25 %") is drawn ±2
  *  points wide: the same tolerance the standing ("in line with the report") uses. */
-export function referenceBand(ref: MetricReference | undefined): MetricReferenceBand | undefined {
+export function referenceBand(ref: Norm | undefined): MetricReferenceBand | undefined {
   if (!ref || ref.low == null) return undefined;
   const point = ref.high != null && ref.high === ref.low;
   const low = point ? ref.low - 2 : ref.low;
@@ -41,22 +41,21 @@ export function count(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-function rowDetail(row: MetricRow, ref: MetricReference | undefined): string {
+function rowDetail(row: MetricRow, ref: Norm | undefined): string {
   const base = `${row.ratio.count} of ${row.ratio.of} ${row.unit}`;
   const where = standing(row.ratio.pct, ref);
   return where ? `${base} · ${STANDING_TEXT[where]}` : base;
 }
 
-export function ReductionSection({ metrics }: { metrics: CorpusMetrics }) {
+export function ReductionSection({ reduction }: { reduction: CorpusReduction }) {
   const reference = useReference();
-  const engines = Object.entries(metrics.by_engine).filter(
-    (entry): entry is [string, Metrics] => entry[1] != null,
-  );
+  const engines = Object.entries(reduction.by_engine);
   const [chosen, setChosen] = useState<string | null>(null);
   if (engines.length === 0) return null;
 
-  const engine = chosen && metrics.by_engine[chosen] ? chosen : engines[0][0];
-  const pool = metrics.by_engine[engine] as Metrics;
+  const engine = chosen && reduction.by_engine[chosen] ? chosen : engines[0][0];
+  const pool = reduction.by_engine[engine];
+  const published: Record<string, Norm | undefined> = reduction.reference;
   const rows = metricRows(pool);
 
   // every measure any engine has, so one only an engine reports still gets a row
@@ -68,10 +67,10 @@ export function ReductionSection({ metrics }: { metrics: CorpusMetrics }) {
       title="How reduced is what you hear"
       description={
         <>
-          Measured word by word over {count(metrics.measured, "analysis", "analyses")} of{" "}
-          {plural(metrics.materials, "recording")}, next to what published research found in
+          Measured word by word over {count(reduction.measured, "analysis", "analyses")} of{" "}
+          {plural(reduction.materials, "recording")}, next to what published research found in
           conversation.
-          {metrics.missing > 0 && <> {metrics.missing} could not be measured: their analysis.json is gone.</>}
+          {reduction.missing > 0 && <> {reduction.missing} could not be measured: their analysis.json is gone.</>}
         </>
       }
     >
@@ -122,7 +121,7 @@ export function ReductionSection({ metrics }: { metrics: CorpusMetrics }) {
                 "Published",
               ]}
               rows={keys.map((key) => {
-                const ref = metrics.reference[key];
+                const ref = published[key];
                 return [
                   metricLabel(reference, key),
                   ...engines.map(([, m]) => {
@@ -137,7 +136,7 @@ export function ReductionSection({ metrics }: { metrics: CorpusMetrics }) {
         >
           <div className="grid gap-x-8 gap-y-5 md:grid-cols-2">
             {rows.map((row) => {
-              const ref = metrics.reference[row.key];
+              const ref = published[row.key];
               const label = metricLabel(reference, row.key);
               return (
                 <MetricMeter
@@ -161,7 +160,7 @@ export function ReductionSection({ metrics }: { metrics: CorpusMetrics }) {
 }
 
 /** The measures turned into what to expect when listening, in plain words. */
-export function takeaways(pool: Metrics): string[] {
+export function takeaways(pool: CorpusMetrics): string[] {
   const out: string[] = [];
   const pct = (r: { pct: number | null; of: number }) => (r.of > 0 ? r.pct : null);
   const deviate = pct(pool.deviate);
@@ -197,7 +196,7 @@ export function takeaways(pool: Metrics): string[] {
   return out;
 }
 
-function Takeaways({ pool }: { pool: Metrics }) {
+function Takeaways({ pool }: { pool: CorpusMetrics }) {
   const lines = takeaways(pool);
   if (lines.length === 0) return null;
   return (

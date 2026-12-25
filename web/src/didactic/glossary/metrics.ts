@@ -1,9 +1,9 @@
 /** Metric entries (Insights and the analysis summary).
  *
- *  One entry per measure of summary.metrics / /api/corpus/metrics, keyed with
+ *  One entry per measure of summary.metrics and of the corpus, keyed with
  *  metricTerm(name) = "metric:<name>", e.g. "metric:deviate". Each says what is counted
  *  and what it means for listening; the published figure itself (and its source) comes
- *  from /api/reference → metrics_reference and is shown next to the meter, never copied
+ *  from the reference (metrics_reference) and is shown next to the meter, never copied
  *  here. */
 
 import { paths } from "../../paths";

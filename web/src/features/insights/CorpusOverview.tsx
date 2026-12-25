@@ -3,12 +3,12 @@
 
 import { Explain } from "../../didactic/Explain";
 import { fmtDuration, plural } from "../../lib/format";
-import type { CorpusAnalysis, CorpusStats } from "../../types";
+import type { CorpusAnalysis, CorpusSummary } from "../../types";
 import { Chip, DataTable, Disclosure, Notice } from "../../ui";
 import { engineName, engineOf } from "./data";
 import { count } from "./ReductionSection";
 
-export function CorpusOverview({ stats, analyses }: { stats: CorpusStats; analyses: CorpusAnalysis[] }) {
+export function CorpusOverview({ stats, analyses }: { stats: CorpusSummary; analyses: CorpusAnalysis[] }) {
   const repeated = analyses.some((entry) => entry.duplicate_source);
   return (
     <div className="flex flex-col gap-3">
@@ -49,7 +49,6 @@ export function CorpusOverview({ stats, analyses }: { stats: CorpusStats; analys
             <span key="n" className="flex flex-wrap gap-1">
               {entry.duplicate_source && <Chip tone="muted">repeated recording</Chip>}
               {!entry.attraction && engineOf(entry) === "espeak" && <Chip tone="muted">no attraction</Chip>}
-              {!entry.job_id && <Chip tone="muted">indexed from the command line</Chip>}
             </span>,
           ])}
         />

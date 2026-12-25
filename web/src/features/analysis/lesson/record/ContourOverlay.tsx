@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEve
 
 import { Explain } from "../../../../didactic/Explain";
 import { Clock, useTimeSelector } from "../../../../player/clock";
-import type { NativePitchContour, TakeComparison } from "../../../../types";
+import type { NativeContour, TakeComparison } from "../../../../types";
 import { ChartFrame, DataTable } from "../../../../ui";
 import { CONTOUR_ARROW, fmtSt } from "./recording";
 
@@ -70,7 +70,7 @@ export function LineKey({ series, current = false }: { series: keyof typeof SERI
 }
 
 interface Props {
-  native: NativePitchContour;
+  native: NativeContour;
   /** The take and the comparison; without it the chart shows the original alone. */
   result?: TakeComparison | null;
   summary: string;

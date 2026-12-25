@@ -10,8 +10,8 @@ import { Explain } from "../../didactic/Explain";
 import { BREAKPOINTS, useMediaQuery } from "../../hooks/useMediaQuery";
 import { fmtTime, plural } from "../../lib/format";
 import { paths } from "../../paths";
-import { phenomenonLabel, phenomenonPractice, useReference } from "../../reference";
-import type { CorpusStats, Occurrence, Reference, WordVariant } from "../../types";
+import { isPhenomenon, phenomenonLabel, phenomenonPractice, useReference } from "../../reference";
+import type { CorpusSummary, Occurrence, Reference, WordVariant } from "../../types";
 import {
   Button,
   Card,
@@ -48,7 +48,7 @@ export function passesPractice(reference: Reference, item: Occurrence, practice:
 const hasDictionaryForm = (item: Occurrence) => Boolean(item.canonical_ipa || item.dict_ipa);
 
 interface Props {
-  stats: CorpusStats;
+  stats: CorpusSummary;
   filters: InsightsFilters;
   onFilters: (patch: Partial<InsightsFilters>) => void;
   data: OccurrenceState;
@@ -101,7 +101,7 @@ export function OccurrencesSection({ stats, filters, onFilters, data }: Props) {
             label="Phenomenon"
             items={phenomenonItems}
             value={filters.phenomenon ?? ALL}
-            onChange={(id) => onFilters({ phenomenon: id === ALL ? null : id })}
+            onChange={(id) => onFilters({ phenomenon: isPhenomenon(reference, id) ? id : null })}
             className="min-w-[min(14rem,100%)]"
           />
           <form
@@ -390,9 +390,6 @@ function OccurrenceTable({ items }: { items: Occurrence[] }) {
 
 /** Play it on the spot, or open its lesson. */
 function OccurrenceActions({ item, spoken, where }: { item: Occurrence; spoken: string; where: string }) {
-  if (!item.job_id) {
-    return <span className="text-xs text-ink-2">Indexed from the command line: open it there.</span>;
-  }
   return (
     <span className="flex items-center gap-1.5">
       <ClipPlayer

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
 import { expectNoAxeViolations } from "../../test/axe";
 import { fullReference, renderPage } from "../../test/render";
-import type { CorpusStats, Occurrence } from "../../types";
+import type { CorpusSummary, Occurrence } from "../../types";
 import { PracticePage } from "./index";
 import { STATS_KEY } from "./quiz";
 
@@ -23,7 +23,8 @@ vi.mock("../../api", async (importOriginal) => {
   };
 });
 
-const stats = (phenomena: CorpusStats["phenomena"]): CorpusStats => ({
+const stats = (phenomena: CorpusSummary["phenomena"]): CorpusSummary => ({
+  pending: 0,
   analyses: 1,
   sources: 1,
   materials: 1,
@@ -49,7 +50,7 @@ function occurrence(over: Partial<Occurrence>): Occurrence {
     dict_ipa: "ɡˈɑt",
     canonical_ipa: "ɡɑt",
     realized_ipa: "ɡɑɾ",
-    realized_raw_ipa: null,
+    realized_raw_ipa: "",
     diff_cost: 0.3,
     attracted_count: 0,
     low_confidence: false,
@@ -85,7 +86,7 @@ beforeEach(() => {
   });
   vi.mocked(api.corpusVariants).mockImplementation(async (word) => ({
     word,
-    variants: [{ realized_ipa: word === "got" ? "ɡɑʔ" : "hɪm", count: 2, analyses: 1, dict_ipa: null }],
+    variants: [{ realized_ipa: word === "got" ? "ɡɑʔ" : "hɪm", count: 2, analyses: 1, dict_ipa: "ɡˈɑt" }],
   }));
 });
 

@@ -17,12 +17,13 @@ import { useOccurrences, useOverview } from "./data";
 import { OccurrencesSection } from "./OccurrencesSection";
 import { PhenomenaChart } from "./PhenomenaChart";
 import { useInsightsFilters } from "./query";
-import { ReductionSection } from "./ReductionSection";
+import { count, ReductionSection } from "./ReductionSection";
 
 export function InsightsPage() {
   const [filters, setFilters] = useInsightsFilters();
   const overview = useOverview();
-  const occurrences = useOccurrences(filters.phenomenon, filters.word);
+  const occurrences = useOccurrences(filters.phenomenon, filters.word, overview.revision);
+  const pending = overview.stats?.pending ?? 0;
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 sm:px-6">
@@ -39,6 +40,10 @@ export function InsightsPage() {
         <p className="text-base text-ink-2" aria-live="polite">
           Loading the corpus…
         </p>
+      ) : overview.stats.analyses === 0 && pending > 0 ? (
+        <p className="text-base text-ink-2" aria-live="polite">
+          Adding your analyses to the corpus…
+        </p>
       ) : overview.stats.analyses === 0 ? (
         <EmptyState
           icon={LibraryBig}
@@ -54,8 +59,13 @@ export function InsightsPage() {
         </EmptyState>
       ) : (
         <>
+          {pending > 0 && (
+            <Notice title="The corpus is being filled">
+              {count(pending, "analysis is", "analyses are")} still being added: the figures will change.
+            </Notice>
+          )}
           <CorpusOverview stats={overview.stats} analyses={overview.analyses} />
-          {overview.metrics && <ReductionSection metrics={overview.metrics} />}
+          {overview.reduction && <ReductionSection reduction={overview.reduction} />}
           <Card>
             <PhenomenaChart
               phenomena={overview.stats.phenomena}

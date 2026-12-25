@@ -1,8 +1,8 @@
 /** Reading summary.metrics: which measures to show, in what order, and how each
  *  sits against the report's figure. The figures themselves (and their
- *  sources) come from the backend, in /api/reference. */
+ *  sources) come with the reference. */
 
-import type { FinalTOutcome, Metrics, MetricReference, Ratio } from "../types";
+import type { FinalTOutcome, Metrics, Norm, Ratio } from "../types";
 
 export interface MetricRow {
   key: string;
@@ -11,8 +11,9 @@ export interface MetricRow {
   unit: string;
 }
 
-/** The measures worth a meter, the headline (Johnson 2004) first. */
-export function metricRows(metrics: Metrics): MetricRow[] {
+/** The measures worth a meter, of one analysis or of the corpus, the headline (Johnson 2004)
+ *  first. */
+export function metricRows(metrics: Omit<Metrics, "rules">): MetricRow[] {
   const rows: MetricRow[] = [
     { key: "deviate", ratio: metrics.deviate, unit: "words" },
     { key: "segment_loss", ratio: metrics.segment_loss, unit: "words" },
@@ -39,7 +40,7 @@ export const EXTRA_METRIC_LABELS: Record<string, string> = {
 /** Where a value falls against the report's range. */
 export type Standing = "below" | "within" | "above" | null;
 
-export function standing(pct: number | null, reference: MetricReference | undefined): Standing {
+export function standing(pct: number | null, reference: Norm | undefined): Standing {
   if (pct == null || !reference || reference.low == null) return null;
   // Johnson 2004 figures are corpus means: ±2 points still reads as "the same"
   const tolerance = reference.high === reference.low ? 2 : 0;
