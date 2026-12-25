@@ -10,3 +10,32 @@ description = "The link with the phone: identity, pairing, session and transport
 
 [lints]
 workspace = true
+
+[dependencies]
+aws-lc-rs.workspace = true
+data-encoding.workspace = true
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["http2", "server"] }
+hyper-util = { workspace = true, features = ["tokio"] }
+keyring-core.workspace = true
+rcgen.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tokio-rustls.workspace = true
+tokio-util = { workspace = true, features = ["io"] }
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-native-keyring-store.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus-secret-service-keyring-store.workspace = true
+
+[dev-dependencies]
+hyper = { workspace = true, features = ["client"] }
+tokio = { workspace = true, features = ["io-util", "test-util"] }
+tracing-subscriber.workspace = true

@@ -102,6 +102,7 @@ Both implementations must agree on all of these.
 | Client certificate | Required |
 | ALPN | `h2`, required |
 | Server name | `computer.invalid`, always, so that it tells an observer nothing |
+| Key exchange | X25519MLKEM768, X25519 or P-256. The computer does not offer P-384: Android 16 lists it but sends a share for X25519 only, and rustls 0.23 prefers P-384 whatever the order of its own list, so every handshake would cost one more round trip (HelloRetryRequest) |
 | Handshake limit | 10 s. At most 4 unfinished handshakes at once; more are closed |
 
 - `computer.invalid` never reaches a resolver: the client's `Dns` answers a fixed loopback address
