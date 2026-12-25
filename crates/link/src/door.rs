@@ -3,8 +3,8 @@
 use std::{fmt, sync::Arc, time::Duration};
 
 use rustls::{
-    CertificateError, DigitallySignedStruct, DistinguishedName, Error as TlsError, ServerConfig,
-    SignatureScheme,
+    CertificateError, DigitallySignedStruct, DistinguishedName, Error as TlsError, NamedGroup,
+    ServerConfig, SignatureScheme,
     client::danger::HandshakeSignatureValid,
     crypto::{CryptoProvider, aws_lc_rs, verify_tls13_signature},
     pki_types::{CertificateDer, UnixTime},
@@ -97,12 +97,22 @@ impl Door {
     }
 }
 
+/// Without P-384. Android lists it but sends a share for X25519 only, and the library prefers P-384
+/// whatever the order here is: it would ask for that share, one more round trip in every session.
+fn provider() -> CryptoProvider {
+    let mut provider = aws_lc_rs::default_provider();
+    provider
+        .kx_groups
+        .retain(|group| group.name() != NamedGroup::secp384r1);
+    provider
+}
+
 fn config(
     identity: &Identity,
     devices: Arc<Devices>,
     guests: Guests,
 ) -> Result<ServerConfig, TlsError> {
-    let provider = Arc::new(aws_lc_rs::default_provider());
+    let provider = Arc::new(provider());
     let phones = PhoneKeys {
         guests,
         devices,

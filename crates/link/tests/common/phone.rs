@@ -11,12 +11,22 @@ use hyper::{
 };
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use pt_link::Pin;
-use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair, SignatureAlgorithm};
+use rcgen::{
+    CertificateParams, DistinguishedName, DnType, KeyPair, KeyUsagePurpose, SerialNumber,
+    SignatureAlgorithm, date_time_ymd,
+};
 use rustls::{
     CertificateError, ClientConfig, DigitallySignedStruct, Error as TlsError, SignatureScheme,
     SupportedProtocolVersion,
     client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
-    crypto::{aws_lc_rs, verify_tls12_signature, verify_tls13_signature},
+    crypto::{
+        SupportedKxGroup,
+        aws_lc_rs::{
+            self,
+            kx_group::{SECP256R1, SECP384R1, X25519},
+        },
+        verify_tls12_signature, verify_tls13_signature,
+    },
     pki_types::{CertificateDer, PrivatePkcs8KeyDer, ServerName, UnixTime},
     sign::{CertifiedKey, SingleCertAndKey},
     version::TLS13,
@@ -39,11 +49,16 @@ impl Key {
         Self::of_kind(&rcgen::PKCS_ECDSA_P256_SHA256)
     }
 
+    /// With the certificate that the Keystore of Android 16 makes.
     pub fn of_kind(kind: &'static SignatureAlgorithm) -> Self {
         let pair = KeyPair::generate_for(kind).unwrap();
         let mut params = CertificateParams::default();
         params.distinguished_name = DistinguishedName::new();
         params.distinguished_name.push(DnType::CommonName, "device");
+        params.serial_number = Some(SerialNumber::from(1));
+        params.not_before = date_time_ymd(1970, 1, 1);
+        params.not_after = date_time_ymd(2048, 1, 1);
+        params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
         let certificate = params.self_signed(&pair).unwrap().der().clone();
         let key = PrivatePkcs8KeyDer::from(pair.serialize_der()).into();
         let signer = aws_lc_rs::sign::any_supported_type(&key).unwrap();
@@ -77,6 +92,8 @@ pub struct Dial {
     pub version: &'static SupportedProtocolVersion,
     pub protocols: &'static [&'static [u8]],
     pub server_name: &'static str,
+    /// Of the first one, and of nothing else that is not post-quantum, it sends a share.
+    pub groups: Vec<&'static dyn SupportedKxGroup>,
 }
 
 impl Dial {
@@ -87,6 +104,8 @@ impl Dial {
             version: &TLS13,
             protocols: &[b"h2"],
             server_name: "computer.invalid",
+            // Those of Android 16.
+            groups: vec![X25519, SECP256R1, SECP384R1],
         }
     }
 
@@ -94,8 +113,9 @@ impl Dial {
     where
         S: AsyncRead + AsyncWrite + Unpin,
     {
-        let provider = Arc::new(aws_lc_rs::default_provider());
-        let builder = ClientConfig::builder_with_provider(provider)
+        let mut provider = aws_lc_rs::default_provider();
+        provider.kx_groups = self.groups.clone();
+        let builder = ClientConfig::builder_with_provider(Arc::new(provider))
             .with_protocol_versions(&[self.version])
             .unwrap()
             .dangerous()

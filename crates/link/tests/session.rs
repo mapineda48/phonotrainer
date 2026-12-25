@@ -13,7 +13,11 @@ use common::{
 };
 use hyper::{Method, StatusCode};
 use pt_link::{Caller, Refusal, SessionError, Transport};
-use rustls::{AlertDescription, Error as TlsError, version::TLS12};
+use rustls::{
+    AlertDescription, Error as TlsError, HandshakeKind,
+    crypto::aws_lc_rs::kx_group::{SECP256R1, SECP384R1, X25519, X25519MLKEM768},
+    version::TLS12,
+};
 use serde_json::{Value, json};
 use tokio::{
     io::{AsyncReadExt as _, duplex},
@@ -164,6 +168,35 @@ async fn the_parameters_of_tls_are_not_negotiable() {
     };
     let (stream, _served) = desk.offer(Transport::Wifi);
     Session::open(stream, &either).await.unwrap();
+}
+
+/// Android sends a share for X25519 and lists others. Asking for one of those would cost a round
+/// trip in every session.
+#[tokio::test(start_paused = true)]
+async fn the_share_that_a_phone_sends_is_enough() {
+    let key = Key::new();
+    let desk = Desk::with(&[&key]);
+    let android = Dial::with(&key);
+    let later = Dial {
+        groups: vec![X25519MLKEM768, X25519, SECP256R1, SECP384R1],
+        ..android.clone()
+    };
+    let another = Dial {
+        groups: vec![SECP256R1],
+        ..android.clone()
+    };
+    for (dial, expected) in [
+        (android, X25519),
+        (later, X25519MLKEM768),
+        (another, SECP256R1),
+    ] {
+        let (stream, _served) = desk.offer(Transport::Wifi);
+        let stream = dial.tls(stream).await.unwrap();
+        let (_, connection) = stream.get_ref();
+        let group = connection.negotiated_key_exchange_group().unwrap();
+        assert_eq!(group.name(), expected.name());
+        assert_eq!(connection.handshake_kind(), Some(HandshakeKind::Full));
+    }
 }
 
 #[tokio::test(start_paused = true)]
