@@ -194,11 +194,11 @@ describe("LibraryPage", () => {
   });
 
   it("says why it cannot run again", async () => {
-    vi.mocked(api.rerunJob).mockRejectedValue(new ApiError("This version cannot analyze.", 0, "no_engines"));
+    vi.mocked(api.rerunJob).mockRejectedValue(new ApiError("The original video is gone.", 0, "source_gone"));
     renderPage(<LibraryPage />, { jobs: [failed] });
     await screen.findByRole("grid");
     await userEvent.click(screen.getByRole("button", { name: "Run again" }));
-    expect(await screen.findByText("This version cannot analyze.")).toBeInTheDocument();
+    expect(await screen.findByText("The original video is gone.")).toBeInTheDocument();
   });
 
   it("imports existing results from a folder and opens them", async () => {

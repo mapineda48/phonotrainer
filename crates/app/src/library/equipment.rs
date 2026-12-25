@@ -59,9 +59,6 @@ pub struct Needs<'a> {
 /// A job cannot run yet.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum NotReady {
-    /// Nothing that can be installed would change it.
-    #[error("this version of PhonoTrainer cannot make analyses")]
-    NoEngines,
     #[error("some components have to be installed first: {}", names(.0))]
     Missing(Vec<Component>),
 }

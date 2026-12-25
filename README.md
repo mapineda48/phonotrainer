@@ -4,8 +4,9 @@ Phonetic analyzer for native English speech: what a native speaker actually says
 it departs from the dictionary form, and why.
 
 This branch is a fresh start. The desktop application is being rebuilt on Tauri 2 and
-Rust. Its window already opens, but the analysis is not in it yet: see
-[`src-tauri/README.md`](src-tauri/README.md).
+Rust. It already analyzes clips, from its window and from the command line, but there is
+no installer yet: see [`src-tauri/README.md`](src-tauri/README.md) to run it from here.
+The Android client still talks to the previous application.
 
 - The working application (Python, the web interface and the Android client) is on the
   [`legacy-python`](https://github.com/mapineda48/phonotrainer/tree/legacy-python)

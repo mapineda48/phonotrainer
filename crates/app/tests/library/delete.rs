@@ -4,7 +4,7 @@ use std::fs;
 
 use pt_app::library::LibraryError;
 
-use crate::fakes::{Place, at_work, finished, until};
+use crate::fakes::{Place, at_work, finished};
 
 #[test]
 fn a_deleted_job_leaves_its_media_and_nothing_else() {
@@ -65,6 +65,8 @@ fn a_job_deleted_while_it_waits_never_runs() {
 #[test]
 fn files_in_use_are_removed_when_they_are_let_go() {
     use std::os::windows::fs::OpenOptionsExt;
+
+    use crate::fakes::until;
 
     let place = Place::new();
     let library = place.open();

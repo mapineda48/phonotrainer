@@ -10,7 +10,6 @@ import type { MediaChoice } from "../../bindings";
 import { NotStarted } from "../../desktop/NotStarted";
 import { usePickedFile } from "../../desktop/PickedFile";
 import { Explain } from "../../didactic/Explain";
-import { useAppInfo } from "../../hooks/useDesktop";
 import { useJob } from "../../hooks/useJobs";
 import { useJobsChannel } from "../../jobs/JobsProvider";
 import { paths } from "../../paths";
@@ -58,7 +57,6 @@ export function NewAnalysisPage() {
 function NewAnalysisForm({ onStarted }: { onStarted: (job: Job) => void }) {
   const reference = useReference();
   const channel = useJobsChannel();
-  const info = useAppInfo();
   const { picked, setPicked } = usePickedFile();
   const [, navigate] = useLocation();
   const [options, setOptions] = useState<JobOptions>(reference.options.defaults);
@@ -85,8 +83,6 @@ function NewAnalysisForm({ onStarted }: { onStarted: (job: Job) => void }) {
       : link
         ? { from: "link", url: link, audio_only: audioOnly }
         : null;
-  // whoever cannot tell is not a version that cannot
-  const canAnalyze = info?.can_analyze ?? true;
 
   const attempt = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -139,13 +135,6 @@ function NewAnalysisForm({ onStarted }: { onStarted: (job: Job) => void }) {
         title="New analysis"
         lede="Pick a clip of native English speech. Short, clear dialogue (30–60 seconds) teaches the most."
       />
-
-      {!canAnalyze && (
-        <Notice tone="caution" title="This version cannot analyze clips yet">
-          The engines that listen to a clip are not part of it. You can import and study analyses that were made
-          elsewhere.
-        </Notice>
-      )}
 
       <Card title="1. Choose the clip" description="Where is the video or audio you want to study?">
         <Tabs selectedKey={source} onSelectionChange={(key) => setSource(key as Source)}>
@@ -240,7 +229,7 @@ function NewAnalysisForm({ onStarted }: { onStarted: (job: Job) => void }) {
       {error !== null && <NotStarted title="That did not work" error={error} />}
 
       <ButtonRow className="justify-end">
-        <Button variant="primary" size="lg" icon={Play} isDisabled={!choice || !canAnalyze || busy} onPress={start}>
+        <Button variant="primary" size="lg" icon={Play} isDisabled={!choice || busy} onPress={start}>
           Start analysis
         </Button>
       </ButtonRow>

@@ -30,8 +30,6 @@ pub(crate) enum ErrorCode {
     Internal,
     /// There is no such job, or it was deleted meanwhile.
     NotFound,
-    /// This version makes no analyses, whatever is installed.
-    NoEngines,
     /// The components in `CommandError::components` have to be installed first.
     MissingComponents,
     SourceMissing,
@@ -123,7 +121,6 @@ impl From<LibraryError> for CommandError {
             LibraryError::NotMedia => ErrorCode::NotMedia,
             LibraryError::NotALink => ErrorCode::NotALink,
             LibraryError::NotAnAnalysis => ErrorCode::NotAnAnalysis,
-            LibraryError::NotReady(NotReady::NoEngines) => ErrorCode::NoEngines,
             LibraryError::NotReady(NotReady::Missing(components)) => {
                 return Self {
                     components: components.iter().map(|c| c.id.clone()).collect(),

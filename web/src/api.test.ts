@@ -9,7 +9,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("commands", () => {
   it("reach the Rust side and bring its answer", async () => {
-    const info = { version: "0.2.0", rules_version: 3, can_analyze: true };
+    const info = { version: "0.2.0", rules_version: 3 };
     const answer = vi.fn(() => info);
     insideDesktop(answer);
     expect(await api.appInfo()).toEqual(info);

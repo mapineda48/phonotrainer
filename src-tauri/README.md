@@ -33,8 +33,9 @@ on Windows, next to the web view's own `EBWebView`.
 A library of the earlier application is opened only when the user chooses its folder in Settings.
 Two PhonoTrainers cannot have the same library open; the second one says so.
 
-`src/engines.rs` builds the speech and phone engines. While it answers that there are none, the
-interface says that this version cannot analyze, and everything else works.
+The engines come from `crates/engines`, which the command line shares. `cargo run --release -p
+pt-cli -- analyze clip.mp4 -o out` makes the same analysis with the same components, without a
+window or a library; `-- install` downloads what is missing.
 
 ## The bridge
 

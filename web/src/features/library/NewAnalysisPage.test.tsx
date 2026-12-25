@@ -145,16 +145,6 @@ describe("NewAnalysisPage", () => {
     expect(screen.getByText("Everything is installed")).toBeInTheDocument();
   });
 
-  it("says from the start that this version cannot analyze", async () => {
-    insideDesktop((command) =>
-      command === "app_info" ? { version: "0.2.0", rules_version: 3, can_analyze: false } : undefined,
-    );
-    render();
-    expect(await screen.findByText("This version cannot analyze clips yet")).toBeInTheDocument();
-    await choose();
-    expect(screen.getByRole("button", { name: "Start analysis" })).toBeDisabled();
-  });
-
   it("a tool the system blocks has its own explanation, which asks nobody to lower their guard", async () => {
     const { jobs } = render();
     await choose();

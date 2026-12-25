@@ -86,10 +86,7 @@ impl Replay {
 
 impl Equipment for Replay {
     fn check(&self, _: &Needs<'_>) -> Result<(), NotReady> {
-        match self.parity.is_dir() {
-            true => Ok(()),
-            false => Err(NotReady::NoEngines),
-        }
+        Ok(())
     }
 
     fn analyzer(&self) -> Result<Box<dyn Analyze>, PortError> {

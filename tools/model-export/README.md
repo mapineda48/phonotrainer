@@ -243,20 +243,18 @@ not a test on a GPU. Inputs and outputs stay float32. These stay float32 inside:
 
 ## CPU time
 
-AMD Ryzen 7 PRO 250 (8 cores, 16 threads), Windows 11, `benchmark.py`, five rounds,
-**provisional**: other jobs were using the machine, by the share of the CPU in the last
-column. Compare runners inside a row, not rows with each other. Seconds, fastest round
-(median), for the network alone.
+AMD Ryzen 7 PRO 250 (8 cores, 16 threads), Windows 11, `benchmark.py --rounds 3`, on an idle
+machine: other processes took 2 to 5 % of the CPU. Seconds, fastest round (median), for the
+network alone.
 
-| Input | Threads | PyTorch | `*.onnx` | `*.fp16.onnx` | Third graph | Others |
-|---|---|---|---|---|---|---|
-| Phones, 6.1 s | 1 | 5.35 (5.74) | 4.95 (5.23) | 11.43 (12.61) | 4.76 (5.32) | 82 % |
-| Phones, 6.1 s | 4 | 2.30 (3.73) | 1.73 (1.98) | 1.87 (3.24) | 1.99 (2.23) | 78 % |
-| Phones, 6.1 s | 8 | 1.02 (1.09) | 1.06 (1.16) | 1.01 (1.21) | 0.98 (1.12) | 34 % |
-| Separation, one 7.8 s segment | 1 | 5.40 (5.60) | 4.40 (4.81) | 5.05 (5.59) | 4.44 (4.97) | 39 % |
-| Separation, one 7.8 s segment | 4 | 10.02 (12.20) | 4.32 (4.87) | 5.64 (6.18) | 4.47 (5.06) | 84 % |
-| Separation, one 7.8 s segment | 8 | 3.79 (6.60) | 3.13 (4.00) | 5.03 (6.85) | 3.18 (4.96) | 72 % |
+| Input | Threads | PyTorch | `*.onnx` | `*.fp16.onnx` | Third graph |
+|---|---|---|---|---|---|
+| Phones, 6.1 s | 1 | 2.26 (2.28) | 1.98 (1.99) | 16.67 (16.89) | 1.98 (1.99) |
+| Phones, 6.1 s | 4 | 1.48 (1.52) | 1.21 (1.33) | 1.38 (1.42) | 1.37 (1.38) |
+| Phones, 6.1 s | 8 | 0.89 (0.90) | 0.93 (0.95) | 0.97 (0.97) | 0.91 (0.93) |
+| Separation, one 7.8 s segment | 1 | 4.70 (4.70) | 3.75 (3.85) | 4.36 (4.44) | 3.71 (4.03) |
+| Separation, one 7.8 s segment | 4 | 2.89 (2.92) | 2.50 (2.50) | 3.20 (3.21) | 2.48 (2.50) |
+| Separation, one 7.8 s segment | 8 | 2.08 (2.10) | 1.95 (1.96) | 2.67 (2.68) | 1.93 (1.95) |
 
-The third graph is `phones.fp16-weights.onnx` or `separation.linked.onnx`. The last row
-comes from an earlier run; the later one was stopped before it. A full 60 s chunk of the
-separator takes 11 network runs. To do: repeat all of it on an idle machine.
+The third graph is `phones.fp16-weights.onnx` or `separation.linked.onnx`. A full 60 s chunk
+of the separator takes 11 network runs.

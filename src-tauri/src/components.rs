@@ -15,12 +15,10 @@ use pt_assets::{
     catalog::{self, MODELS, TOOLS},
 };
 use pt_domain::{job::AnalysisOptions, ports::Monitor};
+use pt_engines::Installed;
 use serde::Serialize;
 
-use crate::{
-    equipment::{has_own_or_managed, missing},
-    state::lock,
-};
+use crate::state::lock;
 
 /// One component, for the interface to explain and offer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -140,7 +138,8 @@ impl Components {
             options: &AnalysisOptions::default(),
             download: true,
         };
-        let needed = missing(&self.store, &usual);
+        let installed = Installed::new(self.store.clone());
+        let needed = installed.missing(&usual);
         TOOLS
             .iter()
             .chain(MODELS)
@@ -157,7 +156,7 @@ impl Components {
                 state: match states.get(asset.id) {
                     Some(state) => *state,
                     None if self.store.installed(asset).is_some() => ComponentState::Installed,
-                    None if has_own_or_managed(&self.store, asset.id) => ComponentState::Own,
+                    None if installed.has(asset) => ComponentState::Own,
                     None => ComponentState::Missing,
                 },
             })

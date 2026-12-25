@@ -20,23 +20,23 @@ pt-onnx = { path = "crates/onnx" }
 pt-media = { path = "crates/media" }
 pt-assets = { path = "crates/assets" }
 pt-app = { path = "crates/app" }
+pt-engines = { path = "crates/engines" }
 
 clap = { version = "4", features = ["derive"] }
+ctrlc = "3"
 hound = "3.5"
 dirs = "7"
 getrandom = "0.4"
 http = "1"
 indexmap = { version = "2", features = ["serde"] }
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz", "optimization"] }
-ndarray = "0.17"
 open = "5"
-ort = "=2.0.0-rc.15"
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "tracing", "download-binaries", "tls-rustls", "api-22"] }
 process-wrap = { version = "11", default-features = false, features = ["std", "creation-flags", "job-object", "kill-on-drop", "process-group", "propagate-thread-death"] }
 rand_mt = { version = "6.1", default-features = false }
 rayon = "1"
 realfft = "3.5"
 rfd = "0.18"
-rubato = "5"
 # `ureq` has a feature for this provider, but it brings certificates of its own.
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
 rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
@@ -49,7 +49,6 @@ tar = { version = "0.4", default-features = false }
 tempfile = "3"
 thiserror = "2"
 time = "0.3"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
