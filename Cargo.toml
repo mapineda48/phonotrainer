@@ -27,17 +27,20 @@ pt-link = { path = "crates/link" }
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 clap = { version = "4", features = ["derive"] }
 ctrlc = "3"
+data-encoding = "2.11"
 hound = "3.5"
 dirs = "7"
 getrandom = "0.4"
 http = "1"
 indexmap = { version = "2", features = ["serde"] }
+keyring-core = "1.1"
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz", "optimization"] }
 open = "5"
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "tracing", "download-binaries", "tls-rustls", "api-22"] }
 process-wrap = { version = "11", default-features = false, features = ["std", "creation-flags", "job-object", "kill-on-drop", "process-group", "propagate-thread-death"] }
 rand_mt = { version = "6.1", default-features = false }
 rayon = "1"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "crypto"] }
 realfft = "3.5"
 rfd = "0.18"
 # `ureq` has a feature for this provider, but it brings certificates of its own.
@@ -59,6 +62,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ts-rs = { version = "12", features = ["no-serde-warnings"] }
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 whisper-rs = "0.16"
+windows-native-keyring-store = { version = "1.1", default-features = false }
+# Version 2 differs in its `zbus`, of which Tauri already brings the one that this uses.
+zbus-secret-service-keyring-store = { version = "1.0.1", default-features = false, features = ["rt-async-io-crypto-rust"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [workspace.lints.rust]
