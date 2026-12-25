@@ -2,16 +2,15 @@
 //!
 //! The shell opens the list of phones ([`Devices`]) and, with it, the [`Link`]. A transport brings
 //! streams of bytes and hands each one to [`Link::serve`]; what the phone asks for beyond the
-//! session itself goes to the [`Routes`] that the shell chose. No socket is opened here.
-
-// Pairing, which uses the rest, comes next.
-#![expect(dead_code)]
+//! session itself goes to the [`Routes`] that the shell chose. [`Link::pair`] pairs another phone.
+//! No socket is opened here.
 
 mod answer;
 mod devices;
 mod door;
 mod identity;
 mod link;
+mod pairing;
 mod secrets;
 mod session;
 mod table;
@@ -20,7 +19,8 @@ pub use answer::{Answer, Body, Refusal, empty, json};
 pub use devices::{DeviceId, Devices, DevicesError, Phone, Standing, WallClock};
 pub use identity::{Identity, IdentityError, Pin};
 pub use link::{Caller, Computer, Link, LinkError, Routes};
-pub use secrets::{NoRandomness, Secret, SecretError, SecretStore, SystemSecrets};
+pub use pairing::{Codes, ConfirmError, Pairing, PairingEnd, PairingStep, PairingSteps};
+pub use secrets::{CryptoFailed, Secret, SecretError, SecretStore, SystemSecrets};
 pub use session::{SessionError, Transport};
 
 /// The same fake that `tests/` uses.

@@ -3,8 +3,9 @@
 use std::{
     fmt,
     future::Future,
+    mem,
     pin::Pin,
-    sync::{Arc, PoisonError, RwLock},
+    sync::{Arc, Mutex, PoisonError, RwLock, Weak},
 };
 
 use hyper::{Method, Request, StatusCode, body::Incoming};
@@ -22,7 +23,8 @@ use crate::{
     devices::{DeviceId, Devices, DevicesError, Standing},
     door::{Door, Guests},
     identity::{Identity, IdentityError},
-    secrets::SecretStore,
+    pairing::{self, Codes, Pairing},
+    secrets::{CryptoFailed, SecretStore},
     session::{self, Order, SessionError, Transport},
     table::Table,
 };
@@ -75,13 +77,15 @@ pub struct Link {
     shared: Arc<Shared>,
 }
 
-struct Shared {
-    identity: Identity,
-    devices: Arc<Devices>,
-    door: Door,
+pub(crate) struct Shared {
+    pub(crate) identity: Identity,
+    pub(crate) devices: Arc<Devices>,
+    pub(crate) door: Door,
     table: Arc<Table>,
     computer: RwLock<Computer>,
     routes: Arc<dyn Routes>,
+    /// The last one.
+    pairing: Mutex<Weak<pairing::Shared>>,
 }
 
 impl fmt::Debug for Link {
@@ -110,6 +114,7 @@ impl Link {
                 table: Arc::default(),
                 computer: RwLock::new(computer),
                 routes,
+                pairing: Mutex::default(),
             }),
         })
     }
@@ -139,6 +144,21 @@ impl Link {
         let removed = self.shared.devices.remove(id);
         self.shared.table.order(id, Order::Close);
         removed
+    }
+
+    /// Draws a code to pair a phone with. The one before, if any, is cancelled.
+    pub fn pair(&self) -> Result<(Codes, Pairing), CryptoFailed> {
+        let (codes, pairing) = Pairing::new(Arc::clone(&self.shared))?;
+        let next = Arc::downgrade(pairing.shared());
+        let mut last = self
+            .shared
+            .pairing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(before) = mem::replace(&mut *last, next).upgrade() {
+            before.cancel();
+        }
+        Ok((codes, pairing))
     }
 
     /// The session of a paired phone over a stream, whoever opened it, until it ends.
@@ -196,6 +216,13 @@ impl Link {
 }
 
 impl Shared {
+    pub(crate) fn computer(&self) -> Computer {
+        self.computer
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     async fn answer(self: Arc<Self>, caller: Caller, request: Request<Incoming>) -> Answer {
         // Asked each time: it can be removed while it is connected.
         if self.devices.standing(&caller.device_id) != Some(Standing::Paired) {
@@ -220,7 +247,7 @@ impl Shared {
             transport: Transport,
             capabilities: &'a Map<String, Value>,
         }
-        let computer = self.computer.read().unwrap_or_else(PoisonError::into_inner);
+        let computer = self.computer();
         json(
             StatusCode::OK,
             &Hello {

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     identity::{Pin, id},
-    secrets::{NoRandomness, Secret, SecretError, SecretStore, random},
+    secrets::{CryptoFailed, Secret, SecretError, SecretStore, random},
 };
 
 const FORMAT: u32 = 1;
@@ -62,7 +62,7 @@ impl fmt::Debug for WallClock {
 pub struct DeviceId(String);
 
 impl DeviceId {
-    fn random() -> Result<Self, NoRandomness> {
+    fn random() -> Result<Self, CryptoFailed> {
         let bytes: [u8; 16] = random()?;
         Ok(Self(id("dev", &bytes)))
     }
@@ -122,7 +122,7 @@ pub enum DevicesError {
     #[error(transparent)]
     Secret(#[from] SecretError),
     #[error(transparent)]
-    NoRandomness(#[from] NoRandomness),
+    Crypto(#[from] CryptoFailed),
 }
 
 #[derive(Serialize, Deserialize)]

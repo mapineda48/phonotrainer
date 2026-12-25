@@ -17,7 +17,7 @@ use crate::answer::Answer;
 /// Of silence, before asking whether the phone is there, and then for its answer.
 const PING: Duration = Duration::from_secs(5);
 /// For short requests to end, once the phone knows that there will be no more.
-const GRACE: Duration = Duration::from_secs(10);
+pub(crate) const GRACE: Duration = Duration::from_secs(10);
 
 /// How the bytes arrive. From the worst to the best.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]

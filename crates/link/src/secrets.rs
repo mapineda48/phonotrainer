@@ -23,7 +23,7 @@ impl<T> Secret<T> {
 }
 
 impl<const N: usize> Secret<[u8; N]> {
-    pub(crate) fn random() -> Result<Self, NoRandomness> {
+    pub(crate) fn random() -> Result<Self, CryptoFailed> {
         random().map(Self)
     }
 }
@@ -35,12 +35,12 @@ impl<T> fmt::Debug for Secret<T> {
 }
 
 #[derive(Clone, Copy, Debug, thiserror::Error)]
-#[error("the system gives no random numbers")]
-pub struct NoRandomness;
+#[error("the cryptographic library failed")]
+pub struct CryptoFailed;
 
-pub(crate) fn random<const N: usize>() -> Result<[u8; N], NoRandomness> {
+pub(crate) fn random<const N: usize>() -> Result<[u8; N], CryptoFailed> {
     let mut bytes = [0; N];
-    rand::fill(&mut bytes).map_err(|_| NoRandomness)?;
+    rand::fill(&mut bytes).map_err(|_| CryptoFailed)?;
     Ok(bytes)
 }
 

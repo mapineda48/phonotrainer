@@ -3,7 +3,9 @@
 // Each file of tests uses a part, and none exports anything.
 #![allow(dead_code, unreachable_pub, clippy::unwrap_used)]
 
+pub mod ceremony;
 mod memory_secrets;
+pub mod middle;
 pub mod phone;
 
 use std::{
