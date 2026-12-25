@@ -68,7 +68,17 @@ pub(super) struct Workspace {
     root: PathBuf,
     library_id: String,
     /// The system lets go of it when the process ends, however it ends.
-    _lock: File,
+    lock: File,
+}
+
+impl Drop for Workspace {
+    /// Closing the file would do, were it not for a program started at this moment: until it
+    /// runs, on Linux, it has a copy of the file that keeps the lock.
+    fn drop(&mut self) {
+        if let Err(error) = self.lock.unlock() {
+            tracing::warn!(%error, "the library was not unlocked");
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -95,7 +105,7 @@ impl Workspace {
         Ok(Self {
             library_id: identify(root)?,
             root: std::path::absolute(root)?,
-            _lock: lock,
+            lock,
         })
     }
 
