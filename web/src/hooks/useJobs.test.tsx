@@ -52,7 +52,7 @@ describe("useJobs", () => {
     await waitFor(() => expect(result.current.connected).toBe(true));
 
     act(() => tools!.socket.onclose?.());
-    expect(result.current.error).toMatch(/retrying/);
+    expect(result.current.error).toMatch(/trying again/);
     expect(result.current.jobs).toEqual([job]); // the list is not lost
   });
 });

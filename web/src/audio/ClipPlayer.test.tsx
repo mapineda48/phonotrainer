@@ -15,7 +15,7 @@ describe("ClipPlayer", () => {
     await userEvent.click(screen.getByRole("button", { name: "Play “get it”" }));
     // the source loads first; playback starts once its metadata is known
     const audio = (clipAudio as unknown as { audio: HTMLAudioElement }).audio;
-    expect(audio.src).toMatch(/\/api\/jobs\/job1\/audio$/);
+    expect(audio.src).toMatch(/\/media\/job1\/mix$/);
     act(() => {
       audio.dispatchEvent(new Event("loadedmetadata"));
     });

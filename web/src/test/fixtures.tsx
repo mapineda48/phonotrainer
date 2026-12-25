@@ -5,13 +5,13 @@
 import { screen } from "@testing-library/react";
 import { vi } from "vitest";
 
-import { JobsChannel, type JobsSocket } from "../jobs/channel";
+import type { Stage } from "../bindings";
+import { JobsChannel, type JobsMessage, type JobsSocket } from "../jobs/channel";
 import { Clock } from "../player/clock";
 import type { PlayerApi } from "../player/PlayerProvider";
 import type { AlignedPhone, Analysis, Job, Metrics, Reference, Word } from "../types";
 
 export const reference: Reference = {
-  api_version: 5,
   families: [
     {
       key: "reduction",
@@ -107,20 +107,18 @@ export const reference: Reference = {
   verdicts: ["ok", "wrong", "unsure"],
   options: {
     whisper_models: ["tiny", "base", "small", "medium"],
-    phone_engines: ["timit61", "espeak"],
     phone_engine_notes: {
       timit61: "Narrow recognizer trained on TIMIT (LDC), licensed for non-commercial research.",
       espeak: "The original engine: it tends to hear the dictionary form.",
     },
     defaults: {
       whisper_model: "small",
-      phone_engine: "timit61",
       language: "en",
-      attraction: null,
       separate_dialogue: true,
     },
   },
   review: { default_n: 20, default_seed: 48, max_n: 500 },
+  recording: { max_seconds: 30, min_seconds: 0.25, max_span_seconds: 30 },
 };
 
 function aligned(ipa: string, start: number): AlignedPhone[] {
@@ -224,23 +222,51 @@ export const job: Job = {
   id: "20260726-120000-abcd",
   source: "clip.wav",
   status: "done",
-  options: { whisper_model: "small", phone_engine: "wav2vec2", attraction: true },
+  source_url: null,
+  options: { whisper_model: "small", language: "en", separate_dialogue: true },
   created: "2026-07-26T12:00:00+00:00",
   started: "2026-07-26T12:00:01+00:00",
   finished: "2026-07-26T12:00:30+00:00",
   error: null,
   imported: false,
-  result_dir: "/tmp/workspace/20260726-120000-abcd",
+  can_rerun: false,
+  queue_position: null,
+  cancelling: false,
+  progress: null,
   percent: 100,
-  last_message: "Generating report.html…",
-  has_analysis: true,
   has_audio: true,
+  has_dialogue_audio: false,
+  has_video: false,
   has_report: true,
   has_review: false,
-  has_media: false,
-  is_video: false,
-  meta: analysis.meta,
+  phone_engine: "wav2vec2",
+  rules_version: analysis.meta.rules_version ?? null,
   summary: { segments: 2, words: 5, duration: 3, phenomena_counts: analysis.summary.phenomena_counts },
+};
+
+/** That job while it is analyzed, or as it was when it stopped. */
+export const jobAt = (stage: Stage, fraction: number | null = null, extra: Partial<Job> = {}): Job => ({
+  ...job,
+  status: "running",
+  percent: 40,
+  finished: null,
+  has_audio: false,
+  has_report: false,
+  phone_engine: null,
+  rules_version: null,
+  summary: null,
+  progress: { stage, fraction },
+  ...extra,
+});
+
+export const queued: Job = {
+  ...jobAt("download"),
+  id: "new",
+  status: "queued",
+  started: null,
+  progress: null,
+  percent: 0,
+  queue_position: 1,
 };
 
 /** A word button from the transcript. Its accessible name includes the
@@ -268,7 +294,7 @@ export function fakePlayer(overrides: Partial<PlayerApi> = {}): PlayerApi {
   };
 }
 
-/** Fake WebSocket for the jobs channel: on "open" it delivers the snapshot,
+/** Fake transport for the jobs channel: on "open" it delivers the snapshot,
  *  and then the test pushes events with push(). Opening happens in a microtask,
  *  like the real open: by then the channel has already wired up its handlers. */
 export class FakeJobsSocket implements JobsSocket {
@@ -288,8 +314,8 @@ export class FakeJobsSocket implements JobsSocket {
     this.push({ type: "snapshot", jobs: this.snapshot });
   }
 
-  push(message: unknown): void {
-    this.onmessage?.({ data: JSON.stringify(message) });
+  push(message: JobsMessage): void {
+    this.onmessage?.({ data: message });
   }
 
   close(): void {
@@ -301,7 +327,7 @@ export class FakeJobsSocket implements JobsSocket {
  *  the real one), so it is requested through the getter, not before. */
 export function fakeJobsChannel(jobs: Job[] = []) {
   let socket: FakeJobsSocket | null = null;
-  const channel = new JobsChannel("ws://test", () => {
+  const channel = new JobsChannel(() => {
     socket = new FakeJobsSocket(jobs);
     return socket;
   });

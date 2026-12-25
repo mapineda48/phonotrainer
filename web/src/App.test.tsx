@@ -1,6 +1,6 @@
 /** End-to-end walkthroughs of the whole app: the real App (settings, router, shell and
- *  every page), REST stubbed at the fetch level, and analysis state pushed by a fake
- *  WebSocket channel (just as in production, /api/jobs is not polled here either).
+ *  every page) as if inside the desktop, with the Rust side's commands stubbed (and, at the
+ *  fetch level, what is not a command yet), and analysis state pushed by a fake channel.
  *  The page tests cover each screen in depth; these follow a learner across screens. */
 
 import { act, render, screen, waitFor, within } from "@testing-library/react";
@@ -11,14 +11,22 @@ import App from "./App";
 import { TOUR } from "./didactic/tour-ids";
 import { resolveSteps } from "./features/tour/steps";
 import { JobsProvider } from "./jobs/JobsProvider";
-import { analysis, fakeJobsChannel, job, reference, wordButton } from "./test/fixtures";
+import { insideDesktop } from "./test/desktop";
+import { analysis, fakeJobsChannel, job, jobAt, queued, reference, wordButton } from "./test/fixtures";
 import { phoneScreen } from "./test/media";
 import { fullReference } from "./test/render";
-import type { CorpusStats, Job, Occurrence } from "./types";
+import type { CorpusStats, Job, Occurrence, Reference } from "./types";
 
 type Handler = (url: string, init?: RequestInit) => unknown;
 
-function mockFetch(routes: Record<string, Handler>) {
+type Commands = Record<string, (args: unknown) => unknown>;
+
+function mockBackend(routes: Record<string, Handler>, vocabulary: Reference = reference, commands: Commands = {}) {
+  insideDesktop((command, args) => {
+    if (command === "reference") return vocabulary;
+    if (command === "analysis") return analysis;
+    return commands[command]?.(args);
+  });
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : String(input);
     const path = url.split("?")[0];
@@ -33,7 +41,7 @@ function mockFetch(routes: Record<string, Handler>) {
   return fetchMock;
 }
 
-/** The app with its channel, opened at `path`: analyses arrive via the WebSocket snapshot. */
+/** The app with its channel, opened at `path`: analyses arrive in the snapshot. */
 function renderApp(jobs: Job[], path = "/") {
   window.history.pushState(null, "", path);
   const tools = fakeJobsChannel(jobs);
@@ -92,7 +100,7 @@ beforeEach(() => {
 
 describe("App", () => {
   it("offers to create one when there are no previous analyses", async () => {
-    mockFetch({ "GET /api/reference": () => reference });
+    mockBackend({});
     renderApp([]);
 
     expect(await screen.findByRole("heading", { name: "Your library is empty" })).toBeInTheDocument();
@@ -102,10 +110,7 @@ describe("App", () => {
   });
 
   it("opens an analysis from the library and shows the transcript", async () => {
-    mockFetch({
-      "GET /api/reference": () => reference,
-      [`GET /api/jobs/${job.id}/analysis`]: () => analysis,
-    });
+    mockBackend({});
     renderApp([job]);
 
     // "/" lists the analyses and no longer opens the last one by itself
@@ -126,35 +131,18 @@ describe("App", () => {
     );
   });
 
-  it("shows progress and the log for an analysis in flight, then opens it when done", async () => {
-    const running: Job = {
-      ...job,
-      status: "running",
-      percent: 40,
-      has_analysis: false,
-      has_report: false,
-      last_message: "Segment 3/10: phones + alignment…",
-      progress: [
-        { at: "2026-07-26T12:00:01+00:00", message: "Extracting audio…" },
-        { at: "2026-07-26T12:00:02+00:00", message: "Transcribing…" },
-        { at: "2026-07-26T12:00:03+00:00", message: "Segment 3/10: phones + alignment…" },
-      ],
-    };
-    mockFetch({
-      "GET /api/reference": () => reference,
-      [`GET /api/jobs/${job.id}/analysis`]: () => analysis,
-    });
+  it("shows progress for an analysis in flight, then opens it when done", async () => {
+    const running = jobAt("recognize_phones", 0.3);
+    mockBackend({});
     const { socket } = renderApp([running]);
 
     const row = await screen.findByRole("row", { name: /clip\.wav/ });
     expect(within(row).getByText("Analyzing")).toBeInTheDocument();
-    expect(within(row).getByText("40 % · Hear the phones · phrase 3 of 10")).toBeInTheDocument();
+    expect(within(row).getByText("40 % · Hear the phones · 30 %")).toBeInTheDocument();
 
-    // the analysis page shows the steps and the log while the job runs
+    // the analysis page shows the steps while the job runs
     await userEvent.click(within(row).getByText("clip.wav"));
-    expect(await screen.findByText("Transcribing…")).toBeInTheDocument();
-    expect(screen.getByRole("log", { name: /Log/ })).toBeInTheDocument();
-    const steps = screen.getByRole("list", { name: "Analysis steps" });
+    const steps = await screen.findByRole("list", { name: "Analysis steps" });
     expect(within(steps).getByText(/Hear the phones/).closest("li")).toHaveAttribute("aria-current", "step");
 
     // the channel says it finished: the workspace opens in place
@@ -162,56 +150,35 @@ describe("App", () => {
     expect(await screen.findByRole("button", { name: /^does,/ })).toBeInTheDocument();
   });
 
-  it("launches a new analysis with the chosen path and options", async () => {
-    const fetchMock = mockFetch({
-      "GET /api/reference": () => reference,
-      "POST /api/jobs": () => ({ ...job, id: "new", status: "queued", percent: 0, has_analysis: false }),
+  it("launches a new analysis with the chosen file and options", async () => {
+    const createJob = vi.fn(() => queued);
+    mockBackend({}, reference, {
+      choose_media: () => ({ handle: "picked-1", name: "ep1.webm", kind: "media" }),
+      create_job: createJob,
     });
     renderApp([]);
 
     await userEvent.click(await screen.findByRole("link", { name: /Analyze your first clip/ }));
     expect(here()).toBe("/new");
 
-    await userEvent.type(await screen.findByRole("textbox", { name: "File path" }), "/home/me/videos/ep1.webm");
+    await userEvent.click(await screen.findByRole("button", { name: "Choose a file…" }));
     await userEvent.click(screen.getByRole("button", { name: /Speech model/ }));
     await userEvent.click(screen.getByRole("option", { name: "medium" }));
     await userEvent.click(screen.getByRole("button", { name: "Start analysis" }));
 
-    await waitFor(() => {
-      const call = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
-      expect(call).toBeDefined();
-      expect(JSON.parse(String(call![1]!.body))).toEqual({
-        path: "/home/me/videos/ep1.webm",
-        options: {
-          whisper_model: "medium",
-          phone_engine: "timit61",
-          language: "en",
-          attraction: null,
-          separate_dialogue: true,
-        },
-      });
-    });
-
-    // the POST response is applied to the channel at once: its steps show
+    // the answer is applied to the channel at once: its steps show
     expect(await screen.findByRole("heading", { name: "Analysis started" })).toBeInTheDocument();
-    expect(screen.getByText("Waiting in line.")).toBeInTheDocument();
+    expect(screen.getByText(/^Next in line/)).toBeInTheDocument();
+    expect(createJob).toHaveBeenCalledWith({
+      media: { from: "file", handle: "picked-1" },
+      options: { whisper_model: "medium", language: "en", separate_dialogue: true },
+    });
   });
 
   it("analyzes a YouTube URL without going through disk", async () => {
-    const downloading: Job = {
-      ...job,
-      id: "yt",
-      status: "running",
-      percent: 8,
-      has_analysis: false,
-      source_url: "https://youtu.be/abc123",
-      last_message: "Downloading from YouTube… 45%",
-      progress: [{ at: "2026-07-26T12:00:02+00:00", message: "Downloading from YouTube… 45%" }],
-    };
-    const fetchMock = mockFetch({
-      "GET /api/reference": () => reference,
-      "POST /api/jobs/youtube": () => ({ ...downloading, status: "queued", percent: 0, progress: [] }),
-    });
+    const downloading = jobAt("download", 0.45, { id: "yt", percent: 8, source_url: "https://youtu.be/abc123" });
+    const createJob = vi.fn(() => ({ ...queued, id: "yt", source_url: downloading.source_url }));
+    mockBackend({}, reference, { create_job: createJob });
     const { socket } = renderApp([], "/new");
 
     await userEvent.click(await screen.findByRole("tab", { name: /YouTube link/ }));
@@ -219,15 +186,12 @@ describe("App", () => {
     await userEvent.click(screen.getByRole("switch", { name: /audio only/ }));
     await userEvent.click(screen.getByRole("button", { name: "Start analysis" }));
 
-    await waitFor(() => {
-      const call = fetchMock.mock.calls.find(([url]) => String(url).includes("youtube"));
-      expect(call).toBeDefined();
-      expect(JSON.parse(String(call![1]!.body))).toEqual({
-        url: "https://youtu.be/abc123",
+    await waitFor(() =>
+      expect(createJob).toHaveBeenCalledWith({
+        media: { from: "link", url: "https://youtu.be/abc123", audio_only: true },
         options: reference.options.defaults,
-        audio_only: true,
-      });
-    });
+      }),
+    );
 
     // download progress arrives pushed by the channel
     act(() => socket.push({ type: "job", job: downloading }));
@@ -236,9 +200,7 @@ describe("App", () => {
   });
 
   it("Insights → Open → the word lesson, and back to Insights", async () => {
-    const fetchMock = mockFetch({
-      "GET /api/reference": () => reference,
-      [`GET /api/jobs/${job.id}/analysis`]: () => analysis,
+    const fetchMock = mockBackend({
       "GET /api/corpus/stats": () =>
         corpusStats([{ phenomenon: "contraction_lex", count: 1, analyses: 1 }]),
       "GET /api/corpus/analyses": () => ({
@@ -287,9 +249,7 @@ describe("App", () => {
 
   it("Learn → a phenomenon → “Practice this” → a practice session on it", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
-    mockFetch({
-      "GET /api/reference": () => fullReference,
-      [`GET /api/jobs/${job.id}/analysis`]: () => analysis,
+    mockBackend({
       "GET /api/corpus/stats": () => corpusStats([{ phenomenon: "t_deletion", count: 2, analyses: 1 }]),
       "GET /api/corpus/occurrences": () => ({
         phenomenon: "t_deletion",
@@ -301,7 +261,7 @@ describe("App", () => {
         word: new URL(url, "http://x").searchParams.get("word"),
         variants: [{ realized_ipa: "ðæʔ", count: 1, analyses: 1, dict_ipa: null }],
       }),
-    });
+    }, fullReference);
     renderApp([job]);
     await screen.findByRole("grid", { name: "Your analyses" });
 
@@ -324,10 +284,7 @@ describe("App", () => {
   });
 
   it("the tour finds every one of its anchors on the real pages", async () => {
-    mockFetch({
-      "GET /api/reference": () => reference,
-      [`GET /api/jobs/${job.id}/analysis`]: () => analysis,
-    });
+    mockBackend({});
     renderApp([job], `/analysis/${job.id}/w/0/1`);
     await waitFor(() => expect(wordButton("that")).toHaveAttribute("aria-pressed", "true"));
     const anchored = () =>
@@ -351,10 +308,7 @@ describe("App", () => {
 
   it("on a phone the tour points at the Menu button and at the tabs that open each pane", async () => {
     phoneScreen();
-    mockFetch({
-      "GET /api/reference": () => reference,
-      [`GET /api/jobs/${job.id}/analysis`]: () => analysis,
-    });
+    mockBackend({});
     renderApp([job], `/analysis/${job.id}/w/0/1`);
     const lessonTab = await screen.findByRole("tab", { name: "Lesson" });
     await waitFor(() => expect(lessonTab).toHaveAttribute("aria-selected", "true"));
@@ -374,34 +328,12 @@ describe("App", () => {
     expect(anchors().map(([anchor]) => anchor)).toEqual([TOUR.nav, TOUR.transcript, TOUR.wordLesson, TOUR.playerSpeed]);
   });
 
-  it("warns when the server is older than the interface", async () => {
-    // The real case: an earlier `phonotrainer ui` is left running on that port.
-    // It serves the new dist/ from disk, so the UI loads and then requests
-    // routes that server does not have ("Method Not Allowed").
-    const { api_version: _omitted, ...old } = reference;
-    mockFetch({ "GET /api/reference": () => old });
+  it("says why when the application does not answer", async () => {
+    insideDesktop(() => {
+      throw { code: "internal", message: "no vocabulary" };
+    });
     renderApp([]);
 
-    expect(await screen.findByText(/older than this interface/)).toBeInTheDocument();
-    expect(screen.getByText(/Stop it \(Ctrl-C\)/)).toBeInTheDocument();
-  });
-
-  it("a server from before the timit61 engine is also too old", async () => {
-    mockFetch({ "GET /api/reference": () => ({ ...reference, api_version: 3 }) });
-    renderApp([]);
-
-    expect(await screen.findByText(/older than this interface/)).toBeInTheDocument();
-  });
-
-  it("warns when the backend does not respond", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => {
-        throw new Error("connection refused");
-      }),
-    );
-    renderApp([]);
-
-    expect(await screen.findByText(/Could not reach the backend/)).toBeInTheDocument();
+    expect(await screen.findByText(/PhonoTrainer could not start: no vocabulary/)).toBeInTheDocument();
   });
 });

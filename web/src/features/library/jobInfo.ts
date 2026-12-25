@@ -23,15 +23,9 @@ export function engineLabel(engine: string | null | undefined): string {
   return engine;
 }
 
-/** The engine that produced the results (meta), or the one requested (options). */
+/** The old name "wav2vec2" was the espeak engine. */
 export function jobEngine(job: Job): string | null {
-  const engine = job.meta?.phone_engine ?? job.options.phone_engine ?? null;
-  return engine === "wav2vec2" ? "espeak" : engine;
-}
-
-/** Version of the labelling rules an analysis was made with (absent before v2). */
-export function rulesVersion(job: Job): number | null {
-  return job.meta?.rules_version ?? null;
+  return job.phone_engine === "wav2vec2" ? "espeak" : job.phone_engine;
 }
 
 /** Same key the pre-redesign workspace used, so the memory survives the redesign. */

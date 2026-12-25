@@ -12,7 +12,7 @@ it("the snapshot and the changes after it arrive as events", async () => {
   insideDesktop((command) => {
     if (command === "watch_jobs") return emit(JOBS_EVENT, { type: "snapshot", jobs: [job] });
   });
-  const channel = new JobsChannel("", openJobEvents);
+  const channel = new JobsChannel(openJobEvents);
   channel.subscribe(() => undefined);
   await vi.waitFor(() => expect(channel.getSnapshot().connected).toBe(true));
   expect(channel.getSnapshot()).toMatchObject({ jobs: [job], loaded: true, error: null });
@@ -33,9 +33,9 @@ it("a refused subscription counts as a dropped connection, which the channel ret
   insideDesktop(() => {
     throw { code: "internal", message: "no" };
   });
-  const channel = new JobsChannel("", openJobEvents);
+  const channel = new JobsChannel(openJobEvents);
   channel.subscribe(() => undefined);
-  await vi.waitFor(() => expect(channel.getSnapshot().error).toMatch(/retrying/));
+  await vi.waitFor(() => expect(channel.getSnapshot().error).toMatch(/trying again/));
   expect(errors).toHaveBeenCalled();
   channel.dispose();
 });

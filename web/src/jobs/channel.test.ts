@@ -6,7 +6,7 @@ import { JobsChannel, type JobsState } from "./channel";
 /** Channel with manual sockets: the test decides when to open and when to drop. */
 function manualChannel(snapshot = [job]) {
   const sockets: FakeJobsSocket[] = [];
-  const channel = new JobsChannel("ws://test", () => {
+  const channel = new JobsChannel(() => {
     const socket = new FakeJobsSocket(snapshot, { autoOpen: false });
     sockets.push(socket);
     return socket;
@@ -61,21 +61,12 @@ describe("JobsChannel", () => {
     expect(channel.getSnapshot().jobs).toEqual([]);
   });
 
-  it("upsert immediately applies what we just created over REST", () => {
-    live = new JobsChannel("ws://test", () => new FakeJobsSocket());
+  it("upsert immediately applies what a command just answered", () => {
+    live = new JobsChannel(() => new FakeJobsSocket());
     expect(live.getSnapshot().jobs).toEqual([]);
 
     live.upsert(job);
     expect(live.getSnapshot().jobs).toEqual([job]);
-  });
-
-  it("a message that is not JSON from the server does not take the channel down", () => {
-    const { channel, sockets } = manualChannel();
-    live = channel;
-    sockets[0].open();
-
-    sockets[0].onmessage?.({ data: "this is not json" });
-    expect(channel.getSnapshot().jobs).toEqual([job]);
   });
 
   it("notifies subscribers only when the state changes", () => {
@@ -100,7 +91,7 @@ describe("JobsChannel", () => {
 
     sockets[0].onclose?.();
     expect(channel.getSnapshot().connected).toBe(false);
-    expect(channel.getSnapshot().error).toMatch(/retrying/);
+    expect(channel.getSnapshot().error).toMatch(/trying again/);
 
     await vi.advanceTimersByTimeAsync(1000); // first retry: 1 s
     expect(sockets).toHaveLength(2);

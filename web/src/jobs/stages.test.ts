@@ -1,42 +1,32 @@
 import { describe, expect, it } from "vitest";
 
-import { job } from "../test/fixtures";
+import type { Stage } from "../bindings";
+import { job, jobAt, queued } from "../test/fixtures";
 import type { Job } from "../types";
-import { currentStage, jobStages, stageOfMessage, stageSummary } from "./stages";
+import { currentStep, jobSteps, queueText, stepSummary } from "./stages";
 
-const at = "2026-07-26T12:00:02+00:00";
-const running = (messages: string[], extra: Partial<Job> = {}): Job => ({
-  ...job,
-  status: "running",
-  percent: 40,
-  has_analysis: false,
-  options: { ...job.options, separate_dialogue: true },
-  progress: messages.map((message) => ({ at, message })),
-  last_message: messages[messages.length - 1] ?? null,
-  ...extra,
-});
+const statuses = (j: Job) => Object.fromEntries(jobSteps(j).map((step) => [step.key, step.status]));
+const separation = (j: Job) => jobSteps(j).find((step) => step.key === "separate");
 
-const statuses = (j: Job) => Object.fromEntries(jobStages(j).map((s) => [s.key, s.status]));
-
-describe("pipeline stages", () => {
-  it("maps every backend progress message to its stage", () => {
-    expect(stageOfMessage("Extracting audio (ffmpeg → 16 kHz mono WAV)…")).toBe("extract");
-    expect(stageOfMessage("Separating dialogue from music and effects (htdemucs)…")).toBe("separate");
-    expect(stageOfMessage("Transcribing with faster-whisper small…")).toBe("transcribe");
-    expect(stageOfMessage("Segment 3/10: phones + alignment…")).toBe("phones");
-    expect(stageOfMessage("Generating report.html…")).toBe("save");
-    expect(stageOfMessage("Downloading from YouTube… 45%")).toBe("download");
-    expect(stageOfMessage("Queued → starting…")).toBeNull();
+describe("pipeline steps", () => {
+  it("puts every stage of the pipeline in a step", () => {
+    const steps: [Stage, string][] = [
+      ["download", "download"],
+      ["extract_audio", "extract"],
+      ["separate_dialogue", "separate"],
+      ["transcribe", "transcribe"],
+      ["recognize_phones", "phones"],
+      ["measure_prosody", "save"],
+      ["label_phenomena", "save"],
+      ["save", "save"],
+    ];
+    for (const [stage, step] of steps) {
+      expect(currentStep(jobAt(stage, null, { source_url: "https://youtu.be/abc" }))?.key).toBe(step);
+    }
   });
 
   it("marks what is done, what runs now and what comes next", () => {
-    const j = running([
-      "Queued → starting…",
-      "Extracting audio (ffmpeg → 16 kHz mono WAV)…",
-      "Separating dialogue from music and effects (htdemucs)…",
-      "Transcribing with faster-whisper small…",
-      "Segment 3/10: phones + alignment…",
-    ]);
+    const j = jobAt("recognize_phones", 0.3);
     expect(statuses(j)).toEqual({
       extract: "done",
       separate: "done",
@@ -44,58 +34,48 @@ describe("pipeline stages", () => {
       phones: "current",
       save: "pending",
     });
-    expect(currentStage(j)?.detail).toBe("phrase 3 of 10");
-    expect(stageSummary(j)).toBe("Hear the phones · phrase 3 of 10");
+    expect(stepSummary(j)).toBe("Hear the phones · 30 %");
+    expect(stepSummary({ ...j, cancelling: true })).toBe("Cancelling");
   });
 
-  it("adds a download step for YouTube jobs and shows its percentage", () => {
-    const j = running(["Looking up the URL…", "Downloading from YouTube… 45%"], {
-      source_url: "https://youtu.be/abc",
-    });
-    expect(jobStages(j)[0]).toMatchObject({ key: "download", status: "current", detail: "45 %" });
+  it("adds a download step for a link", () => {
+    const j = jobAt("download", 0.45, { source_url: "https://youtu.be/abc" });
+    expect(jobSteps(j)[0]).toMatchObject({ key: "download", status: "current", detail: "45 %" });
     expect(statuses(j).extract).toBe("pending");
   });
 
+  it("the last step gives no percentage: it groups stages that start again from zero", () => {
+    expect(stepSummary(jobAt("measure_prosody", 0.5))).toBe("Compare and save");
+  });
+
   it("says separation was skipped, and why", () => {
-    const off = running(["Extracting audio…"], { options: { ...job.options, separate_dialogue: false } });
-    expect(jobStages(off).find((s) => s.key === "separate")).toMatchObject({
+    const off = { ...job.options, separate_dialogue: false };
+    expect(separation(jobAt("extract_audio", null, { options: off }))).toMatchObject({
       status: "skipped",
       detail: "turned off for this analysis",
     });
-
-    const unavailable = running([
-      "Extracting audio…",
-      "Separating dialogue from music and effects (htdemucs)…",
-      "Dialogue separation skipped (offline); analyzing the original mix.",
-      "Transcribing with faster-whisper small…",
-    ]);
-    expect(statuses(unavailable)).toMatchObject({ separate: "skipped", transcribe: "current" });
-    expect(jobStages(unavailable).find((s) => s.key === "separate")?.detail).toMatch(/original mix/);
+    // it was asked for, and the analysis used the mix all the same
+    expect(separation({ ...job, has_dialogue_audio: false })?.detail).toMatch(/original mix/);
+    expect(separation({ ...job, has_dialogue_audio: true })?.status).toBe("done");
   });
 
-  it("a queued job has every step still ahead", () => {
-    const queued: Job = { ...running([]), status: "queued", percent: 0 };
-    expect(Object.values(statuses(queued)).every((s) => s === "pending")).toBe(true);
-    expect(stageSummary(queued)).toBe("Waiting in line");
+  it("a queued job has every step still ahead, and says how many go before it", () => {
+    expect(Object.values(statuses(queued)).every((status) => status === "pending")).toBe(true);
+    expect(stepSummary(queued)).toBe("Waiting in line");
+    expect(queueText(queued)).toMatch(/^Next in line/);
+    expect(queueText({ ...queued, queue_position: 2 })).toMatch(/behind 1 other:/);
+    expect(queueText({ ...queued, queue_position: 4 })).toMatch(/behind 3 others:/);
   });
 
-  it("a failed job marks the step it failed in", () => {
-    const failed = running(["Extracting audio…", "Transcribing with faster-whisper small…"], {
-      status: "error",
-      error: "out of memory",
-    });
-    expect(statuses(failed)).toMatchObject({ extract: "done", transcribe: "failed", phones: "pending" });
+  it("a job that stopped marks the step it stopped in", () => {
+    const failed = jobAt("transcribe", null, { status: "error" });
+    expect(statuses(failed)).toMatchObject({ extract: "done", transcribe: "failed", phones: "unreached" });
+    const cancelled = { ...queued, status: "cancelled" as const, queue_position: null };
+    expect(statuses(cancelled)).toMatchObject({ extract: "cancelled", transcribe: "unreached" });
   });
 
-  it("a finished job has every step done, skipped ones still skipped", () => {
-    const done: Job = { ...job, options: { ...job.options, separate_dialogue: false } };
-    expect(statuses(done)).toEqual({
-      extract: "done",
-      separate: "skipped",
-      transcribe: "done",
-      phones: "done",
-      save: "done",
-    });
-    expect(stageSummary(done)).toBe("Ready");
+  it("a finished job has every step done", () => {
+    expect(new Set(Object.values(statuses({ ...job, has_dialogue_audio: true })))).toEqual(new Set(["done"]));
+    expect(stepSummary(job)).toBe("Ready");
   });
 });

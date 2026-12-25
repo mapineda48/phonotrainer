@@ -1,22 +1,11 @@
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { job } from "../test/fixtures";
+import { job, jobAt } from "../test/fixtures";
 import { renderPage } from "../test/render";
-import type { Job } from "../types";
 import { announcement, JobStepper } from "./JobStepper";
 
-const running: Job = {
-  ...job,
-  status: "running",
-  percent: 18,
-  options: { ...job.options, separate_dialogue: true },
-  progress: [
-    { at: "t", message: "Extracting audio…" },
-    { at: "t", message: "Separating dialogue from music and effects (htdemucs)…" },
-  ],
-  last_message: "Separating dialogue from music and effects (htdemucs)…",
-};
+const running = jobAt("separate_dialogue", null, { percent: 18 });
 
 describe("JobStepper", () => {
   it("names every step with its state in words, and marks the current one", () => {
@@ -39,8 +28,8 @@ describe("JobStepper", () => {
     const { rerender } = renderPage(<JobStepper job={running} />);
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
 
-    rerender(<JobStepper job={{ ...running, status: "error", error: "disk full" }} />);
-    expect(screen.getByRole("status")).toHaveTextContent("The analysis failed: disk full.");
+    rerender(<JobStepper job={{ ...running, status: "error", error: { code: "storage", message: "The disk is full." } }} />);
+    expect(screen.getByRole("status")).toHaveTextContent("The analysis failed. The disk is full.");
   });
 
   it("says what happened in words for every final state", () => {
@@ -48,5 +37,6 @@ describe("JobStepper", () => {
     expect(announcement({ ...job, status: "cancelled" })).toBe("The analysis was cancelled.");
     expect(announcement({ ...job, status: "queued" })).toBe("Waiting in line.");
     expect(announcement(running)).toBe("Now: Separate the dialogue.");
+    expect(announcement({ ...running, cancelling: true })).toBe("Cancelling.");
   });
 });

@@ -4,7 +4,7 @@ import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../../../api";
-import { analysis, fakePlayer, job, metrics } from "../../../test/fixtures";
+import { analysis, fakePlayer, jobAt, metrics } from "../../../test/fixtures";
 import { renderPage } from "../../../test/render";
 import type { Job } from "../../../types";
 import { SyncedVideo } from "../player/VideoDock";
@@ -22,8 +22,7 @@ vi.mock("../../../api", async (importOriginal) => {
       reviewSample: vi.fn(),
       saveReview: vi.fn(),
       cancelJob: vi.fn(),
-      createFromUrl: vi.fn(),
-      deleteJob: vi.fn(),
+      rerunJob: vi.fn(),
     },
   };
 });
@@ -227,59 +226,38 @@ describe("ReviewMode", () => {
 });
 
 describe("JobProgressView", () => {
-  const running: Job = {
-    ...job,
-    status: "running",
-    percent: 8,
-    source_url: "https://youtu.be/abc",
-    last_message: "Downloading from YouTube… 8%",
-    has_analysis: false,
-    progress: [
-      { at: "2026-07-26T12:00:01+00:00", message: "Queued → starting…" },
-      { at: "2026-07-26T12:00:02+00:00", message: "Looking up the URL…" },
-      { at: "2026-07-26T12:00:03+00:00", message: "Downloading from YouTube… 8%" },
-    ],
-  };
+  const running = jobAt("download", 0.5, { percent: 8, source_url: "https://youtu.be/abc" });
 
-  it("shows the steps and the log, newest line first", async () => {
-    renderPage(<JobProgressView job={running} />, { jobs: [running] });
+  it("shows the steps, and follows the channel with no polling", async () => {
+    const tools = renderPage(<JobProgressView job={running} />, { jobs: [running] });
     expect(screen.getByText("Analyzing…")).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Analysis steps" })).toBeInTheDocument();
-    const log = screen.getByRole("log");
-    expect(within(log).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "Downloading from YouTube… 8%",
-      "Looking up the URL…",
-      "Queued → starting…",
-    ]);
-  });
-
-  it("updates when the server pushes over the channel, with no polling", async () => {
-    const tools = renderPage(<JobProgressView job={{ ...running, progress: [] }} />, { jobs: [running] });
-    await screen.findByRole("log");
-    act(() =>
-      tools.jobs.socket.push({
-        type: "job",
-        job: { ...running, percent: 20, last_message: "Downloading from YouTube… 20%" },
-      }),
-    );
+    await waitFor(() => expect(tools.jobs.socket).toBeDefined());
+    act(() => tools.jobs.socket.push({ type: "job", job: { ...running, percent: 20 } }));
     expect(await screen.findByRole("progressbar", { name: "Overall progress" })).toHaveAttribute("aria-valuenow", "20");
   });
 
   it("cancels on request", async () => {
     renderPage(<JobProgressView job={running} />, { jobs: [running] });
+    vi.mocked(api.cancelJob).mockResolvedValue(running);
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(api.cancelJob).toHaveBeenCalledWith(running.id);
   });
 
-  it("a failed download can be retried without retyping the link", async () => {
-    vi.mocked(api.createFromUrl).mockResolvedValue({ ...running, id: "new" });
-    vi.mocked(api.deleteJob).mockResolvedValue(undefined);
-    const failed: Job = { ...running, status: "error", error: "HTTP Error 403", has_media: false };
-    renderPage(<JobProgressView job={failed} />, { jobs: [failed] });
-    expect(screen.getByText("HTTP Error 403")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(api.createFromUrl).toHaveBeenCalledWith(running.source_url, running.options, false));
-    expect(api.deleteJob).toHaveBeenCalledWith(running.id);
+  it("a failed download says what to do, and runs again without retyping the link", async () => {
+    vi.mocked(api.rerunJob).mockResolvedValue({ ...running, id: "new" });
+    const failed: Job = {
+      ...running,
+      status: "error",
+      error: { code: "download_failed", message: "The video could not be downloaded." },
+      can_rerun: true,
+    };
+    const { history } = renderPage(<JobProgressView job={failed} />, { jobs: [failed] });
+    expect(screen.getByText("The video could not be downloaded.")).toBeInTheDocument();
+    expect(screen.getByText(/Check the link and your connection/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Run it again" }));
+    await waitFor(() => expect(history.at(-1)).toBe("/analysis/new"));
+    expect(api.rerunJob).toHaveBeenCalledWith(running.id);
   });
 
   it("a cancelled analysis says so and offers a way on", () => {

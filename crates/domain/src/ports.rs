@@ -44,6 +44,9 @@ pub enum PortError {
     /// Something this needs is not installed or not downloaded yet.
     #[error("{what} is not available: {reason}")]
     Unavailable { what: String, reason: String },
+    /// A program is there, but the system refuses to start it: installing it again changes nothing.
+    #[error("the system does not let {what} run")]
+    Blocked { what: String },
     /// The input cannot be processed (a corrupt file, a file with no audio).
     #[error("{0}")]
     BadInput(String),

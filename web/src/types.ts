@@ -1,4 +1,7 @@
-/** Shapes returned by the API (mirrors analysis.json and jobs.Job). */
+/** What the interface works with: what the application sends (bindings.ts), and the shapes of
+ *  analyses made by earlier versions, which lack some fields. */
+
+import type * as bindings from "./bindings";
 
 /** [phone, start, end] in absolute seconds. */
 export type AlignedPhone = [string, number, number];
@@ -214,17 +217,10 @@ export interface Analysis {
   summary: { phenomena_counts: Record<string, number>; metrics?: Metrics | null };
 }
 
-export type JobStatus = "queued" | "running" | "done" | "error" | "cancelled";
+export type JobStatus = bindings.JobStatus;
 
-export interface JobOptions {
-  whisper_model: "tiny" | "base" | "small" | "medium";
-  /** "wav2vec2" is the espeak engine's old name, still found on old jobs. */
-  phone_engine: "timit61" | "espeak" | "wav2vec2";
-  language: string;
-  /** null = the engine's default (on for espeak, off for timit61). */
-  attraction: boolean | null;
-  separate_dialogue?: boolean;
-}
+/** What can be chosen for an analysis. */
+export type JobOptions = bindings.AnalysisOptions;
 
 export interface CorpusStats {
   analyses: number;
@@ -289,38 +285,9 @@ export interface WordVariant {
   dict_ipa: string | null;
 }
 
-export interface Job {
-  id: string;
-  source: string;
-  /** Present if the analysis started by downloading a video. */
-  source_url?: string | null;
-  status: JobStatus;
-  options: Partial<JobOptions>;
-  created: string;
-  started: string | null;
-  finished: string | null;
-  error: string | null;
-  imported: boolean;
-  result_dir: string;
-  percent: number;
-  last_message: string | null;
-  has_analysis: boolean;
-  has_audio: boolean;
-  /** The isolated dialogue track the analysis read (absent on older servers). */
-  has_dialogue_audio?: boolean;
-  has_report: boolean;
-  has_review: boolean;
-  has_media: boolean;
-  is_video: boolean;
-  meta: AnalysisMeta | null;
-  summary: {
-    segments: number;
-    words: number;
-    duration: number | null;
-    phenomena_counts: Record<string, number>;
-  } | null;
-  progress?: { at: string; message: string }[];
-}
+/** The report and the review of a job have no command yet, so nothing tells whether they are
+ *  there. */
+export type Job = bindings.Job & { has_report?: boolean; has_review?: boolean };
 
 export interface Family {
   key: string;
@@ -337,8 +304,6 @@ export interface Practice {
 }
 
 export interface Reference {
-  /** API contract. Absent = server older than the field itself. */
-  api_version?: number;
   families: Family[];
   family_of: Record<string, string>;
   labels: Record<string, string>;
@@ -356,22 +321,20 @@ export interface Reference {
   metric_labels?: Record<string, string>;
   options: {
     whisper_models: JobOptions["whisper_model"][];
-    phone_engines: JobOptions["phone_engine"][];
-    phone_engine_notes?: Record<string, string>;
+    /** The engine of new analyses and the one of earlier versions. */
+    phone_engine_notes: { timit61: string; espeak: string };
     defaults: JobOptions;
   };
   review: { default_n: number; default_seed: number; max_n: number };
-  /** Record yourself: what the server accepts (absent on servers before API 5). */
-  recording?: RecordingLimits;
+  /** Record yourself. */
+  recording: RecordingLimits;
 }
 
 export interface RecordingLimits {
   /** The interface stops recording here. */
   max_seconds: number;
   min_seconds: number;
-  max_bytes: number;
   max_span_seconds: number;
-  accepted_types: string[];
 }
 
 /* ---- Record yourself (POST /api/jobs/{id}/compare, GET /api/jobs/{id}/contour) ---- */
@@ -448,21 +411,6 @@ export interface TakeComparison {
     overlay: [x: number, native: number | null, take: number | null][];
     observations: TakeObservation[];
   };
-}
-
-export interface BrowseEntry {
-  name: string;
-  path: string;
-  size?: number;
-  has_analysis?: boolean;
-}
-
-export interface Browse {
-  path: string;
-  parent: string | null;
-  home: string;
-  dirs: BrowseEntry[];
-  files: BrowseEntry[];
 }
 
 export type VerdictValue = "ok" | "wrong" | "unsure";
