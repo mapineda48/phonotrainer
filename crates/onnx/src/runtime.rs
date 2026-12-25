@@ -234,3 +234,70 @@ fn environment() -> ort::Result<&'static Environment> {
     environment.set_log_level(LogLevel::Warning);
     Ok(ENVIRONMENT.get_or_init(|| environment))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use ort::value::TensorRef;
+    use pt_domain::ports::Unmonitored;
+
+    use super::*;
+
+    /// Two numbers that come out as they went in.
+    static IDENTITY: Model = Model {
+        what: "the test network",
+        graph: b"\x08\x08\x42\x02\x10\x0d\x3a\x37\
+            \x0a\x10\x0a\x01x\x12\x01y\x22\x08Identity\
+            \x12\x01g\
+            \x5a\x0f\x0a\x01x\x12\x0a\x0a\x08\x08\x01\x12\x04\x0a\x02\x08\x02\
+            \x62\x0f\x0a\x01y\x12\x0a\x0a\x08\x08\x01\x12\x04\x0a\x02\x08\x02",
+        weights: Weights {
+            name: "",
+            size: 0,
+            ends: "",
+        },
+        fixed_length: true,
+    };
+
+    /// Runs a network whose first `failures` runs fail. Returns how many times it ran too.
+    fn run(network: &mut Network, failures: u32) -> (Result<Vec<f32>, PortError>, u32) {
+        let runs = Cell::new(0);
+        let input = TensorRef::from_array_view(([2], [0.25_f32, -1.0].as_slice())).unwrap();
+        let result = network.run(&[input.into()], &Unmonitored, |outputs| {
+            runs.set(runs.get() + 1);
+            if runs.get() <= failures {
+                return Err(ort::Error::new("the device is lost"));
+            }
+            Ok(outputs[0].try_extract_tensor::<f32>()?.1.to_vec())
+        });
+        (result, runs.get())
+    }
+
+    fn network(on_gpu: bool) -> Network {
+        Network {
+            model: &IDENTITY,
+            folder: String::new(),
+            session: open_on_cpu(&IDENTITY, "", &Unmonitored).unwrap(),
+            on_gpu,
+        }
+    }
+
+    #[test]
+    fn a_network_leaves_a_gpu_that_fails_and_repeats_the_run() {
+        let mut network = network(true);
+        let (result, runs) = run(&mut network, 1);
+        assert_eq!((result.unwrap(), runs), (vec![0.25, -1.0], 2));
+        assert!(!network.on_gpu);
+    }
+
+    #[test]
+    fn on_the_cpu_a_failure_is_final() {
+        let (result, runs) = run(&mut network(false), 1);
+        assert!(
+            matches!(result, Err(PortError::Failed { .. })),
+            "{result:?}"
+        );
+        assert_eq!(runs, 1);
+    }
+}

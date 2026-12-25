@@ -33,8 +33,8 @@ use self::{
 /// The rate the network was trained at.
 const SAMPLE_RATE: u32 = 44_100;
 
-/// It loads the network for each recording and lets it go afterwards: it takes less than a second,
-/// against minutes of work, and what runs next needs the memory.
+/// It loads the network for each recording and lets it go afterwards: that takes a few seconds at
+/// most, against minutes of work, and what runs next needs the memory.
 pub struct HtDemucs {
     weights: PathBuf,
     gpu: Option<PathBuf>,
