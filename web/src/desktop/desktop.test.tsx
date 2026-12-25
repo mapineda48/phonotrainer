@@ -1,7 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   COMPONENTS_EVENT,
@@ -13,6 +13,7 @@ import {
 } from "../bindings";
 import { JobFailureNotice } from "../features/library/JobFailure";
 import { LibraryPage } from "../features/library/LibraryPage";
+import { LicensesPage } from "../shell/LicensesPage";
 import { SettingsPage } from "../shell/SettingsPage";
 import { expectNoAxeViolations } from "../test/axe";
 import { insideDesktop } from "../test/desktop";
@@ -176,5 +177,24 @@ describe("Components", () => {
     rerender(<JobFailureNotice job={failure("site_changed")} />);
     await userEvent.click(await screen.findByRole("button", { name: "Look for a newer version of yt-dlp" }));
     expect(asked).toHaveBeenLastCalledWith("update_yt_dlp");
+  });
+});
+
+describe("Licenses", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const answer = (body: string, type: string) =>
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body, { headers: { "Content-Type": type } })));
+
+  it("shows the text that was made with the application", async () => {
+    answer(`# Third-party notices\n\n${"=".repeat(78)}\n\nserde 1.0 — MIT OR Apache-2.0`, "text/plain");
+    const { container } = renderPage(<LicensesPage />);
+    expect(await screen.findByText("serde 1.0 — MIT OR Apache-2.0")).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+  });
+
+  it("says that there is none where it was not made", async () => {
+    answer("<!doctype html>", "text/html");
+    renderPage(<LicensesPage />);
+    expect(await screen.findByText("The list is not here")).toBeInTheDocument();
   });
 });

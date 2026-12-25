@@ -6,7 +6,7 @@
     "frontendDist": "../web/dist",
     "devUrl": "http://localhost:5173",
     "beforeDevCommand": { "script": "npm run dev", "cwd": "../web" },
-    "beforeBuildCommand": { "script": "npm run build", "cwd": "../web" },
+    "beforeBuildCommand": { "script": "npm run build && npm run licenses", "cwd": "../web" },
     "beforeBundleCommand": { "script": "node ../tools/release/check-paths.mjs", "cwd": "../web" },
     "windows": { "staticVCRuntime": false }
   },

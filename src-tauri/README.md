@@ -97,6 +97,13 @@ not know is checked (the signature of yt-dlp, whose key is in `crates/assets/key
 proves and what it does not. The version of the catalog and the one that was replaced stay, and a
 button goes back. ffmpeg, Deno and the models change only with the application.
 
+## Licenses
+
+`npm run tauri build` runs `tools/licenses/licenses.mjs`, which writes the license of every crate,
+npm package and native library in `web/dist/third-party-licenses.txt`. Settings shows it, and the
+installer brings it. It stops the build when a license is not known to go with GPL-3.0-or-later or
+when something comes without its text; `--check` looks only at that, and CI runs it.
+
 ## The bridge
 
 | From the interface | In Rust | |

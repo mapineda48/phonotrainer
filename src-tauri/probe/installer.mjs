@@ -108,6 +108,10 @@ try {
   check("it uses the runtime that came with it", report.runtime.length >= 4 && report.runtime.every((file) => path.dirname(file).toLowerCase() === folder.toLowerCase()));
   // The rest is of Windows, in its own folders.
   report.elsewhere = loaded.filter((file) => file && ![folder, process.env.SystemRoot].some((place) => file.toLowerCase().startsWith(place.toLowerCase())));
+  await app.open("/settings/licenses");
+  // The end of the list, which is not laid out until somebody gets there.
+  await app.waitUntil("the licenses", () => app.evaluate(() => document.body.textContent.includes("THE INTERFACE")));
+  await app.screenshot(path.join(args.out, "licenses.png"));
   report.problems = app.problems();
   check("it closes well", (await app.close()) === 0);
   app = undefined;

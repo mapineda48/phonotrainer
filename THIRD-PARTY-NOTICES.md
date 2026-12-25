@@ -3,9 +3,10 @@
 PhonoTrainer is licensed under the [GPL, version 3 or later](LICENSE). It contains, or
 downloads when the user accepts, work of others under the licenses below.
 
-The Rust crates and npm packages it depends on are not listed here: `Cargo.lock` and
-`web/package-lock.json` name them, and the list with their licenses is made for each
-release. The Android client lists its own in
+The Rust crates and npm packages it depends on are not listed here.
+[`tools/licenses`](tools/licenses/licenses.mjs) makes the list, with the text of each license,
+every time the application is built: it is installed as `THIRD-PARTY-LICENSES.txt`, and Settings
+shows it. The Android client lists its own in
 `android/core/designsystem/src/main/assets/licenses/`.
 
 ## In the source of this repository
@@ -26,6 +27,7 @@ release. The Android client lists its own in
 |---|---|
 | [whisper.cpp and ggml](https://github.com/ggml-org/whisper.cpp), (C) 2023-2024 The ggml authors | MIT (1) |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.31, (C) Microsoft Corporation | MIT (1), and [those of what it includes](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt) |
+| Loader of [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), (C) Microsoft Corporation, only on Windows | BSD-3-Clause: [text](tools/licenses/texts/webview2-sdk.txt) |
 
 ## Installed next to the application, on Windows
 
