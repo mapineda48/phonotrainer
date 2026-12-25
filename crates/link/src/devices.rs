@@ -205,8 +205,8 @@ impl Devices {
         pin: Pin,
     ) -> Result<(Phone, Secret<[u8; 32]>), DevicesError> {
         let known = self.all().into_iter().find(|phone| phone.pin == pin);
-        let device_id = match known {
-            Some(phone) => phone.device_id,
+        let device_id = match &known {
+            Some(phone) => phone.device_id.clone(),
             None => DeviceId::random()?,
         };
         let phone = Phone {
@@ -219,21 +219,40 @@ impl Devices {
         };
         let key = Secret::random()?;
         let key_name = key_name(&phone.device_id);
+        let key_before = self.secrets.read(&key_name)?;
         self.secrets
             .write(&key_name, &Secret::new(key.expose().to_vec()))?;
-        let mut before = Vec::new();
         let saved = self.change(|phones| {
-            before.clone_from(phones);
             phones.retain(|other| other.pin != pin);
             phones.push(phone.clone());
         });
         if let Err(error) = saved {
             // The person is told that it was not paired: it must not be, until the next start.
-            let _ = self.change(|phones| *phones = before);
-            let _ = self.secrets.delete(&key_name);
+            self.take_back(&phone, known);
+            let _ = match key_before {
+                Some(before) => self.secrets.write(&key_name, &before),
+                None => self.secrets.delete(&key_name),
+            };
             return Err(error.into());
         }
         Ok((phone, key))
+    }
+
+    /// Only what `add` did: the rest of the list may have changed meanwhile, and so may this
+    /// phone, which can be removed as soon as it is there.
+    fn take_back(&self, added: &Phone, before: Option<Phone>) {
+        // What cannot be written now could not be written before either.
+        let _ = self.change(|phones| {
+            let is_added = |phone: &Phone| phone.device_id == added.device_id;
+            let Some(place) = phones.iter().position(is_added) else {
+                return;
+            };
+            let removed_at = phones.remove(place).removed_at;
+            phones.extend(before.map(|before| Phone {
+                removed_at: removed_at.or(before.removed_at),
+                ..before
+            }));
+        });
     }
 
     /// Takes effect even when it cannot be written, which is an error because the phone would be

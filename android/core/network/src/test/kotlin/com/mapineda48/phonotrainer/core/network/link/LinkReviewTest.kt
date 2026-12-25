@@ -4,6 +4,8 @@ import com.google.common.truth.Truth.assertThat
 import com.mapineda48.phonotrainer.core.domain.model.ServerId
 import com.mapineda48.phonotrainer.core.network.api.ExpectedComputer
 import com.mapineda48.phonotrainer.core.network.api.LinkFailure
+import com.mapineda48.phonotrainer.core.network.api.LinkOffer
+import com.mapineda48.phonotrainer.core.network.api.LinkState
 import com.mapineda48.phonotrainer.core.network.api.LinkedComputer
 import com.mapineda48.phonotrainer.core.network.api.PairingOpening
 import com.mapineda48.phonotrainer.core.network.api.TransportKind
@@ -19,7 +21,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
-import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -66,7 +67,6 @@ internal class LinkReviewTest(library: TlsLibrary) {
   }
 
   @Test
-  @Ignore("defect: closing the sessions does not reach the one that is being opened")
   fun aSessionThatIsBeingOpenedEndsWithTheOthers() = runBlocking<Unit> {
     LinkComputer().use { known ->
       val asked = CountDownLatch(1)
@@ -82,9 +82,9 @@ internal class LinkReviewTest(library: TlsLibrary) {
       // The person forgets the computer.
       stack.sessions.close()
       answer.countDown()
-      offer.await()
 
-      assertThat(stack.sessions.current.value).isNull()
+      assertThat(offer.await()).isInstanceOf(LinkOffer.Failed::class.java)
+      assertThat(stack.sessions.current.value?.state?.value).isNotEqualTo(LinkState.OPEN)
     }
   }
 

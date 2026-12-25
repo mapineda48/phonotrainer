@@ -23,8 +23,8 @@ internal object LinkParameters {
 internal data class LinkTimings(
   /** TLS, from the first byte (3.2). */
   val handshake: Duration = Duration.ofSeconds(10),
-  /** The answer to the first `hello`, on a computer that may be busy analyzing. */
-  val hello: Duration = Duration.ofSeconds(10),
+  /** The answer to the first `hello`: the computer may take 10 s to learn that the session before was dead (3.5). */
+  val hello: Duration = Duration.ofSeconds(15),
   /** Between two PINGs, and how long one may go unanswered (3.3). */
   val ping: Duration = Duration.ofSeconds(5),
   /** What a session that lost its place may use to finish short requests (3.5). */

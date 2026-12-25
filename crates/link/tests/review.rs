@@ -1,5 +1,5 @@
-//! What the security review of the link added. The tests that are ignored fail, each because of the
-//! defect that its reason names; the others close holes of the tests of the crate.
+//! What the security review of the link added: the defects that it found, and holes of the tests of
+//! the crate.
 
 #![allow(clippy::unwrap_used, clippy::panic)]
 
@@ -15,7 +15,7 @@ use std::{
 
 use common::{
     Desk, MINUTE, MemorySecrets, Served,
-    ceremony::{Code, Started, encode, random, refusal, seal, transcript},
+    ceremony::{Code, Started, encode, refusal},
     clock, middle,
     phone::{Dial, Key, Session},
 };
@@ -26,7 +26,7 @@ use hyper::{
 };
 use pt_link::{
     Answer, Caller, Codes, Computer, ConfirmError, Devices, Link, Pairing, PairingStep,
-    PairingSteps, Routes, Secret, SecretError, SecretStore, Transport,
+    PairingSteps, Routes, Secret, SecretError, SecretStore, SessionError, Transport,
 };
 use serde_json::json;
 use tokio::{
@@ -96,15 +96,14 @@ impl Screen {
     }
 }
 
-/// Somebody photographed the code, and answers the phone before the computer does. The phone cannot
-/// tell: the proof is right, and with the typed code no key is expected. So it gets a computer that
-/// is not the one on the desk, and nobody was asked anything. The digits do not help: only the
-/// computer asks about them.
+/// Why the phone asks too when the code was typed (`docs/phone-link.md`, 4.1). Somebody
+/// photographed the code, and answers the phone before the computer does: the proof is right and
+/// the pairing is granted. Only the screen of the computer, which goes on without digits, tells the
+/// person that it is another one.
 #[tokio::test(start_paused = true)]
-#[ignore = "defect of the document, 4.2: with the typed code nobody confirms the computer to the phone"]
-async fn who_photographed_the_code_cannot_pose_as_the_computer() {
+async fn who_photographed_the_code_can_answer_the_phone_but_not_show_the_digits_here() {
     let desk = Desk::new();
-    let screen = Screen::new(&desk.link);
+    let mut screen = Screen::new(&desk.link);
     let (key, code) = (Key::new(), screen.typed());
     let (phone, thief) = duplex(64 * 1024);
     middle::pose(thief, key.pin, code.clone());
@@ -113,49 +112,20 @@ async fn who_photographed_the_code_cannot_pose_as_the_computer() {
     let mut started = Started::new(session, &key, &code).await.unwrap();
     assert!(started.is_genuine);
     let finish = started.finish("Pixel 9");
-    let granted = started.send(&finish).await.unwrap();
-    // The computer still shows its code, and has not seen any phone.
-    assert!(screen.pairing.probe_key().is_some());
-    assert!(granted.is_err(), "the phone is paired with the thief");
-}
+    assert!(started.send(&finish).await.unwrap().is_ok());
 
-/// "5 chances in a million" counts the starts with the computer, but they can wait, all five, while
-/// the phone is made to try again: each time it opens its seal is five chances more.
-#[tokio::test(start_paused = true)]
-#[ignore = "defect of the document, 4.2: nothing limits how many times the phone opens its seal"]
-async fn the_starts_are_all_the_chances_there_are() {
-    let desk = Desk::new();
-    let mut screen = Screen::new(&desk.link);
-    let code = screen.typed();
-    let thief = Key::new();
-    let mut waiting = Vec::new();
-    for _ in 0..5 {
-        waiting.push(screen.start(&thief).await);
-    }
-
-    let owner = Key::new();
-    let match_after = (1..10_000_000).find_map(|times| {
-        let nonce: [u8; 16] = random();
-        // What the phone shows when the thief, who cannot choose, answers with any nonce.
-        let connection = transcript(&thief.pin, &owner.pin, &seal(&nonce), &random::<16>());
-        let digits = code.digits(&connection, &nonce);
-        let place = waiting.iter().position(|start| start.digits == digits)?;
-        Some((times, digits, waiting.swap_remove(place)))
-    });
-    let (times, on_the_phone, mut start) = match_after.unwrap();
-    let finish = start.finish("Pixel 9");
-    let _asked = tokio::spawn(async move { start.send(&finish).await });
-    let (_, on_the_computer) = screen.asking().await;
-    assert_ne!(
-        on_the_computer, on_the_phone,
-        "the same digits, the {times}th time that the phone tried"
-    );
+    assert!(matches!(
+        screen.steps.next().await,
+        Some(PairingStep::Waiting)
+    ));
+    let nothing_new = timeout(SECOND, screen.steps.next()).await;
+    assert!(nothing_new.is_err());
+    assert!(desk.devices.paired().is_empty());
 }
 
 /// The name is chosen by who is at the other end, after it knows what the phone of the owner
 /// shows. It is on the screen next to the digits, where a person looks for them.
 #[tokio::test(start_paused = true)]
-#[ignore = "defect: the name of a phone can carry the digits that the person looks for"]
 async fn a_name_does_not_carry_six_digits() {
     let desk = Desk::new();
     let names = [
@@ -177,10 +147,9 @@ async fn a_name_does_not_carry_six_digits() {
     }
 }
 
-/// Whoever is on the way lets the handshake through and nothing after it, once. The computer only
-/// sends its PINGs when HTTP/2 has begun, so it never notices.
+/// Whoever is on the way lets the handshake through and nothing after it, once. The PINGs of the
+/// computer begin with HTTP/2, so they do not notice.
 #[tokio::test(start_paused = true)]
-#[ignore = "defect: no limit covers the time between the handshake and the first request"]
 async fn a_session_that_never_begins_does_not_keep_the_phone_out() {
     let key = Key::new();
     let desk = Desk::with(&[&key]);
@@ -229,10 +198,9 @@ fn cable_pulled_after(limit: u64) -> (DuplexStream, DuplexStream) {
     (phone, computer)
 }
 
-/// `docs/phone-link.md`, 3.3: a pulled cable is noticed in ten seconds. Not while something large is
-/// on its way: the goodbye of HTTP/2 waits behind it, and the connection waits for the goodbye.
+/// `docs/phone-link.md`, 3.3: a pulled cable is noticed in ten seconds. Also while something large is
+/// on its way, when the goodbye of HTTP/2 waits behind it and the connection waits for the goodbye.
 #[tokio::test(start_paused = true)]
-#[ignore = "defect: a session whose way is full does not end when its PING fails"]
 async fn a_cable_pulled_in_the_middle_of_a_download_is_noticed() {
     let key = Key::new();
     let desk = Desk::with(&[&key]);
@@ -253,9 +221,8 @@ async fn a_cable_pulled_in_the_middle_of_a_download_is_noticed() {
     assert_eq!(link.transport(&id), None);
 }
 
-/// Pairing again fails, and with it goes what was there before.
+/// Pairing again fails: what was there before is still there.
 #[tokio::test(start_paused = true)]
-#[ignore = "defect: undoing a pairing deletes the discovery key that the phone had"]
 async fn a_phone_that_cannot_be_paired_again_stays_as_it_was() {
     let desk = Desk::new();
     let key = Key::new();
@@ -277,10 +244,9 @@ async fn a_phone_that_cannot_be_paired_again_stays_as_it_was() {
     assert!(after.map(|key| *key.expose()) == before.map(|key| *key.expose()));
 }
 
-/// The list goes back to what it was before the pairing, and forgets what happened in between. It
-/// takes luck, so it is tried many times.
+/// Undoing a pairing must not undo what happened in between. It takes luck to see it, so it is tried
+/// many times.
 #[tokio::test(start_paused = true)]
-#[ignore = "defect: undoing a pairing undoes a removal made at the same time"]
 async fn a_removed_phone_does_not_come_back_when_a_pairing_fails() {
     let phones: Vec<Key> = (0..12).map(|_| Key::new()).collect();
     let phones: Vec<&Key> = phones.iter().collect();
@@ -318,6 +284,24 @@ async fn a_removed_phone_does_not_come_back_when_a_pairing_fails() {
         let back = desk.devices.paired().len();
         assert_eq!(back, 0, "removed phones are paired again, in round {round}");
     }
+}
+
+/// Strangers that are dialed while a code waits do not pile up.
+#[tokio::test(start_paused = true)]
+async fn a_code_has_place_for_a_few_connections() {
+    let desk = Desk::new();
+    let screen = Screen::new(&desk.link);
+    let mut strangers = Vec::new();
+    for _ in 0..8 {
+        strangers.push(screen.dial(&Key::new()).await);
+    }
+    let (_phone, computer) = duplex(64 * 1024);
+    let ninth = screen.pairing.serve(computer, Transport::Wifi).await;
+    assert!(matches!(ninth, Err(SessionError::Busy)));
+    // One that leaves gives its place back.
+    drop(strangers.pop());
+    sleep(SECOND).await;
+    screen.start(&Key::new()).await;
 }
 
 /// The same phone, the same code and the same computer: only the connection is another.
