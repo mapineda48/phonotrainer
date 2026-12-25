@@ -70,6 +70,13 @@ pub(crate) fn worst(ours: &[f32], expected: &[f32]) -> f32 {
         .fold(0.0, f32::max)
 }
 
+/// The likeliest label of a frame.
+pub(crate) fn best(row: &[f32]) -> usize {
+    (0..row.len())
+        .max_by(|&a, &b| row[a].total_cmp(&row[b]))
+        .unwrap()
+}
+
 /// "Decodes" the stereo it was given, whatever the file.
 pub(crate) struct Decoded {
     interleaved: Vec<f32>,

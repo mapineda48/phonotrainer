@@ -1,7 +1,7 @@
 //! Writes the dialogue of any media file as a 16 kHz mono WAV.
 //!
 //! ```text
-//! separate <955717e8.safetensors> <media> <output.wav>
+//! separate <955717e8.safetensors> <media> <output.wav> [library of the GPU provider]
 //! ```
 //!
 //! ffmpeg and ffprobe must be on the PATH.
@@ -27,10 +27,13 @@ impl Monitor for Percent {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let [weights, media, output] = arguments.as_slice() else {
+    let [weights, media, output, gpu @ ..] = arguments.as_slice() else {
         return Err("see the comment at the top of this example".into());
     };
     let mut separator = HtDemucs::new(weights, Box::new(Ffmpeg::new("ffmpeg", "ffprobe")));
+    if let [provider] = gpu {
+        separator = separator.with_gpu(provider);
+    }
     let started = Instant::now();
     let dialogue = separator.separate(Path::new(media), &Percent)?;
     let elapsed = started.elapsed().as_secs_f64();

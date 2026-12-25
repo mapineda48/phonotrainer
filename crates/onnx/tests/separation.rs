@@ -143,6 +143,28 @@ fn a_folder_with_an_accent_is_a_folder() {
 }
 
 #[test]
+fn a_gpu_that_cannot_be_used_leaves_the_work_to_the_cpu() {
+    let mix = [0.1, -0.1, 0.2, 0.3].repeat(1_000);
+    let (Some(mut on_cpu), Some(on_gpu)) = (separator(&mix), separator(&mix)) else {
+        return;
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let not_a_library = folder.path().join("provider.dll");
+    fs::write(&not_a_library, "not a library").unwrap();
+    let expected = on_cpu.separate(Path::new("any"), &Unmonitored).unwrap();
+    let mut on_gpu = on_gpu.with_gpu(folder.path().join("missing.dll"));
+    assert_eq!(
+        on_gpu.separate(Path::new("any"), &Unmonitored).unwrap(),
+        expected
+    );
+    let mut on_gpu = on_gpu.with_gpu(not_a_library);
+    assert_eq!(
+        on_gpu.separate(Path::new("any"), &Unmonitored).unwrap(),
+        expected
+    );
+}
+
+#[test]
 fn a_missing_model_is_unavailable() {
     let folder = tempfile::tempdir().unwrap();
     let weights = folder.path().join("955717e8.safetensors");

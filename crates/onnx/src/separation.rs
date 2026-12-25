@@ -37,6 +37,7 @@ const SAMPLE_RATE: u32 = 44_100;
 /// against minutes of work, and what runs next needs the memory.
 pub struct HtDemucs {
     weights: PathBuf,
+    gpu: Option<PathBuf>,
     media: Box<dyn MediaDecoder>,
 }
 
@@ -44,6 +45,7 @@ impl fmt::Debug for HtDemucs {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("HtDemucs")
             .field("weights", &self.weights)
+            .field("gpu", &self.gpu)
             .finish_non_exhaustive()
     }
 }
@@ -53,8 +55,16 @@ impl HtDemucs {
     pub fn new(weights: impl Into<PathBuf>, media: Box<dyn MediaDecoder>) -> Self {
         Self {
             weights: weights.into(),
+            gpu: None,
             media,
         }
+    }
+
+    /// Runs on the GPU, if there is one that can. `provider` is ONNX Runtime's library for it.
+    #[must_use]
+    pub fn with_gpu(mut self, provider: impl Into<PathBuf>) -> Self {
+        self.gpu = Some(provider.into());
+        self
     }
 }
 
@@ -79,7 +89,7 @@ impl DialogueSeparator for HtDemucs {
             PortError::BadInput(format!("{} has no usable audio", media.display()))
         })?;
 
-        let mut network = Demucs::load(&self.weights, monitor)?;
+        let mut network = Demucs::load(&self.weights, self.gpu.as_deref(), monitor)?;
         let mut track = Track::new(&mut network, level, monitor)?;
         self.media
             .decode_stereo(media, SAMPLE_RATE, &silent, &mut |block| track.push(block))?;

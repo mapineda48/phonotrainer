@@ -12,4 +12,5 @@ mod separation;
 mod weights;
 
 pub use phones::Wav2Vec2;
+pub use runtime::GPU_PROVIDER_FILE;
 pub use separation::HtDemucs;

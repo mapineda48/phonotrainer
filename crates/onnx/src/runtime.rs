@@ -3,7 +3,7 @@
 use std::{
     path::Path,
     sync::{
-        OnceLock,
+        Mutex, OnceLock, PoisonError,
         mpsc::{self, RecvTimeoutError},
     },
     thread,
@@ -11,6 +11,7 @@ use std::{
 };
 
 use ort::{
+    device::Device,
     environment::Environment,
     logging::LogLevel,
     session::{RunOptions, Session, SessionInputValue, SessionOutputs},
@@ -35,18 +36,34 @@ pub(crate) struct Model {
     pub(crate) fixed_length: bool,
 }
 
+/// The library for `with_gpu`, inside the package that ONNX Runtime publishes. On Windows it needs
+/// `dxcompiler.dll` beside it.
+pub const GPU_PROVIDER_FILE: &str = if cfg!(windows) {
+    "onnxruntime_providers_webgpu.dll"
+} else {
+    "libonnxruntime_providers_webgpu.so"
+};
+
+/// The name the GPU provider gives itself, and prefix of its options.
+const GPU_PROVIDER: &str = "WebGpuExecutionProvider";
+
 /// A network in memory.
 #[derive(Debug)]
 pub(crate) struct Network {
-    what: &'static str,
+    model: &'static Model,
+    /// The folder of the weights.
+    folder: String,
     session: Session,
+    on_gpu: bool,
 }
 
 impl Network {
-    /// `weights` is the file the model names.
+    /// `weights` is the file the model names, and `gpu` the library of the GPU provider. Without
+    /// it, or if the network does not load there, it runs on the CPU.
     pub(crate) fn load(
-        model: &Model,
+        model: &'static Model,
         weights: &Path,
+        gpu: Option<&Path>,
         monitor: &dyn Monitor,
     ) -> Result<Self, PortError> {
         model.weights.check(weights, model.what)?;
@@ -59,19 +76,45 @@ impl Network {
                 what: model.what.to_owned(),
                 reason: format!("the path {} is not valid text", weights.display()),
             })?;
-        let session = open(model, &folder, monitor).map_err(|error| {
-            cancelled_or(monitor, || {
-                PortError::failed(format!("{} could not be loaded", model.what), error)
-            })
-        })?;
+        let on_gpu = gpu.and_then(|provider| {
+            open(model, &folder, Some(provider), monitor)
+                .inspect_err(|error| tracing::warn!(%error, "{} stays on the CPU", model.what))
+                .ok()
+        });
+        monitor.checkpoint()?;
         Ok(Self {
-            what: model.what,
-            session,
+            on_gpu: on_gpu.is_some(),
+            session: match on_gpu {
+                Some(session) => session,
+                None => open_on_cpu(model, &folder, monitor)?,
+            },
+            model,
+            folder,
         })
     }
 
     /// Runs the network and gives its outputs to `read`.
+    ///
+    /// A GPU can go away at any moment, with its driver or with its eGPU. The network then moves to
+    /// the CPU for good, and nobody else notices.
     pub(crate) fn run<T>(
+        &mut self,
+        inputs: &[SessionInputValue<'_>],
+        monitor: &dyn Monitor,
+        read: impl Fn(&SessionOutputs<'_>) -> ort::Result<T>,
+    ) -> Result<T, PortError> {
+        match self.try_to_run(inputs, monitor, &read) {
+            Err(PortError::Failed { source, .. }) if self.on_gpu => {
+                tracing::warn!(error = source, "{} leaves the GPU", self.model.what);
+                self.session = open_on_cpu(self.model, &self.folder, monitor)?;
+                self.on_gpu = false;
+                self.try_to_run(inputs, monitor, &read)
+            }
+            result => result,
+        }
+    }
+
+    fn try_to_run<T>(
         &mut self,
         inputs: &[SessionInputValue<'_>],
         monitor: &dyn Monitor,
@@ -89,24 +132,63 @@ impl Network {
         });
         result.map_err(|error| {
             cancelled_or(monitor, || {
-                PortError::failed(format!("{} failed", self.what), error)
+                PortError::failed(format!("{} failed", self.model.what), error)
             })
         })
     }
 }
 
-fn open(model: &Model, folder: &str, monitor: &dyn Monitor) -> ort::Result<Session> {
-    let mut builder = Session::builder(environment()?)?
+fn open_on_cpu(model: &Model, folder: &str, monitor: &dyn Monitor) -> Result<Session, PortError> {
+    open(model, folder, None, monitor).map_err(|error| {
+        cancelled_or(monitor, || {
+            PortError::failed(format!("{} could not be loaded", model.what), error)
+        })
+    })
+}
+
+fn open(
+    model: &Model,
+    folder: &str,
+    gpu: Option<&Path>,
+    monitor: &dyn Monitor,
+) -> ort::Result<Session> {
+    let environment = environment()?;
+    let mut builder = Session::builder(environment)?
         // With inputs of many lengths, a plan of the memory of each one made repeated runs take
         // five times longer.
         .with_memory_pattern(model.fixed_length)?
         .with_config_entry(WEIGHTS_FOLDER, folder)?;
+    if let Some(provider) = gpu {
+        // Of two GPUs, the fast one: the other is there to save battery.
+        let preference = (
+            format!("{GPU_PROVIDER}.powerPreference"),
+            "high-performance".to_owned(),
+        );
+        let gpu = find_gpu(environment, provider)?;
+        builder = builder.with_devices([gpu], Some(&[preference]))?;
+    }
     let canceler = builder.canceler();
     stop_if_cancelled(
         monitor,
         || canceler.cancel(),
         || builder.commit_from_memory(model.graph),
     )
+}
+
+/// The device that stands for all the GPUs. The library is loaded with the first call, and stays.
+fn find_gpu<'a>(environment: &'a Environment, provider: &Path) -> ort::Result<Device<'a>> {
+    static LOADING: Mutex<()> = Mutex::new(());
+    let _loading = LOADING.lock().unwrap_or_else(PoisonError::into_inner);
+    let find = || {
+        environment
+            .devices()
+            .find(|device| device.ep().is_ok_and(|name| name == GPU_PROVIDER))
+    };
+    if let Some(gpu) = find() {
+        return Ok(gpu);
+    }
+    environment.register_ep_library("webgpu", provider)?;
+    find().ok_or_else(|| ort::Error::new("there is no GPU"))
 }
 
 /// Does `work` and, as soon as the user cancels, calls `stop` from another thread.

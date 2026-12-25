@@ -1,7 +1,7 @@
 //! Prints the phones pronounced in a recording, with their times.
 //!
 //! ```text
-//! phones <model.safetensors> <media>
+//! phones <model.safetensors> <media> [library of the GPU provider]
 //! ```
 //!
 //! ffmpeg and ffprobe must be on the PATH. The recording goes through the network in one piece:
@@ -20,7 +20,7 @@ use pt_phonetics::timit::Vocabulary;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let [weights, media] = arguments.as_slice() else {
+    let [weights, media, gpu @ ..] = arguments.as_slice() else {
         return Err("see the comment at the top of this example".into());
     };
     let audio = Ffmpeg::new("ffmpeg", "ffprobe").decode_mono(
@@ -29,6 +29,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         &Unmonitored,
     )?;
     let mut recognizer = Wav2Vec2::new(weights);
+    if let [provider] = gpu {
+        recognizer = recognizer.with_gpu(provider);
+    }
     let vocabulary = Vocabulary::new(recognizer.labels())?;
     // The first call also loads the network.
     for run in ["loading and hearing", "hearing"] {

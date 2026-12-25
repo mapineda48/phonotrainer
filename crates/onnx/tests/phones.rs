@@ -18,12 +18,6 @@ fn recognizer() -> Option<MutexGuard<'static, Wav2Vec2>> {
     Some(recognizer.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
-fn best(row: &[f32]) -> usize {
-    (0..row.len())
-        .max_by(|&a, &b| row[a].total_cmp(&row[b]))
-        .unwrap()
-}
-
 #[test]
 fn recorded_phrases_sound_the_same() {
     let (Some(mut recognizer), Some(parity)) = (recognizer(), common::local("parity")) else {
@@ -41,7 +35,7 @@ fn recorded_phrases_sound_the_same() {
             let ours: Vec<f32> = emissions.rows().flatten().copied().collect();
             let worst = common::worst(&ours, &expected);
             for (frame, theirs) in expected.chunks(labels).enumerate() {
-                let same = best(emissions.row(frame)) == best(theirs);
+                let same = common::best(emissions.row(frame)) == common::best(theirs);
                 assert!(same, "{segment:?}: another label at frame {frame}");
             }
             phrases += 1;

@@ -14,7 +14,7 @@ use crate::{
     weights::Weights,
 };
 
-const MODEL: Model = Model {
+static MODEL: Model = Model {
     what: "the phone recognizer",
     graph: include_bytes!("../graphs/phones.onnx"),
     weights: Weights {
@@ -41,6 +41,7 @@ const FRAME_SAMPLES: usize = 400;
 #[derive(Debug)]
 pub struct Wav2Vec2 {
     weights: PathBuf,
+    gpu: Option<PathBuf>,
     network: Option<Network>,
     labels: Vec<String>,
 }
@@ -50,15 +51,23 @@ impl Wav2Vec2 {
     pub fn new(weights: impl Into<PathBuf>) -> Self {
         Self {
             weights: weights.into(),
+            gpu: None,
             network: None,
             labels: LABELS.map(str::to_owned).to_vec(),
         }
     }
 
+    /// Runs on the GPU, if there is one that can. `provider` is ONNX Runtime's library for it.
+    #[must_use]
+    pub fn with_gpu(mut self, provider: impl Into<PathBuf>) -> Self {
+        self.gpu = Some(provider.into());
+        self
+    }
+
     fn network(&mut self) -> Result<&mut Network, PortError> {
         let network = match self.network.take() {
             Some(network) => network,
-            None => Network::load(&MODEL, &self.weights, &Unmonitored)?,
+            None => Network::load(&MODEL, &self.weights, self.gpu.as_deref(), &Unmonitored)?,
         };
         Ok(self.network.insert(network))
     }

@@ -27,7 +27,7 @@ const CHANNEL_PLANES: usize = 2 * BINS * FRAMES;
 const BEFORE: usize = 3 * HOP / 2;
 const AFTER: usize = (FRAMES - 1) * HOP + FRAME - SEGMENT - BEFORE;
 
-const MODEL: Model = Model {
+static MODEL: Model = Model {
     what: "the dialogue separator",
     graph: include_bytes!("../../graphs/separation.onnx"),
     weights: Weights {
@@ -57,9 +57,13 @@ impl Demucs {
         MODEL.weights.check(weights, MODEL.what)
     }
 
-    pub(super) fn load(weights: &Path, monitor: &dyn Monitor) -> Result<Self, PortError> {
+    pub(super) fn load(
+        weights: &Path,
+        gpu: Option<&Path>,
+        monitor: &dyn Monitor,
+    ) -> Result<Self, PortError> {
         Ok(Self {
-            network: Network::load(&MODEL, weights, monitor)?,
+            network: Network::load(&MODEL, weights, gpu, monitor)?,
             transform: Transform::new(),
             spectrogram: vec![0.0; 2 * CHANNEL_PLANES],
         })
