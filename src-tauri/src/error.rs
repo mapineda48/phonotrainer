@@ -1,6 +1,9 @@
 //! What a command answers when it cannot do what it was asked.
 
-use pt_app::library::{LibraryError, NotReady, OpenError};
+use pt_app::{
+    library::{LibraryError, NotReady, OpenError},
+    store::StoreError,
+};
 use pt_domain::ports::PortError;
 use serde::Serialize;
 
@@ -127,6 +130,23 @@ impl From<OpenError> for CommandError {
             }
         };
         Self::new(code, sentence(&error))
+    }
+}
+
+impl From<StoreError> for CommandError {
+    fn from(error: StoreError) -> Self {
+        match &error {
+            StoreError::Read { source, .. } => {
+                Self::storage("The files of this analysis cannot be read.", source)
+            }
+            StoreError::Write { source, .. } => {
+                Self::storage("The files of this analysis cannot be written.", source)
+            }
+            StoreError::NotAnAnalysis { source, .. } => {
+                tracing::error!(error = %source, "{error}");
+                LibraryError::NotAnAnalysis.into()
+            }
+        }
     }
 }
 

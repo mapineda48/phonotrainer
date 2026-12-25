@@ -22,6 +22,7 @@ vi.mock("../../api", async (importOriginal) => {
       rerunJob: vi.fn(),
       chooseResults: vi.fn(),
       importResults: vi.fn(),
+      openReport: vi.fn(),
     },
   };
 });
@@ -52,6 +53,7 @@ beforeEach(() => {
   vi.mocked(api.rerunJob).mockReset();
   vi.mocked(api.chooseResults).mockReset();
   vi.mocked(api.importResults).mockReset();
+  vi.mocked(api.openReport).mockReset().mockResolvedValue(undefined);
   vi.mocked(startTour).mockReset();
 });
 
@@ -181,6 +183,24 @@ describe("LibraryPage", () => {
     await userEvent.click(screen.getByRole("button", { name: /More actions for Randy/ }));
     await userEvent.click(screen.getByRole("menuitem", { name: /Cancel the analysis/ }));
     await waitFor(() => expect(api.cancelJob).toHaveBeenCalledWith("b"));
+  });
+
+  it("opens the report of a finished analysis, and says why when it cannot", async () => {
+    renderPage(<LibraryPage />, { jobs: [ready, running] });
+    await screen.findByRole("grid");
+    await userEvent.click(screen.getByRole("button", { name: /More actions for Randy/ }));
+    expect(screen.queryByRole("menuitem", { name: /report/ })).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+
+    const open = async () => {
+      await userEvent.click(screen.getByRole("button", { name: /More actions for Caroline/ }));
+      await userEvent.click(screen.getByRole("menuitem", { name: "Open the report in the browser" }));
+    };
+    await open();
+    await waitFor(() => expect(api.openReport).toHaveBeenCalledWith("a"));
+    vi.mocked(api.openReport).mockRejectedValue(new ApiError("The disk is full.", 0, "storage"));
+    await open();
+    expect(await screen.findByText("The disk is full.")).toBeInTheDocument();
   });
 
   it("a failed analysis runs again, in a new job that takes its place", async () => {

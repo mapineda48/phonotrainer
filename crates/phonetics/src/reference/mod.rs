@@ -53,6 +53,16 @@ impl Practice {
     }
 }
 
+impl Register {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Universal => "universal",
+            Self::Casual => "casual",
+            Self::Marked => "marked",
+        }
+    }
+}
+
 pub const fn family_label(family: Family) -> &'static str {
     match family {
         Family::Reduction => "Reduction",

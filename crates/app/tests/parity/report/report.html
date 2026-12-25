@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhonoTrainer — &lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt; &amp; &quot;clip&quot;.wav</title>
+<style>
+:root { color-scheme: light dark; }
+body {
+  margin: 0; background: var(--page); color: var(--ink);
+  font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.wrap { max-width: 880px; margin: 0 auto; padding: 28px 20px 80px; }
+.viz-root {
+  --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e;
+  --ink-muted: #898781; --grid: #e1e0d9; --baseline: #c3c2b7;
+  --border: rgba(11,11,11,0.10);
+  --fam-reduction: #2a78d6; --fam-td: #008300;
+  --fam-assimilation: #e87ba4; --fam-boundary: #eda100;
+  --f0: #4a3aa7;
+  --tint-reduction: rgba(42,120,214,.13); --tint-td: rgba(0,131,0,.12);
+  --tint-assimilation: rgba(232,123,164,.16); --tint-boundary: rgba(237,161,0,.15);
+  --ref-band: rgba(11,11,11,.20);
+}
+@media (prefers-color-scheme: dark) {
+  .viz-root {
+    --page: #0d0d0d; --surface: #1a1a19; --ink: #ffffff; --ink-2: #c3c2b7;
+    --ink-muted: #898781; --grid: #2c2c2a; --baseline: #383835;
+    --border: rgba(255,255,255,0.10);
+    --fam-reduction: #3987e5; --fam-td: #008300;
+    --fam-assimilation: #d55181; --fam-boundary: #c98500;
+    --f0: #9085e9;
+    --tint-reduction: rgba(57,135,229,.22); --tint-td: rgba(0,131,0,.22);
+    --tint-assimilation: rgba(213,81,129,.22); --tint-boundary: rgba(201,133,0,.22);
+    --ref-band: rgba(255,255,255,.34);
+  }
+}
+h1 { font-size: 22px; margin: 0 0 2px; }
+.meta { color: var(--ink-muted); font-size: 13px; margin-bottom: 24px; }
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 10px; padding: 16px 18px; margin: 14px 0;
+}
+.legend { display: flex; flex-wrap: wrap; gap: 14px 22px; font-size: 13px; }
+.legend .item { display: flex; align-items: center; gap: 7px; }
+.dot { width: 10px; height: 10px; border-radius: 3px; flex: 0 0 auto; }
+.legend .members { color: var(--ink-muted); }
+.legend .marks { color: var(--ink-2); }
+.prov { color: var(--ink-2); font-size: 12.5px; margin: -16px 0 22px; }
+.prov div { margin: 2px 0; }
+.tag {
+  display: inline-block; font-size: 11px; color: var(--ink-2); white-space: nowrap;
+  border: 1px solid var(--border); border-radius: 8px; padding: 0 6px; line-height: 1.5;
+}
+.muted { color: var(--ink-muted); }
+.note { color: var(--ink-muted); font-size: 12px; margin: 8px 0 0; }
+.meter {
+  position: relative; display: inline-block; width: 120px; height: 8px;
+  border-radius: 4px; background: var(--grid); vertical-align: middle;
+}
+.meter .band { position: absolute; top: 0; bottom: 0; background: var(--ref-band); }
+.meter .val {
+  position: absolute; top: -3px; width: 3px; height: 14px; margin-left: -1.5px;
+  border-radius: 2px; background: var(--ink);
+}
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.units { list-style: none; margin: 4px 0 8px; padding: 0; font-size: 12.5px; color: var(--ink-2); }
+.units li { margin: 3px 0; }
+.units .utext { color: var(--ink); }
+.pbar {
+  display: inline-block; height: 6px; border-radius: 0 3px 3px 0;
+  background: var(--ink-muted); vertical-align: middle; margin-right: 6px;
+}
+.sumrow { display: grid; grid-template-columns: 170px 1fr 40px 104px; gap: 10px;
+  align-items: center; font-size: 13px; margin: 6px 0; }
+.sumbar { height: 8px; border-radius: 0 4px 4px 0; min-width: 2px; }
+.sumrow .n { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.seg-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.seg-time { color: var(--ink-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.f0meta { color: var(--ink-2); font-size: 12px; }
+.text { font-size: 17px; margin: 10px 0 6px; line-height: 2.1; }
+.w { position: relative; border-radius: 4px; padding: 1px 2px; }
+.w.hl { background: var(--tint); box-shadow: inset 0 -2px 0 var(--fam); }
+.w.contr { text-decoration: underline dotted 2px var(--ink-2); text-underline-offset: 4px; }
+.w.emph { font-weight: 700; }
+.w.lowconf { opacity: .55; }
+.chip {
+  font-size: 10.5px; color: var(--ink-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 0 5px; margin-left: 3px; vertical-align: super;
+}
+.tie { color: var(--ink-2); }
+.w .tip {
+  display: none; position: absolute; z-index: 3; left: 0; top: calc(100% + 6px);
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 10px; font-size: 12.5px; line-height: 1.5; width: max-content;
+  max-width: 300px; box-shadow: 0 4px 14px rgba(0,0,0,.14); font-weight: 400;
+}
+.w:hover .tip { display: block; }
+.tip .ipa { font-size: 14px; }
+.tip .lbl { color: var(--ink-muted); }
+.ipa { font-family: "Charis SIL", "Doulos SIL", "Gentium Plus", "DejaVu Sans", system-ui, sans-serif; }
+details { margin-top: 8px; }
+summary { cursor: pointer; color: var(--ink-2); font-size: 13px; }
+table { border-collapse: collapse; width: 100%; margin-top: 8px; font-size: 13px; }
+th { text-align: left; color: var(--ink-muted); font-weight: 500; }
+th, td { padding: 4px 10px 4px 0; border-bottom: 1px solid var(--grid); vertical-align: top; }
+td.t { font-variant-numeric: tabular-nums; color: var(--ink-2); white-space: nowrap; }
+.spark { display: block; }
+.spark .axis { stroke: var(--baseline); stroke-width: 1; }
+.spark .line { stroke: var(--f0); stroke-width: 2; fill: none; }
+.spark .pt { fill: var(--f0); }
+.spark text { fill: var(--ink-muted); font-size: 9px; font-variant-numeric: tabular-nums; }
+.spark .cross { stroke: var(--grid); stroke-width: 1; visibility: hidden; }
+.sparkwrap { position: relative; }
+.sparktip {
+  position: absolute; display: none; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 6px; padding: 2px 7px;
+  font-size: 11px; color: var(--ink-2); pointer-events: none; white-space: nowrap;
+}
+</style>
+<body class="viz-root">
+<div class="wrap">
+  <h1>PhonoTrainer</h1>
+  <div class="meta">
+    &lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt; &amp; &quot;clip&quot;.wav · 6.2 s · language: en
+    · faster-whisper small (int8) + facebook/wav2vec2-lv-60-espeak-cv-ft
+    · v0.1.0
+  </div>
+  <div class="prov"><div>Phone engine espeak: recognizer trained on espeak-ng pronunciations: it tends to hear the dictionary form, so weak forms and glottal stops are under-reported.</div><div>Dialogue separated from music and effects before the analysis (htdemucs, 4 s); playback keeps the original mix.</div><div>Phonetic attraction on: acoustic confusions were pulled toward the canonical form (the tooltips show the raw phones).</div></div>
+  <div class="card"><div class="legend"><div class="item"><span class="dot" style="background:var(--fam-reduction)"></span><span>Reduction <span class='members'>(vowel reduction, monophthongization, elided syllable, function-word elision)</span></span></div><div class="item"><span class="dot" style="background:var(--fam-td)"></span><span>t/d processes <span class='members'>(flapping, t/d deletion, unreleased t/d, glottalization, nt → n)</span></span></div><div class="item"><span class="dot" style="background:var(--fam-assimilation)"></span><span>Assimilation <span class='members'>(th-stopping, palatalization, place assimilation)</span></span></div><div class="item"><span class="dot" style="background:var(--fam-boundary)"></span><span>Word boundary <span class='members'>(linking, h-dropping)</span></span></div><div class="item"><span class="marks">⋯ dotted underline = lexical contraction (“wanna”) · ‿ = linking (hover it: a consonant, an r or a w/j glide) · bold = emphasized word · dimmed = elided word / low confidence · * = label from weak/strong form scoring</span></div></div><details><summary>Produce it or only recognize it? — what the report advises for each phenomenon</summary><table><tr><th>phenomenon</th><th>practice</th><th>register</th><th>why</th></tr><tr><td><span class="dot" style="display:inline-block;margin-right:6px;background:var(--fam-reduction)"></span>vowel reduction<div class="muted">A full vowel reduces to schwa in an unstressed syllable. does → dəz</div></td><td>produce</td><td>universal</td><td>Unstressed vowels turning to schwa is the engine of English rhythm, and the first thing the report says to produce (§4, stage 2).</td></tr><tr><td><span class="dot" style="display:inline-block;margin-right:6px;background:var(--fam-reduction)"></span>monophthongization<div class="muted">A diphthong is realized as a plain vowel. my → ma</div></td><td>recognize only</td><td>marked</td><td>Diphthongs flattened into one vowel (Southern /aɪ/ → [aː]) are regional (§5): recognize them, don&#x27;t imitate them.</td></tr><tr><td><span class="dot" style="display:inline-block;margin-right:6px;background:var(--fam-reduction)"></span>elided syllable<div class="muted">A whole syllable is lost. probably → pɹɑbli, camera → kæmɹə</div></td><td>recognize only</td><td>casual</td><td>Schwa deletion (famly, prob&#x27;ly, camra) is very common but casual: understanding it comes first (§3E, §5).</td></tr><tr><td><span class="dot" style="display:inline-block;margin-right:6px;background:var(--fam-reduction)"></span>function-word elision<div class="muted">A function word loses a consonant as well as its vowel. of → ə, them → əm</div></td><td>produce</td><td>universal</td><td>of → ə and them → əm are the weak forms the report says to produce (§2, stage 2): lotsa, kinda, tell &#x27;em.</td></tr><tr><td><span class="dot" style="display:inline-block;margin-right:6px;background:var(--fam-td)"></span>flapping<div class="muted">/t/ or /d/ between vowels sounds like a soft r. water → wɔɾɚ</div></td><td>produce</td><td>universal</td><td>Safe to produce and one of the most rewarding things to learn (§3A).</td></tr><tr><td><span class="dot" style="display:inline-block;margin-right:6px;background:var(--fam-td)"></span>t/d deletion<div class="muted">A final /t/ or /d/ drops out of a consonant cluster. next day → nɛks deɪ</div></td><td>recognize only</td><td>casual</td><td>Dropping the t/d of a cluster (next day, old man) belongs to casual speech; all dialects do it before a consonant (§3E, §5).</td></tr><tr><td><span class="dot" style="display:inline-block;margin-right:6px;background:var(--fam-td)"></span>unreleased t/d<div class="muted">A final /t/ or /d/ closes but is never released: an unreleased [t̚]. (The espeak engine cannot hear the closure and infers it from a /t/ missing after a vowel.) that → ðæt̚</div></td><td>produce</td><td>universal</td><td>A final /t/ held without a burst (what, that) is the everyday American form; releasing it fully sounds over-careful (§3B).</td></tr><tr><td><span class="dot" style="display:inline-block;margin-right:6px;background:var(--fam-td)"></span>glottalization<div class="muted">/t/ closes into a glottal stop. button → bʌʔn̩</div></td><td>produce</td><td>universal</td><td>Safe before a syllabic n (button, important — stage 3); before a vowel it is optional and led by young Western speakers (§3B).</td></tr><tr><td><span class="dot" style="display:inline-block;margin-right:6px;background:var(--fam-td)"></span>nt → n<div class="muted">/nt/ before a vowel loses its /t/: a plain n or a nasal flap. twenty → twɛni, winter → wɪɾ̃ɚ</div></td><td>recognize only</td><td>marked</td><td>winter → winner is very American and widespread but variable; the report files it under understand only (§5).</td></tr><tr><td><span class="dot" style="display:inline-block;margin-right:6px;background:var(--fam-assimilation)"></span>th-stopping<div class="muted">θ and ð are pronounced as the stops t/d. that → dat</div></td><td>recognize only</td><td>marked</td><td>th → d/t is an AAVE and regional feature (§5): recognize it; a learner should keep working on θ/ð instead (§7).</td></tr><tr><td><span class="dot" style="display:inline-block;margin-right:6px;background:var(--fam-assimilation)"></span>palatalization<div class="muted">t+j and d+j merge into tʃ/dʒ at the end of a word. got you → gotcha</div></td><td>produce</td><td>universal</td><td>didja, gotcha, doncha are universal and safe to produce (§3D).</td></tr><tr><td><span class="dot" style="display:inline-block;margin-right:6px;background:var(--fam-assimilation)"></span>place assimilation<div class="muted">A final n/t/d takes the place of the next consonant. ten bucks → tɛm bʌks, in case → ɪŋ keɪs</div></td><td>recognize only</td><td>casual</td><td>tem bucks, ing case happen only in fast, natural speech; forced, they sound odd (§3F, §7).</td></tr><tr><td><span class="dot" style="display:inline-block;margin-right:6px;background:var(--fam-boundary)"></span>linking<div class="muted">The word runs into the next vowel: a final consonant (does it → dʌ‿zɪt), an r (far away → fɑɹ‿əweɪ) or a w/j glide (go on → ɡoʊ‿wɑn).</div></td><td>produce</td><td>universal</td><td>Consonant–vowel linking, linking r and the w/j glides are fundamental to fluency and safe to produce (§3G).</td></tr><tr><td><span class="dot" style="display:inline-block;margin-right:6px;background:var(--fam-boundary)"></span>h-dropping<div class="muted">The unstressed h disappears. tell him → tell im</div></td><td>produce</td><td>universal</td><td>Safe in unstressed pronouns and auxiliaries — but never at the start of a sentence (§3C).</td></tr><tr><td>elided word<div class="muted">The word leaves no acoustic trace: fast speech swallows it.</div></td><td>recognize only</td><td>casual</td><td>A word swallowed by fast speech: something to hear, not to aim for.</td></tr><tr><td>lexical contraction<div class="muted">A lexicalized reduced form. want to → wanna</div></td><td>produce</td><td>universal</td><td>gonna, wanna, gotta, gimme, lemme, kinda are universal and safe; some forms are marked — see each form (§1).</td></tr></table></details></div>
+  <div class="card"><strong>How much of this clip is reduced</strong>
+  <div class="note" style="margin-top:2px">12 of 13 words compared · 7.7 % low confidence · engine espeak</div>
+  <table><tr><th>measure</th><th>this clip</th><th></th><th>reference</th></tr>
+  <tr><td>words that differ from the citation form</td><td class='num'>75.0 % <span class="muted">(9 of 12)</span></td><td><span class="meter" role="img" aria-label="this clip 75.0 % · reference &gt; 60 % (Johnson 2004)" title="this clip 75.0 % · reference &gt; 60 % (Johnson 2004)"><span class="band" style="left:60.0%;width:40.0%"></span><span class="val" style="left:75.0%"></span></span></td><td>&gt; 60 % <span class="muted" title="Johnson 2004, Massive reduction in conversational American English (ViC/Buckeye, ~88,000 words)">Johnson 2004</span></td></tr><tr><td>words that lose a whole segment</td><td class='num'>100.0 % <span class="muted">(12 of 12)</span></td><td><span class="meter" role="img" aria-label="this clip 100.0 % · reference ≈ 25 % (Johnson 2004)" title="this clip 100.0 % · reference ≈ 25 % (Johnson 2004)"><span class="band" style="left:25.0%;width:3px;margin-left:-1.5px"></span><span class="val" style="left:100.0%"></span></span></td><td>≈ 25 % <span class="muted" title="Johnson 2004 (ViC/Buckeye)">Johnson 2004</span></td></tr><tr><td>words that lose a syllable</td><td class='num'>0.0 % <span class="muted">(0 of 12)</span></td><td><span class="meter" role="img" aria-label="this clip 0.0 % · reference ≈ 5.9 % (Johnson 2004)" title="this clip 0.0 % · reference ≈ 5.9 % (Johnson 2004)"><span class="band" style="left:5.9%;width:3px;margin-left:-1.5px"></span><span class="val" style="left:0.0%"></span></span></td><td>≈ 5.9 % <span class="muted" title="Johnson 2004 (ViC/Buckeye)">Johnson 2004</span></td></tr><tr><td>reduced vowels (schwa) among all vowels</td><td class='num'>23.1 % <span class="muted">(3 of 13)</span></td><td><span class="meter" role="img" aria-label="this clip 23.1 % · reference 20–25 % (pedagogical estimates)" title="this clip 23.1 % · reference 20–25 % (pedagogical estimates)"><span class="band" style="left:20.0%;width:5.0%"></span><span class="val" style="left:23.1%"></span></span></td><td>20–25 % <span class="muted" title="pedagogical estimates quoted in the report (practiceme.app: ~1 in 5 vowels; learnenglishsounds.com: ~25 % of syllables in connected speech)">pedagogical estimates</span></td></tr><tr><td>function words among all words</td><td class='num'>53.8 % <span class="muted">(7 of 13)</span></td><td><span class="meter" role="img" aria-label="this clip 53.8 % · reference ≈ 56 % (Johnson 2004)" title="this clip 53.8 % · reference ≈ 56 % (Johnson 2004)"><span class="band" style="left:56.0%;width:3px;margin-left:-1.5px"></span><span class="val" style="left:53.8%"></span></span></td><td>≈ 56 % <span class="muted" title="Johnson 2004 (ViC: ~49,000 function vs ~38,500 content words)">Johnson 2004</span></td></tr><tr><td>function words in their weak form<div class="muted">form scoring: 33.3 % weak (1 weak · 1 strong · 1 uncertain)</div></td><td class='num'>66.7 % <span class="muted">(2 of 3)</span></td><td><span class="meter" role="img" aria-label="this clip 66.7 %" title="this clip 66.7 %"><span class="val" style="left:66.7%"></span></span></td><td><span class="muted">—</span></td></tr><tr><td>t/d flapped where flapping can happen</td><td class='num'>50.0 % <span class="muted">(1 of 2)</span></td><td><span class="meter" role="img" aria-label="this clip 50.0 % · reference 74.8–81.6 % (Patterson &amp; Connine 2001)" title="this clip 50.0 % · reference 74.8–81.6 % (Patterson &amp; Connine 2001)"><span class="band" style="left:74.8%;width:6.799999999999997%"></span><span class="val" style="left:50.0%"></span></span></td><td>74.8–81.6 % <span class="muted" title="Patterson &amp; Connine 2001, Phonetica 58:254–275 (Switchboard: Northern 74.8 %, North Midland 81.6 %); 99 % in read speech (Zue &amp; Laferriere 1979)">Patterson &amp; Connine 2001</span></td></tr><tr><td>glottal t before a syllabic n (button)</td><td class='num'>33.3 % <span class="muted">(1 of 3)</span></td><td><span class="meter" role="img" aria-label="this clip 33.3 %" title="this clip 33.3 %"><span class="val" style="left:33.3%"></span></span></td><td><span class="muted">—</span></td></tr><tr><td>final t before a vowel as a glottal stop</td><td class='num'><span class="muted">— (no context in this clip)</span></td><td></td><td>≈ 24 % <span class="muted" title="Eddington &amp; Channer 2010, American Speech 85.3:338–351 (Santa Barbara Corpus: 262 of 1,101 word-final prevocalic /t/)">Eddington &amp; Channer 2010</span></td></tr></table>
+  <p class="note">The references are rates over corpora of spontaneous American conversation; a scripted or animated clip is not expected to match them. The band is the reference, the tick is this clip.</p><p class="note">The espeak engine it tends to hear the dictionary form, so weak forms and glottal stops are under-reported.</p><p class="note">Rhythm (approximate): nPVI 41.4 · Varco 30.0 over 5 intervals between syllable nuclei. They come from the recognizer&#x27;s peak timings, not measured durations: compare clips with each other, not with published values.</p>
+</div>
+  <div class="card"><strong>Phenomena detected</strong><div class="sumrow"><span>linking</span><div><div class="sumbar" style="width:100%;background:var(--fam-boundary)"></div></div><span class="n">4</span><span><span class="tag" title="Consonant–vowel linking, linking r and the w/j glides are fundamental to fluency and safe to produce (§3G).">produce</span></span></div><div class="sumrow"><span>lexical contraction</span><div><div class="sumbar" style="width:50%;background:var(--ink-muted)"></div></div><span class="n">2</span><span><span class="tag" title="gonna, wanna, gotta, gimme, lemme, kinda are universal and safe; some forms are marked — see each form (§1).">produce</span></span></div><div class="sumrow"><span>t/d deletion</span><div><div class="sumbar" style="width:50%;background:var(--fam-td)"></div></div><span class="n">2</span><span><span class="tag" title="Dropping the t/d of a cluster (next day, old man) belongs to casual speech; all dialects do it before a consonant (§3E, §5).">recognize only</span></span></div><div class="sumrow"><span>vowel reduction</span><div><div class="sumbar" style="width:25%;background:var(--fam-reduction)"></div></div><span class="n">1</span><span><span class="tag" title="Unstressed vowels turning to schwa is the engine of English rhythm, and the first thing the report says to produce (§4, stage 2).">produce</span></span></div><div class="sumrow"><span>h-dropping</span><div><div class="sumbar" style="width:25%;background:var(--fam-boundary)"></div></div><span class="n">1</span><span><span class="tag" title="Safe in unstressed pronouns and auxiliaries — but never at the start of a sentence (§3C).">produce</span></span></div><div class="sumrow"><span>elided word</span><div><div class="sumbar" style="width:25%;background:var(--ink-muted)"></div></div><span class="n">1</span><span><span class="tag" title="A word swallowed by fast speech: something to hear, not to aim for.">recognize only</span></span></div><div class="sumrow"><span>monophthongization</span><div><div class="sumbar" style="width:25%;background:var(--fam-reduction)"></div></div><span class="n">1</span><span><span class="tag" title="Diphthongs flattened into one vowel (Southern /aɪ/ → [aː]) are regional (§5): recognize them, don&#x27;t imitate them.">recognize only</span></span></div><div class="sumrow"><span>th-stopping</span><div><div class="sumbar" style="width:25%;background:var(--fam-assimilation)"></div></div><span class="n">1</span><span><span class="tag" title="th → d/t is an AAVE and regional feature (§5): recognize it; a learner should keep working on θ/ð instead (§7).">recognize only</span></span></div><div class="sumrow"><span>unreleased t/d</span><div><div class="sumbar" style="width:25%;background:var(--fam-td)"></div></div><span class="n">1</span><span><span class="tag" title="A final /t/ held without a burst (what, that) is the everyday American form; releasing it fully sounds over-careful (§3B).">produce</span></span></div><div class="sumrow"><span>flapping</span><div><div class="sumbar" style="width:25%;background:var(--fam-td)"></div></div><span class="n">1</span><span><span class="tag" title="Safe to produce and one of the most rewarding things to learn (§3A).">produce</span></span></div><div class="sumrow"><span>palatalization</span><div><div class="sumbar" style="width:25%;background:var(--fam-assimilation)"></div></div><span class="n">1</span><span><span class="tag" title="didja, gotcha, doncha are universal and safe to produce (§3D).">produce</span></span></div><div class="sumrow"><span>glottalization</span><div><div class="sumbar" style="width:25%;background:var(--fam-td)"></div></div><span class="n">1</span><span><span class="tag" title="Safe before a syllabic n (button, important — stage 3); before a vowel it is optional and led by young Western speakers (§3B).">produce</span></span></div></div>
+  <div class="card">
+  <div class="seg-head">
+    <span class="seg-time">0.20–2.05 s</span>
+    <span class="f0meta">mean F0 152 Hz · range 6.5 st · ↗ rising (+5.2 st/s) · rhythm nPVI 41.4 (approximate)</span>
+  </div>
+  <div class="text"><span class="w hl" style="--fam: var(--fam-reduction); --tint: var(--tint-reduction);">Does<span class="tip"><span class="lbl">dict.</span> <span class="ipa">/dˈʌz/</span><br><span class="lbl">canonical</span> <span class="ipa">[dʌz]</span><br><span class="lbl">realized</span> <span class="ipa">[dəz]</span><br><span class="lbl">phenomena</span> vowel reduction* <span class="muted">· produce</span>, linking (linking r) <span class="muted">· produce</span><br><span class="lbl">* from weak/strong form scoring, not from the recognized phones</span><br><span class="lbl">form scoring</span> weak form <span class="ipa">[dəz]</span>, margin +2.8<br><span class="lbl">prominence</span> 0.31 · function word</span></span><span class="tie" title="linking: linking r">‿</span><span class="w hl" style="--fam: var(--fam-boundary); --tint: var(--tint-boundary);">he<span class="tip"><span class="lbl">dict.</span> <span class="ipa">/hiː/</span><br><span class="lbl">canonical</span> <span class="ipa">[hiː]</span><br><span class="lbl">realized</span> <span class="ipa">[iː]</span><br><span class="lbl">phenomena</span> h-dropping* <span class="muted">· produce</span><br><span class="lbl">* from weak/strong form scoring, not from the recognized phones</span><br><span class="lbl">form scoring</span> strong form <span class="ipa">[iː]</span>, margin −1.5 · h dropped (+5.0)<br><span class="lbl">prominence</span> 0.00 · function word</span></span> <span class="w hl contr" style="--fam: var(--fam-td); --tint: var(--tint-td);">wanna<span class="tip"><span class="lbl">dict.</span> <span class="ipa">/wɑnttə/</span><br><span class="lbl">canonical</span> <span class="ipa">[wɑnttə]</span><br><span class="lbl">realized</span> <span class="ipa">[wɑnə]</span><br><span class="lbl">realized (raw)</span> <span class="ipa">[wɑ̃nə]</span><br><span class="lbl">2 phone(s) attracted to the canonical form</span><br><span class="lbl">phenomena</span> lexical contraction, t/d deletion <span class="muted">· recognize only</span>, “wanna” <span class="muted">← want to</span> <span class="muted">· produce, universal</span><br><span class="lbl">prominence</span> 0.61 · content word</span></span><span class="chip">wanna</span> <span class="w emph" style="">&lt;b&gt;stay&lt;/b&gt;<span class="tip"><span class="lbl">dict.</span> <span class="ipa">/steɪ/</span><br><span class="lbl">canonical</span> <span class="ipa">[steɪ]</span><br><span class="lbl">realized</span> <span class="ipa">[steɪ]</span><br><span class="lbl">prominence</span> 1.00<br><span class="lbl">emphasized word of the segment</span></span></span> <span class="w hl" style="--fam: var(--fam-td); --tint: var(--tint-td);">&amp; &quot;rest&quot;<span class="tip"><span class="lbl">dict.</span> <span class="ipa">/ɹɛst/</span><br><span class="lbl">canonical</span> <span class="ipa">[ɹɛst]</span><br><span class="lbl">realized</span> <span class="ipa">[ɹɛs]</span><br><span class="lbl">phenomena</span> t/d deletion <span class="muted">· recognize only</span><br><span class="lbl">out of dictionary (g2p)</span></span></span><span class="tie" title="linking: consonant">‿</span></div>
+  <ul class="units"><li><span class="tag">statement</span> <span class="utext">“Does he wanna &lt;b&gt;stay&lt;/b&gt; &amp; &quot;rest&quot;”</span> ↗ rising (+5.2 st/s) · ✗ a statement is expected to end ↘ falling <span class="tag">uptalk</span></li></ul>
+  <div class="sparkwrap">
+<svg class="spark" width="260" height="44" data-pts='[[36.1, 24.0, 0.25, 140.0], [41.0, 21.1, 0.29, 148.3], [45.9, 18.2, 0.33, 156.2], [50.8, 15.7, 0.37, 163.4], [55.7, 13.5, 0.41, 169.6], [60.5, 11.8, 0.45, 174.4], [65.4, 10.6, 0.49, 177.6], [70.3, 10.1, 0.53, 179.2], [75.2, 10.1, 0.57, 179.1], [80.1, 10.8, 0.61, 177.2], [85.0, 12.0, 0.65, 173.8], [89.9, 13.7, 0.69, 169.1], [94.7, 15.8, 0.73, 163.2], [99.6, 18.1, 0.77, 156.6], [104.5, 20.6, 0.81, 149.5], [109.4, 23.2, 0.85, 142.3], [114.3, 25.6, 0.89, 135.5], [119.2, 27.8, 0.93, 129.4], [124.1, 29.6, 0.97, 124.3], [129.0, 31.0, 1.01, 120.5], [133.8, 31.8, 1.05, 118.2], [138.7, 32.0, 1.09, 117.6], [143.6, 31.6, 1.13, 118.7], [148.5, 30.6, 1.17, 121.5], [153.4, 29.0, 1.21, 125.9], [158.3, 27.0, 1.25, 131.7], [163.2, 24.5, 1.29, 138.7], [168.0, 21.7, 1.33, 146.4], [172.9, 18.8, 1.37, 154.7], [177.8, 15.8, 1.41, 163.0], [182.7, 12.9, 1.45, 171.1], [187.6, 10.3, 1.49, 178.5], [192.5, 8.0, 1.53, 185.0], [197.4, 6.1, 1.57, 190.2], [202.2, 4.8, 1.61, 193.9], [207.1, 4.1, 1.65, 195.9], [212.0, 4.0, 1.69, 196.2], [216.9, 4.5, 1.73, 194.9], [221.8, 5.5, 1.77, 191.9], [226.7, 7.1, 1.81, 187.5], [231.6, 9.1, 1.85, 181.9], [236.5, 11.4, 1.89, 175.4], [241.3, 13.9, 1.93, 168.4], [246.2, 16.5, 1.97, 161.2], [251.1, 18.9, 2.01, 154.3]]' role="img"
+     aria-label="F0 contour of the segment, 118 to 196 Hz">
+  <line class="axis" x1="30" y1="38" x2="256" y2="38"/>
+  <line class="cross" x1="0" x2="0" y1="4" y2="38"/>
+  <text x="26" y="12" text-anchor="end">196</text>
+  <text x="26" y="36" text-anchor="end">118</text>
+  <polyline class="line" points="36.1,24.0 41.0,21.1 45.9,18.2 50.8,15.7 55.7,13.5 60.5,11.8 65.4,10.6 70.3,10.1 75.2,10.1 80.1,10.8 85.0,12.0 89.9,13.7 94.7,15.8 99.6,18.1 104.5,20.6 109.4,23.2 114.3,25.6 119.2,27.8 124.1,29.6 129.0,31.0 133.8,31.8 138.7,32.0 143.6,31.6 148.5,30.6 153.4,29.0 158.3,27.0 163.2,24.5 168.0,21.7 172.9,18.8 177.8,15.8 182.7,12.9 187.6,10.3 192.5,8.0 197.4,6.1 202.2,4.8 207.1,4.1 212.0,4.0 216.9,4.5 221.8,5.5 226.7,7.1 231.6,9.1 236.5,11.4 241.3,13.9 246.2,16.5 251.1,18.9"/>
+  <circle class="pt" cx="251.1" cy="18.9" r="2.5"/>
+</svg>
+<div class="sparktip"></div>
+</div>
+  <details><summary>Word-by-word detail</summary><table><tr><th>t (s)</th><th>word</th><th>dictionary</th><th>aligned canonical</th><th>realized</th><th>phenomena</th><th>prominence</th></tr><tr><td class="t">0.20–0.42</td><td>Does</td><td class="ipa">/dˈʌz/</td><td class="ipa">d ʌ z</td><td class="ipa">d ə z</td><td>vowel reduction* <span class="muted">· produce</span>, linking (linking r) <span class="muted">· produce</span></td><td class="num"><span class="pbar" style="width:12px"></span>0.31 <span class="muted">function</span></td></tr><tr><td class="t">0.42–0.55</td><td>he</td><td class="ipa">/hiː/</td><td class="ipa">h iː</td><td class="ipa">iː</td><td>h-dropping* <span class="muted">· produce</span></td><td class="num"><span class="pbar" style="width:0px"></span>0.00 <span class="muted">function</span></td></tr><tr><td class="t">0.55–0.90</td><td>wanna</td><td class="ipa">/wɑnttə/</td><td class="ipa">w ɑ n t t ə</td><td class="ipa">wɑ̃nə → w ɑ n ə</td><td>lexical contraction, t/d deletion <span class="muted">· recognize only</span>, “wanna” <span class="muted">← want to</span> <span class="muted">· produce, universal</span></td><td class="num"><span class="pbar" style="width:24px"></span>0.61 <span class="muted">content</span></td></tr><tr><td class="t">0.90–1.40</td><td>&lt;b&gt;stay&lt;/b&gt;</td><td class="ipa">/steɪ/</td><td class="ipa">s t e ɪ</td><td class="ipa">s t e ɪ</td><td>—</td><td class="num"><span class="pbar" style="width:40px"></span>1.00 <span class="muted"></span></td></tr><tr><td class="t">1.40–2.05</td><td>&amp; &quot;rest&quot;</td><td class="ipa">/ɹɛst/</td><td class="ipa">ɹ ɛ s t</td><td class="ipa">ɹ ɛ s</td><td>t/d deletion <span class="muted">· recognize only</span></td><td>—</td></tr></table></details>
+</div><div class="card">
+  <div class="seg-head">
+    <span class="seg-time">2.50–3.25 s</span>
+    <span class="f0meta">F0 —</span>
+  </div>
+  <div class="text"><span class="w lowconf" style="">I&#x27;m<span class="tip"><span class="lbl">dict.</span> <span class="ipa">/aɪm/</span><br><span class="lbl">canonical</span> <span class="ipa">[aɪm]</span><br><span class="lbl">realized</span> <span class="ipa">[∅]</span><br><span class="lbl">low confidence (possibly silence/laughter)</span><br><span class="lbl">phenomena</span> elided word <span class="muted">· recognize only</span></span></span> <span class="w contr" style="">finna<span class="tip"><span class="lbl">dict.</span> <span class="ipa">/fɪnə/</span><br><span class="lbl">canonical</span> <span class="ipa">[fɪnə]</span><br><span class="lbl">realized</span> <span class="ipa">[fɪnə]</span><br><span class="lbl">phenomena</span> lexical contraction, “finna” <span class="muted">· recognize only, marked</span></span></span><span class="chip">finna</span> <span class="w hl" style="--fam: var(--fam-reduction); --tint: var(--tint-reduction);">go<span class="tip"><span class="lbl">dict.</span> <span class="ipa">/ɡoʊ/</span><br><span class="lbl">canonical</span> <span class="ipa">[ɡoʊ]</span><br><span class="lbl">realized</span> <span class="ipa">[ɡʊ]</span><br><span class="lbl">phenomena</span> monophthongization <span class="muted">· recognize only</span>, linking (w glide) <span class="muted">· produce</span><br><span class="lbl">form scoring</span> strong form <span class="ipa">[ɡʊ]</span>, margin −3.0 · h kept (−4.5)</span></span><span class="tie" title="linking: w glide">‿</span></div>
+  
+  
+  <details><summary>Word-by-word detail</summary><table><tr><th>t (s)</th><th>word</th><th>dictionary</th><th>aligned canonical</th><th>realized</th><th>phenomena</th></tr><tr><td class="t">2.50–2.70</td><td>I&#x27;m</td><td class="ipa">/aɪm/</td><td class="ipa">a ɪ m</td><td class="ipa">∅</td><td>elided word <span class="muted">· recognize only</span></td></tr><tr><td class="t">2.70–2.95</td><td>finna</td><td class="ipa">/fɪnə/</td><td class="ipa">f ɪ n ə</td><td class="ipa">f ɪ n ə</td><td>lexical contraction, “finna” <span class="muted">· recognize only, marked</span></td></tr><tr><td class="t">2.95–3.25</td><td>go</td><td class="ipa">/ɡoʊ/</td><td class="ipa">ɡ o ʊ</td><td class="ipa">ɡ ʊ</td><td>monophthongization <span class="muted">· recognize only</span>, linking (w glide) <span class="muted">· produce</span></td></tr></table></details>
+</div><div class="card">
+  <div class="seg-head">
+    <span class="seg-time">4.00–6.12 s</span>
+    <span class="f0meta">mean F0 180 Hz · range 62 Hz · ↘ falling · rhythm nPVI 12.0 (approximate)</span>
+  </div>
+  <div class="text"><span class="w hl emph" style="--fam: var(--fam-boundary); --tint: var(--tint-boundary);">Is<span class="tip"><span class="lbl">dict.</span> <span class="ipa">/ɪz/</span><br><span class="lbl">canonical</span> <span class="ipa">[ɪz]</span><br><span class="lbl">realized</span> <span class="ipa">[ɪz]</span><br><span class="lbl">phenomena</span> linking <span class="muted">· produce</span><br><span class="lbl">prominence</span> 1.00 · function word<br><span class="lbl">emphasized word of the segment</span></span></span><span class="tie" title="linking">‿</span><span class="w hl" style="--fam: var(--fam-assimilation); --tint: var(--tint-assimilation);">that<span class="tip"><span class="lbl">dict.</span> <span class="ipa">/ðˈæt/</span><br><span class="lbl">canonical</span> <span class="ipa">[ðæt]</span><br><span class="lbl">realized</span> <span class="ipa">[dæt̚]</span><br><span class="lbl">phenomena</span> th-stopping <span class="muted">· recognize only</span>, unreleased t/d <span class="muted">· produce</span><br><span class="lbl">prominence</span> 0.12 · function word</span></span> <span class="w" style="">so?<span class="tip"><span class="lbl">dict.</span> <span class="ipa">/soʊ/</span><br><span class="lbl">canonical</span> <span class="ipa">[soʊ]</span><br><span class="lbl">realized</span> <span class="ipa">[soʊ]</span><br><span class="lbl">phenomena</span> “s&#x27;pose” <span class="muted">← &lt;i&gt;suppose&lt;/i&gt;</span><br><span class="lbl">prominence</span> 0.50 · content word</span></span><span class="chip">s&#x27;pose</span> <span class="w hl" style="--fam: var(--fam-boundary); --tint: var(--tint-boundary);">Why?<span class="tip"><span class="lbl">dict.</span> <span class="ipa">/waɪ/</span><br><span class="lbl">canonical</span> <span class="ipa">[waɪ]</span><br><span class="lbl">realized</span> <span class="ipa">[waɪ]</span><br><span class="lbl">phenomena</span> linking (j glide) <span class="muted">· produce</span>, flapping <span class="muted">· produce</span><br><span class="lbl">prominence</span> 0.25 · content word</span></span><span class="tie" title="linking: j glide">‿</span><span class="w hl" style="--fam: var(--fam-assimilation); --tint: var(--tint-assimilation);">Oh!<span class="tip"><span class="lbl">dict.</span> <span class="ipa">/oʊ/</span><br><span class="lbl">canonical</span> <span class="ipa">[oʊ]</span><br><span class="lbl">realized</span> <span class="ipa">[ʌʊ]</span><br><span class="lbl">phenomena</span> palatalization <span class="muted">· produce</span>, glottalization <span class="muted">· produce</span><br><span class="lbl">prominence</span> 0.75 · content word</span></span> </div>
+  <ul class="units"><li><span class="tag">yes/no question</span> <span class="utext">“Is that so?”</span> ↗ rising (+12.0 st/s) · ✓ as expected for a yes/no question</li><li><span class="tag">wh-question</span> <span class="utext">“Why?”</span> → flat (−0.0 st/s) · ✗ a wh-question is expected to end ↘ falling</li><li><span class="tag">exclamation</span> <span class="utext">“Oh!”</span> ↘ falling</li><li><span class="tag">unfinished</span> <span class="utext">“Well”</span> → flat (+0.5 st/s)</li></ul>
+  <div class="sparkwrap">
+<svg class="spark" width="260" height="44" data-pts='[[40.6, 26.4, 4.1, 180.0], [93.8, 15.2, 4.6, 180.4], [232.1, 32.0, 5.9, 179.8]]' role="img"
+     aria-label="F0 contour of the segment, 180 to 180 Hz">
+  <line class="axis" x1="30" y1="38" x2="256" y2="38"/>
+  <line class="cross" x1="0" x2="0" y1="4" y2="38"/>
+  <text x="26" y="12" text-anchor="end">180</text>
+  <text x="26" y="36" text-anchor="end">180</text>
+  <polyline class="line" points="40.6,26.4 93.8,15.2 232.1,32.0"/>
+  <circle class="pt" cx="232.1" cy="32.0" r="2.5"/>
+</svg>
+<div class="sparktip"></div>
+</div>
+  <details><summary>Word-by-word detail</summary><table><tr><th>t (s)</th><th>word</th><th>dictionary</th><th>aligned canonical</th><th>realized</th><th>phenomena</th><th>prominence</th></tr><tr><td class="t">4.00–4.20</td><td>Is</td><td class="ipa">/ɪz/</td><td class="ipa">ɪ z</td><td class="ipa">ɪ z</td><td>linking <span class="muted">· produce</span></td><td class="num"><span class="pbar" style="width:40px"></span>1.00 <span class="muted">function</span></td></tr><tr><td class="t">4.20–4.50</td><td>that</td><td class="ipa">/ðˈæt/</td><td class="ipa">ð æ t</td><td class="ipa">d æ t̚</td><td>th-stopping <span class="muted">· recognize only</span>, unreleased t/d <span class="muted">· produce</span></td><td class="num"><span class="pbar" style="width:5px"></span>0.12 <span class="muted">function</span></td></tr><tr><td class="t">4.50–4.90</td><td>so?</td><td class="ipa">/soʊ/</td><td class="ipa">s o ʊ</td><td class="ipa">s o ʊ</td><td>“s&#x27;pose” <span class="muted">← &lt;i&gt;suppose&lt;/i&gt;</span></td><td class="num"><span class="pbar" style="width:20px"></span>0.50 <span class="muted">content</span></td></tr><tr><td class="t">4.90–5.30</td><td>Why?</td><td class="ipa">/waɪ/</td><td class="ipa">w a ɪ</td><td class="ipa">w a ɪ</td><td>linking (j glide) <span class="muted">· produce</span>, flapping <span class="muted">· produce</span></td><td class="num"><span class="pbar" style="width:10px"></span>0.25 <span class="muted">content</span></td></tr><tr><td class="t">5.30–5.60</td><td>Oh!</td><td class="ipa">/oʊ/</td><td class="ipa">o ʊ</td><td class="ipa">ʌ ʊ</td><td>palatalization <span class="muted">· produce</span>, glottalization <span class="muted">· produce</span></td><td class="num"><span class="pbar" style="width:30px"></span>0.75 <span class="muted">content</span></td></tr></table></details>
+</div>
+</div>
+<script>
+document.querySelectorAll('.sparkwrap').forEach(function (wrap) {
+  var svg = wrap.querySelector('svg'), tip = wrap.querySelector('.sparktip');
+  var cross = svg.querySelector('.cross');
+  var pts = JSON.parse(svg.dataset.pts);   // [[x,y,t,hz], …]
+  if (!pts.length) return;
+  svg.addEventListener('mousemove', function (ev) {
+    var r = svg.getBoundingClientRect(), x = ev.clientX - r.left;
+    var best = pts[0];
+    for (var i = 1; i < pts.length; i++)
+      if (Math.abs(pts[i][0] - x) < Math.abs(best[0] - x)) best = pts[i];
+    cross.setAttribute('x1', best[0]); cross.setAttribute('x2', best[0]);
+    cross.style.visibility = 'visible';
+    tip.style.display = 'block';
+    tip.style.left = Math.min(best[0] + 8, r.width - 90) + 'px';
+    tip.style.top = '-4px';
+    tip.textContent = best[2].toFixed(2) + ' s · ' + Math.round(best[3]) + ' Hz';
+  });
+  svg.addEventListener('mouseleave', function () {
+    cross.style.visibility = 'hidden'; tip.style.display = 'none';
+  });
+});
+</script>
+</body>
+</html>

@@ -8,6 +8,8 @@ mod citation;
 mod corpus;
 mod rhythm;
 
+use std::borrow::Cow;
+
 use indexmap::IndexMap;
 use pt_domain::{
     Phenomenon,
@@ -66,6 +68,14 @@ pub fn compute(analysis: &Analysis) -> Metrics {
     )
 }
 
+/// Those of the document, unless an earlier version computed them.
+pub fn current(analysis: &Analysis) -> Cow<'_, Metrics> {
+    match &analysis.summary.metrics {
+        Some(metrics) if metrics.version == METRICS_VERSION => Cow::Borrowed(metrics),
+        _ => Cow::Owned(compute(analysis)),
+    }
+}
+
 /// `count` out of `of`, with its percentage to one decimal.
 fn ratio(count: u32, of: u32) -> Ratio {
     let percent = || round_to(100.0 * f64::from(count) / f64::from(of), 1);
@@ -106,7 +116,7 @@ fn variant_ratio(weak: u32, strong: u32, uncertain: u32) -> VariantRatio {
 }
 
 /// The engine that made an analysis. Older documents do not name it.
-fn engine_of(meta: &Meta) -> &str {
+pub fn engine_of(meta: &Meta) -> &str {
     match meta.phone_engine.as_deref() {
         // What the espeak engine was called when it was the only one.
         Some("wav2vec2") => ESPEAK,

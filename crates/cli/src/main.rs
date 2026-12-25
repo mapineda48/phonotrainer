@@ -7,11 +7,7 @@
 
 mod terminal;
 
-use std::{
-    error::Error,
-    path::{Path, PathBuf},
-    process::ExitCode,
-};
+use std::{error::Error, path::PathBuf, process::ExitCode};
 
 use clap::{Args, Parser, Subcommand};
 use pt_app::{
@@ -171,11 +167,12 @@ fn analyze(request: Analyze, store: Store, terminal: &Terminal) -> Result<(), Bo
         .analyzer()?
         .analyze(&media, &options, &folder, terminal)?;
     terminal.end();
-    summarize(&analysis, &folder.document());
+    let report = folder.write_report()?;
+    summarize(&analysis, &[folder.document(), report]);
     Ok(())
 }
 
-fn summarize(analysis: &Analysis, document: &Path) {
+fn summarize(analysis: &Analysis, files: &[PathBuf]) {
     let words: usize = analysis.segments.iter().map(|s| s.words.len()).sum();
     println!(
         "{}: {} phrases, {words} words",
@@ -185,7 +182,9 @@ fn summarize(analysis: &Analysis, document: &Path) {
     for (phenomenon, count) in &analysis.summary.phenomena_counts {
         println!("{count:6}  {}", phenomenon.key());
     }
-    println!("{}", document.display());
+    for file in files {
+        println!("{}", file.display());
+    }
 }
 
 fn install(request: Install, store: Store, terminal: &Terminal) -> Result<(), Box<dyn Error>> {

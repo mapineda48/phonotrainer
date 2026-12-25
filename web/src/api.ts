@@ -130,6 +130,8 @@ export const api = {
   /** A new job in the place of a failed or cancelled one, which goes away. */
   rerunJob: (id: string) => command<Job>("rerun_job", { id }),
   analysis: (id: string) => command<Analysis>("analysis", { id }),
+  /** Makes report.html in the folder of the analysis and opens it in the browser. */
+  openReport: (id: string) => command<void>("open_report", { id }),
 
   /** The open library. Its changes arrive as events (`hooks/useDesktop.ts`). */
   libraryInfo: () => command<LibraryInfo>("library_info"),
@@ -199,5 +201,4 @@ export const api = {
   /** The picture of a video. Never its sound: the clock of the player is the audio that was
    *  analyzed. */
   videoUrl: (id: string) => media(id, "original"),
-  reportUrl: (id: string) => `/api/jobs/${id}/report`,
 };

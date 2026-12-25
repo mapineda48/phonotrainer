@@ -15,6 +15,7 @@
     "allow-delete-job",
     "allow-rerun-job",
     "allow-analysis",
+    "allow-open-report",
     "allow-library-info",
     "allow-choose-library",
     "allow-use-usual-library",

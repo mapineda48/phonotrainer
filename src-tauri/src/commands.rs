@@ -145,6 +145,19 @@ pub(crate) fn analysis(app: App<'_>, id: JobId) -> Result<Response, CommandError
     Ok(Response::new(json))
 }
 
+/// Writes the report of a finished analysis next to it, and opens it in the browser.
+#[tauri::command(async)]
+pub(crate) fn open_report(app: App<'_>, id: JobId) -> Result<(), CommandError> {
+    let folder = app.library()?.analysis(&id);
+    let report = folder.ok_or(LibraryError::NotFound)?.write_report()?;
+    // The scripts read the file: the browser belongs to whoever runs them.
+    if cfg!(feature = "probe") {
+        return Ok(());
+    }
+    open::that_detached(report)
+        .map_err(|error| CommandError::storage("The report cannot be opened.", &error))
+}
+
 /// Which library is open, or why none is.
 #[tauri::command(async)]
 pub(crate) fn library_info(app: App<'_>) -> LibraryInfo {

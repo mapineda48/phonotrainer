@@ -1,11 +1,9 @@
-use std::borrow::Cow;
-
 use pt_domain::{
     Analysis,
     analysis::{Metrics, Word},
     job::JobId,
 };
-use pt_phonetics::metrics::{self, METRICS_VERSION};
+use pt_phonetics::metrics;
 use rusqlite::{Transaction, params};
 
 use super::{
@@ -26,7 +24,7 @@ impl Corpus {
         folder: &AnalysisFolder,
         analysis: &Analysis,
     ) -> Result<(), CorpusError> {
-        let metrics = current_metrics(analysis);
+        let metrics = metrics::current(analysis);
         let json = as_json(&metrics)?;
         let words: usize = analysis.segments.iter().map(|s| s.words.len()).sum();
         self.database.write(|transaction| {
@@ -82,14 +80,6 @@ impl Corpus {
             }
             Ok(())
         })
-    }
-}
-
-/// Those of the document, unless an earlier version computed them.
-fn current_metrics(analysis: &Analysis) -> Cow<'_, Metrics> {
-    match &analysis.summary.metrics {
-        Some(metrics) if metrics.version == METRICS_VERSION => Cow::Borrowed(metrics),
-        _ => Cow::Owned(metrics::compute(analysis)),
     }
 }
 

@@ -70,6 +70,7 @@ fn main() -> ExitCode {
             commands::delete_job,
             commands::rerun_job,
             commands::analysis,
+            commands::open_report,
             commands::library_info,
             commands::choose_library,
             commands::use_usual_library,
