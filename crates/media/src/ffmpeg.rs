@@ -18,6 +18,12 @@ use crate::process::{self, ToolError};
 
 const FFMPEG: &str = "ffmpeg";
 const FFPROBE: &str = "ffprobe";
+/// The formats that hold what they play. The others (DASH, HLS, lists to join...) name files, and
+/// ffmpeg knows a format by its content: a phone could send as `clip.mp4` a list that names
+/// something else of this computer, and hear it. There are more here than extensions are accepted,
+/// because many files have the extension of another format.
+const SELF_CONTAINED: &str = "aac,ac3,aiff,amr,asf,au,avi,caf,eac3,flac,flv,matroska,\
+                                         mov,mp3,mpeg,mpegts,ogg,wav,w64";
 /// Bytes read from the pipe at a time: about 190 ms of 44.1 kHz stereo.
 const BLOCK_BYTES: usize = 64 * 1024;
 
@@ -241,7 +247,7 @@ fn probe_arguments(media: &Path) -> Vec<OsString> {
     arguments
 }
 
-/// A media file may be a playlist that names others: it can never reach the network.
+/// A media file may be a list that names others: it can reach neither them nor the network.
 fn input_options() -> Vec<OsString> {
     [
         "-hide_banner",
@@ -249,6 +255,8 @@ fn input_options() -> Vec<OsString> {
         "error",
         "-protocol_whitelist",
         "file,crypto,data",
+        "-format_whitelist",
+        SELF_CONTAINED,
     ]
     .map(OsString::from)
     .into()

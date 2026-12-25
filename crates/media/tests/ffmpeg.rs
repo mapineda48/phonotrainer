@@ -259,3 +259,41 @@ fn a_playlist_in_disguise_never_reaches_the_network() {
         .unwrap_err();
     assert!(server.accept().is_err(), "ffmpeg connected to the server");
 }
+
+/// A phone may send any bytes with the name of a video, and then hears what was analyzed.
+#[test]
+fn a_file_that_names_another_one_of_this_computer_is_not_media() {
+    let Some(bench) = bench() else { return };
+    bench.noise("private.mp4");
+    let dash = "<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" type=\"static\" \
+                mediaPresentationDuration=\"PT2S\" \
+                profiles=\"urn:mpeg:dash:profile:isoff-on-demand:2011\"><Period>\
+                <AdaptationSet mimeType=\"audio/mp4\"><Representation id=\"1\" bandwidth=\"1\" \
+                codecs=\"mp4a.40.2\"><BaseURL>private.mp4</BaseURL></Representation>\
+                </AdaptationSet></Period></MPD>";
+    let hls = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nprivate.mp4\n#EXT-X-ENDLIST\n";
+    let list = "ffconcat version 1.0\nfile private.mp4\n";
+    for (kind, content) in [("dash", dash), ("hls", hls), ("list", list)] {
+        let sent = bench.folder.path().join(format!("{kind}.mp4"));
+        fs::write(&sent, content).unwrap();
+        let heard = bench.decoder.decode_mono(&sent, 16_000, &Unmonitored);
+        assert!(matches!(heard, Err(PortError::BadInput(_))), "{kind}");
+        let probed = bench.decoder.probe(&sent, &Unmonitored);
+        assert!(
+            matches!(probed, Err(MediaError::Unreadable { .. })),
+            "{kind}"
+        );
+    }
+}
+
+/// The extension is what whoever saved the file wanted.
+#[test]
+fn a_format_under_the_extension_of_another_is_read() {
+    let Some(bench) = bench() else { return };
+    let sound = "-f lavfi -i sine=440:d=1";
+    for (format, name) in [("mpegts", "a.mp4"), ("mp3", "b.wav"), ("ogg", "c.m4a")] {
+        let file = bench.make(&format!("{sound} -f {format}"), name);
+        let audio = bench.decoder.decode_mono(&file, 16_000, &Unmonitored);
+        assert!(audio.unwrap().duration() > 0.9, "{format}");
+    }
+}
