@@ -154,6 +154,7 @@ component updates this table in the same merge.
 |---|---|
 | permission | `android.permission.INTERNET` |
 | permission | `android.permission.ACCESS_NETWORK_STATE` |
+| permission | `android.permission.CHANGE_WIFI_MULTICAST_STATE` |
 | permission | `android.permission.WAKE_LOCK` |
 | permission | `android.permission.RECEIVE_BOOT_COMPLETED` |
 | permission | `android.permission.FOREGROUND_SERVICE` |
@@ -170,6 +171,9 @@ Where each entry comes from:
 
 - `INTERNET` and `ACCESS_NETWORK_STATE` are declared by `:app` (architecture 20.1); WorkManager also requests
   `ACCESS_NETWORK_STATE`.
+- `CHANGE_WIFI_MULTICAST_STATE` is declared by `:core:connectivity`: the computer finds the phone with a broadcast
+  (`docs/phone-link.md` 6.1), which the Wi-Fi chip drops unless the phone holds a `MulticastLock`. It is held only while
+  the phone listens on the Wi-Fi. Installing grants it; it gives access to no data.
 - `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED` and `FOREGROUND_SERVICE` are merged from WorkManager (`work-runtime`), as
   architecture 20.1 expects for the first two; `FOREGROUND_SERVICE` belongs to WorkManager's own foreground service,
   which is not exported. `FOREGROUND_SERVICE_DATA_SYNC` (architecture 20.1, 7.2) is declared by `:core:sync` for

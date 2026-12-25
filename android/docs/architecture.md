@@ -179,7 +179,7 @@ Conventions
 | AD-19 | Share target = a separate exported, translucent `ShareActivity` with an empty task affinity; notifications and internal links use a non-exported activity alias; no URI scheme | 12, 16 |
 | AD-20 | Didactic content comes from a dependency-free Node extractor that imports the web TypeScript read-only and writes a versioned JSON asset; a drift check fails the build on any difference | 15 |
 | AD-21 | Navigation 3 with all keys in `:core:navigation`, per-tab back stacks each decorated separately (state survives tab switches), overlays as scenes, entries contributed by features through Hilt multibinding | 16 |
-| AD-22 | Screen tests run on Robolectric (sdk 35) per module; the Gradle Managed Device runs the `:app` end-to-end suite (one global `@TestInstallIn` set, real repositories) and the instrumented tests of `:core:network`, `:core:player`, `:core:requests` and `:core:sync`; the R8 build is tested black-box | 21 |
+| AD-22 | Screen tests run on Robolectric (sdk 35) per module; the Gradle Managed Device runs the `:app` end-to-end suite (one global `@TestInstallIn` set, real repositories) and the instrumented tests of `:core:connectivity`, `:core:network`, `:core:player`, `:core:requests` and `:core:sync`; the R8 build is tested black-box | 21 |
 | AD-23 | The fake computer is a stateful MockWebServer dispatcher implementing `server-contract.md` with injectable failure modes (JVM, `:core:testing-jvm`); emulator and QA runs use a host-side fake computer built from the real server code | 21.3 |
 | AD-24 | (v1-complete, CR-01) Deleting a finished analysis on the computer is an outbox operation of the device queue, stored before any attempt, bound to the server id, library id and device id it was made for, sent before new requests through its own signed route (body included in the signature), idempotent ("already gone" is done), undoable only while waiting and never after an attempt that may have reached the computer | 8.8 |
 | AD-25 | (v1-complete, CR-01) Shared progress: answers carry ids and times on the computer's clock and are summed on the computer after the latest reset; a device's own pre-sharing answers arrive once as a baseline named by its `learning_id`; the Saved list is last-change-wins with tombstones; the phone mirrors the shared totals into its own tables after each exchange | 7.8, 10 |
@@ -313,7 +313,7 @@ module build files are a few lines that apply one or two of them and list module
 |---|---|
 | `phonotrainer.android.application` | AGP application, compileSdk 37, minSdk 29, targetSdk 36, Java 17 toolchain, lint policy, build types `debug`, `release` (R8 + resource shrinking), `qa` (section 21.6), Gradle Managed Device `pixel9Api36`, packaging excludes |
 | `phonotrainer.android.library` | AGP library with the same SDK/Java/lint settings, unit-test options (`isIncludeAndroidResources = true`, Robolectric on sdk 35, section 21.2, `maxParallelForks = 2`, test heap 1 GB), consumer R8 rules file |
-| `phonotrainer.android.library.instrumented` | adds the Gradle Managed Device `pixel9Api36` and the instrumented test stack to a library; applied only by `:core:network`, `:core:player`, `:core:requests` and `:core:sync`, whose keys in the Android Keystore, real codecs, `MediaMuxer` and WorkManager scheduling cannot run on Robolectric (delivery review D-11) |
+| `phonotrainer.android.library.instrumented` | adds the Gradle Managed Device `pixel9Api36` and the instrumented test stack to a library; applied only by `:core:connectivity`, `:core:network`, `:core:player`, `:core:requests` and `:core:sync`, whose routes between networks, keys in the Android Keystore, real codecs, `MediaMuxer` and WorkManager scheduling cannot run on Robolectric (delivery review D-11) |
 | `phonotrainer.android.test` | AGP `com.android.test` for the black-box modules `:qasmoke` and `:baselineprofile` (target `:app`, variant `qa`), UiAutomator, the managed device |
 | `phonotrainer.android.test.hostcomputer` | `phonotrainer.android.test` plus the host-side fake computer: a build service (build-logic `HostComputer.kt`) that starts `scripts/device-qa/host_computer.py` from the device test task, serves a harness on this computer's loopback, which the emulator reaches at `10.0.2.2`, and passes its address as the instrumentation argument `hostComputer` and how long a test waits for an answer as `hostComputerTimeoutMs`; the fake computer starts while the emulator boots; applied only by `:qasmoke` (decisions I-36), while `phonotrainer.android.baselineprofile` sets up the same build service itself (`useHostComputer`) with twenty clips |
 | `phonotrainer.android.baselineprofile` | `phonotrainer.android.test` plus the producer side of the `androidx.baselineprofile` plugin, for `:baselineprofile` (21.6): only the variants `nonMinifiedQa` and `benchmarkQa` (derived from `qa`), each running its own test package; its managed device keeps animations on; the host-side fake computer of build-logic `HostComputer.kt`, as `phonotrainer.android.test.hostcomputer` has it, with twenty finished clips and 0.2 s analyses (`HostComputerSetup.BASELINE_PROFILE`). `phonotrainer.android.application` applies the consumer side to `:app` (decisions I-39) |
@@ -2530,8 +2530,8 @@ WP-34 (design 9.26), with plain inputs like WP-03's visual pieces.
   this residual risk on Android 10 devices is recorded in `android/SECURITY.md` (security review L-11).
 - Permissions, complete: `INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`,
   `FOREGROUND_SERVICE_DATA_SYNC`, `RECORD_AUDIO` (v1-complete), plus those WorkManager merges (`WAKE_LOCK`,
-  `RECEIVE_BOOT_COMPLETED`). Not requested: `ACCESS_LOCAL_NETWORK`, `CHANGE_WIFI_MULTICAST_STATE`,
-  `ACCESS_WIFI_STATE`, location, contacts, camera, broad storage.
+  `RECEIVE_BOOT_COMPLETED`), and `CHANGE_WIFI_MULTICAST_STATE` for the door of `docs/phone-link.md` 6.4. Not requested:
+  `ACCESS_LOCAL_NETWORK`, `ACCESS_WIFI_STATE`, location, contacts, camera, broad storage.
 - `android:allowBackup="true"` with `dataExtractionRules` (API 31+) and `fullBackupContent` (API 29–30), both
   allowlists:
 
@@ -2960,7 +2960,7 @@ disturb; this one never runs web tasks):
    changed.
 4. Instrumented tests, under the GMD lock (21.5), when UI, navigation, persistence, DI, media or work scheduling
    changed: the WP's own area of `:app` (`pixel9Api36DebugAndroidTest` filtered to `e2e.<area>`), and
-   `:core:<module>:pixel9Api36DebugAndroidTest` for `:core:network`, `:core:player`, `:core:requests` and `:core:sync`.
+   `:core:<module>:pixel9Api36DebugAndroidTest` for `:core:connectivity`, `:core:network`, `:core:player`, `:core:requests` and `:core:sync`.
    The integrator runs the whole suite at every merge.
 5. `./gradlew :core:content:verifyDidacticContent` when `:core:content` or the extractor changed.
 6. The hygiene hooks installed (`scripts/hygiene/install-hooks.sh`, 20.7); `python3 scripts/hygiene/check_repo.py`

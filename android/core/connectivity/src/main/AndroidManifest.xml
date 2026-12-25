@@ -1,8 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The network monitor registers ConnectivityManager callbacks (architecture 6.1, 6.2). The app already holds this
-     permission (android/SECURITY.md lists it), so the merged release manifest does not change. -->
+<!-- What the module itself uses; android/SECURITY.md lists what the app ends up with. ACCESS_LOCAL_NETWORK is not here:
+     Android 17 asks for it only to an app that targets it, and this one targets Android 16 (docs/phone-link.md 6.4).
+     When the target goes up, the door needs it, and the person grants it. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- The network monitor's ConnectivityManager callbacks (architecture 6.1, 6.2), and which interface tethering
+         shares by USB. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- The sockets of discovery and of the phone's door. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- The computer finds the phone with a broadcast, which the Wi-Fi chip drops unless the phone holds a
+         MulticastLock. It is held only while the phone listens on the Wi-Fi. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
 </manifest>

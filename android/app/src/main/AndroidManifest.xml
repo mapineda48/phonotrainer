@@ -4,7 +4,8 @@
 
     <!-- Architecture 20.1: the complete list; WorkManager merges WAKE_LOCK and RECEIVE_BOOT_COMPLETED, the modules
          that use the rest declare them (POST_NOTIFICATIONS in :core:notifications, the foreground-service pair in
-         :core:sync). Never ACCESS_LOCAL_NETWORK, multicast, Wi-Fi state, location or broad storage. -->
+         :core:sync, CHANGE_WIFI_MULTICAST_STATE in :core:connectivity). Never ACCESS_LOCAL_NETWORK while the target is
+         Android 16, Wi-Fi state, location or broad storage. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
