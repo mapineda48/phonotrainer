@@ -30,7 +30,7 @@ indexmap = { version = "2", features = ["serde"] }
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz", "optimization"] }
 ndarray = "0.17"
 open = "5"
-ort = "=2.0.0-rc.15"
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "tracing", "download-binaries", "tls-rustls", "api-22"] }
 process-wrap = { version = "11", default-features = false, features = ["std", "creation-flags", "job-object", "kill-on-drop", "process-group", "propagate-thread-death"] }
 rand_mt = { version = "6.1", default-features = false }
 rayon = "1"

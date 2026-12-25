@@ -70,6 +70,8 @@ pub enum ArchiveFormat {
 pub const FFMPEG: &str = "ffmpeg";
 pub const YT_DLP: &str = "yt-dlp";
 pub const DENO: &str = "deno";
+/// Optional: without it, everything that could run on a GPU runs on the CPU.
+pub const GPU_PROVIDER: &str = "gpu-provider";
 pub const WHISPER_VAD: &str = "whisper-vad";
 pub const PHONE_RECOGNIZER: &str = "phone-recognizer";
 pub const DIALOGUE_SEPARATOR: &str = "dialogue-separator";
@@ -108,7 +110,19 @@ macro_rules! yt_dlp_release {
     };
 }
 
-/// Programs, one entry per platform.
+/// The path of a file of PyPI holds its hash. A wheel is a zip archive.
+macro_rules! python_wheel {
+    ($path:literal, $file:literal) => {
+        concat!(
+            "https://files.pythonhosted.org/packages/",
+            $path,
+            "/",
+            $file
+        )
+    };
+}
+
+/// Programs and libraries, one entry per platform.
 pub const TOOLS: &[Asset] = &[
     Asset {
         id: FFMPEG,
@@ -222,6 +236,57 @@ pub const TOOLS: &[Asset] = &[
             format: ArchiveFormat::Zip,
             root: "",
             members: &["deno"],
+        },
+    },
+    Asset {
+        id: GPU_PROVIDER,
+        name: "ONNX Runtime WebGPU provider",
+        purpose: "Separates the dialogue and hears the sounds on the graphics card",
+        version: "0.6.0",
+        license: "MIT",
+        source: "https://github.com/microsoft/onnxruntime",
+        platform: Some(Platform::WindowsX64),
+        url: python_wheel!(
+            "0e/12/25312b2220bdf969a6cdc937e0faad9d6456cadbd602e88bced36f1011af",
+            "onnxruntime_ep_webgpu-0.6.0-py3-none-win_amd64.whl"
+        ),
+        size: 18_122_790,
+        sha256: "00853e242f74f4b9072e1620bce9222547c2f988265eb674b5749680c8d62fb9",
+        folder: "tools/onnxruntime-webgpu/0.6.0",
+        content: Content::Archive {
+            format: ArchiveFormat::Zip,
+            root: "onnxruntime_ep_webgpu",
+            members: &[
+                "/onnxruntime_providers_webgpu.dll",
+                "/dxcompiler.dll",
+                "-0.6.0.dist-info/licenses/LICENSE",
+                "-0.6.0.dist-info/licenses/ThirdPartyNotices.txt",
+            ],
+        },
+    },
+    Asset {
+        id: GPU_PROVIDER,
+        name: "ONNX Runtime WebGPU provider",
+        purpose: "Separates the dialogue and hears the sounds on the graphics card",
+        version: "0.6.0",
+        license: "MIT",
+        source: "https://github.com/microsoft/onnxruntime",
+        platform: Some(Platform::LinuxX64),
+        url: python_wheel!(
+            "98/57/656e7b4071d754674fc9f749bcd9dc0229efc685b084ca71932a34d7cad4",
+            "onnxruntime_ep_webgpu-0.6.0-py3-none-manylinux_2_28_x86_64.whl"
+        ),
+        size: 7_244_584,
+        sha256: "791d991f2779ae23cdd273d4689413e798080cfa4b736012ec53da8cd14a7c79",
+        folder: "tools/onnxruntime-webgpu/0.6.0",
+        content: Content::Archive {
+            format: ArchiveFormat::Zip,
+            root: "onnxruntime_ep_webgpu",
+            members: &[
+                "/libonnxruntime_providers_webgpu.so",
+                "-0.6.0.dist-info/licenses/LICENSE",
+                "-0.6.0.dist-info/licenses/ThirdPartyNotices.txt",
+            ],
         },
     },
 ];
