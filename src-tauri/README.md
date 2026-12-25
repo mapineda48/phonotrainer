@@ -88,6 +88,15 @@ signature removes the unknown publisher and is what Smart App Control asks for. 
 warning until the certificate has a reputation, which then lasts from one version to the next
 ([Microsoft on it](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)).
 
+## Keeping yt-dlp current
+
+Sites change and an old yt-dlp stops working in weeks. *Settings > Components* looks for a later
+one when the user asks, and so does the message of a download that failed because the site changed.
+Nothing looks by itself. `crates/assets/src/yt_dlp.rs` says how a version that the application did
+not know is checked (the signature of yt-dlp, whose key is in `crates/assets/keys/`), what that
+proves and what it does not. The version of the catalog and the one that was replaced stay, and a
+button goes back. ffmpeg, Deno and the models change only with the application.
+
 ## The bridge
 
 | From the interface | In Rust | |

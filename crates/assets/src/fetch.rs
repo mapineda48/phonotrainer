@@ -228,13 +228,13 @@ impl Fetcher {
         Ok(())
     }
 
-    /// A short text.
-    pub(crate) fn text(
+    /// A short file, which nothing says beforehand what it holds.
+    pub(crate) fn small(
         &self,
         url: &str,
         most: usize,
         monitor: &dyn Monitor,
-    ) -> Result<String, AssetError> {
+    ) -> Result<Vec<u8>, AssetError> {
         let mut response = self.get(url, 0, true, monitor)?;
         if response.status != 200 {
             return Err(AssetError::Refused {
@@ -253,7 +253,7 @@ impl Fetcher {
                 });
             }
         }
-        Ok(String::from_utf8_lossy(&body).into_owned())
+        Ok(body)
     }
 
     /// Where `url` redirects to, without going there.

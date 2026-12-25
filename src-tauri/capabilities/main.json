@@ -22,6 +22,8 @@
     "allow-components",
     "allow-install-components",
     "allow-cancel-component",
+    "allow-update-yt-dlp",
+    "allow-undo-yt-dlp-update",
     "allow-show-logs",
     "core:event:allow-listen",
     "core:event:allow-unlisten"

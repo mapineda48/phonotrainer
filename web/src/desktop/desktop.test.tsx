@@ -3,12 +3,22 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { COMPONENTS_EVENT, LIBRARY_EVENT, type Component, type LibraryInfo } from "../bindings";
+import {
+  COMPONENTS_EVENT,
+  LIBRARY_EVENT,
+  type Component,
+  type FailureCode,
+  type LibraryInfo,
+  type Updates,
+} from "../bindings";
+import { JobFailureNotice } from "../features/library/JobFailure";
 import { LibraryPage } from "../features/library/LibraryPage";
 import { SettingsPage } from "../shell/SettingsPage";
 import { expectNoAxeViolations } from "../test/axe";
 import { insideDesktop } from "../test/desktop";
+import { job as jobFixture } from "../test/fixtures";
 import { renderPage } from "../test/render";
+import type { Job } from "../types";
 
 const usual: LibraryInfo = { path: "C:\\data\\library", is_usual: true, problem: null };
 const other: LibraryInfo = { path: "D:\\clips", is_usual: false, problem: null };
@@ -27,6 +37,7 @@ const component = (id: string, state: Component["state"], size = 1024 ** 2, need
   source: "example.org",
   needed,
   state,
+  updates: null,
 });
 
 describe("Library folder", () => {
@@ -104,5 +115,66 @@ describe("Components", () => {
     expect(screen.getByRole("progressbar", { name: "Installing whisper" })).toHaveAttribute("aria-valuenow", "30");
     await userEvent.click(screen.getByRole("button", { name: "Cancel phones" }));
     expect(asked).toHaveBeenLastCalledWith("cancel_component", { id: "phones" });
+  });
+
+  it("looks for a newer yt-dlp only when asked, tells how it went, and goes back", async () => {
+    const asked = vi.fn();
+    const ytDlp = (updates: Updates): Component[] => [{ ...component("yt-dlp", { is: "installed" }), updates }];
+    const pinned: Updates = { version: "2026.12.12", before: null, last: { is: "not_asked" } };
+    insideDesktop((command, args) => {
+      if (command === "components") return ytDlp(pinned);
+      asked(command, args);
+    });
+    const { container } = renderPage(<SettingsPage />);
+    const look = await screen.findByRole("button", { name: "Look for a newer version of yt-dlp" });
+    expect(screen.getByText(/^Version 2026\.12\.12\./)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Go back to version/ })).not.toBeInTheDocument();
+    expect(asked).not.toHaveBeenCalledWith("update_yt_dlp", expect.anything());
+    await userEvent.click(look);
+    expect(asked).toHaveBeenLastCalledWith("update_yt_dlp", expect.anything());
+
+    await act(() => emit(COMPONENTS_EVENT, ytDlp({ ...pinned, last: { is: "updating", percent: 40 } })));
+    expect(screen.getByRole("progressbar", { name: "Updating yt-dlp" })).toHaveAttribute("aria-valuenow", "40");
+    // it is still there to be used
+    expect(screen.getByText("Installed")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel the update of yt-dlp" }));
+    expect(asked).toHaveBeenLastCalledWith("cancel_component", { id: "yt-dlp" });
+
+    const failed = { is: "failed", code: "not_signed", message: "It does not carry the signature." } as const;
+    await act(() => emit(COMPONENTS_EVENT, ytDlp({ ...pinned, last: failed })));
+    expect(screen.getByText("It does not carry the signature.")).toBeInTheDocument();
+    expect(screen.getByText("Installed")).toBeInTheDocument();
+
+    const updated: Updates = {
+      version: "2027.01.15",
+      before: { is: "version", version: "2026.12.12" },
+      last: { is: "updated" },
+    };
+    await act(() => emit(COMPONENTS_EVENT, ytDlp(updated)));
+    expect(screen.getByText("Updated to version 2027.01.15.")).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+    await userEvent.click(screen.getByRole("button", { name: "Go back to version 2026.12.12" }));
+    expect(asked).toHaveBeenLastCalledWith("undo_yt_dlp_update", expect.anything());
+  });
+
+  it("a download that fails because the site changed offers the update there", async () => {
+    const asked = vi.fn();
+    const last = { is: "not_asked" } as const;
+    insideDesktop((command) => {
+      asked(command);
+      if (command === "components") {
+        return [
+          component("ffmpeg", { is: "installed" }),
+          { ...component("yt-dlp", { is: "own" }), updates: { version: null, before: null, last } },
+        ];
+      }
+    });
+    const failure = (code: FailureCode): Job =>
+      ({ ...jobFixture, status: "error", error: { code, message: "It could not be downloaded." } });
+    const { rerender } = renderPage(<JobFailureNotice job={failure("download_failed")} />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    rerender(<JobFailureNotice job={failure("site_changed")} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Look for a newer version of yt-dlp" }));
+    expect(asked).toHaveBeenLastCalledWith("update_yt_dlp");
   });
 });

@@ -88,6 +88,8 @@ fn main() -> ExitCode {
             commands::components,
             commands::install_components,
             commands::cancel_component,
+            commands::update_yt_dlp,
+            commands::undo_yt_dlp_update,
             commands::show_logs,
             #[cfg(feature = "probe")]
             probe::probe_drop,

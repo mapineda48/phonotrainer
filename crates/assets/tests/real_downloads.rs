@@ -7,16 +7,17 @@
 
 use std::{
     env, fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
+    process::Command,
     sync::atomic::{AtomicU32, Ordering},
     time::Instant,
 };
 
 use pt_assets::{
-    Asset, Platform, Store, Tool, Update,
-    catalog::{MODELS, TOOLS},
+    Asset, Before, Platform, Store, Tool, Update,
+    catalog::{self, MODELS, TOOLS},
 };
-use pt_domain::ports::{Monitor, Unmonitored};
+use pt_domain::ports::{Monitor, PortError, Unmonitored};
 
 fn directory() -> PathBuf {
     env::var_os("PT_ASSETS_DIR")
@@ -72,15 +73,26 @@ fn yt_dlp_is_updated_to_its_last_release() {
     let old = directory().join("update/tools/yt-dlp/2020.1.1");
     fs::create_dir_all(&old).unwrap();
     fs::write(old.join(format!("yt-dlp{}", env::consts::EXE_SUFFIX)), "").unwrap();
+    let says_its_version = |program: &Path| {
+        let said = Command::new(program).arg("--version").output();
+        let said = said.map_err(|error| PortError::failed("it does not start", error))?;
+        Ok(String::from_utf8_lossy(&said.stdout).into_owned())
+    };
+    let update = || {
+        store
+            .update_yt_dlp(&says_its_version, &Unmonitored)
+            .unwrap()
+    };
 
-    let Update::Installed { version, path } = store.update_yt_dlp(&Unmonitored).unwrap() else {
+    let Update::Installed { version, path } = update() else {
         panic!("it was already current: delete {}", old.display());
     };
     println!("{version} in {}", path.display());
     assert_eq!(store.tool(Tool::YtDlp), Some(path));
-    assert!(!old.exists());
-    assert_eq!(
-        store.update_yt_dlp(&Unmonitored).unwrap(),
-        Update::AlreadyCurrent { version }
-    );
+    // Nobody goes back from the version of the catalog, which may still be the last one.
+    let is_pinned = catalog::find(catalog::YT_DLP).unwrap().version == version;
+    assert_eq!(update(), Update::AlreadyCurrent { version });
+    let before = store.yt_dlp().unwrap().before;
+    let old = Before::Version("2020.1.1".to_owned());
+    assert_eq!(before, (!is_pinned).then_some(old));
 }

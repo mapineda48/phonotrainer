@@ -8,6 +8,7 @@ import { api, messageOf } from "../api";
 import type { Component } from "../bindings";
 import { fmtBytes } from "../lib/format";
 import { Button, cn, Notice, ProgressBar } from "../ui";
+import { YtDlpUpdate } from "./YtDlpUpdate";
 
 const STATE: Record<Component["state"]["is"], { icon: LucideIcon; text: string; spins?: boolean }> = {
   missing: { icon: Download, text: "Not installed" },
@@ -74,7 +75,7 @@ interface RowProps {
 }
 
 function Row({ component, onInstall, onCancel }: RowProps) {
-  const { name, purpose, size, state } = component;
+  const { name, purpose, size, state, updates } = component;
   const { icon: Icon, text, spins } = STATE[state.is];
   const working = state.is === "waiting" || state.is === "installing";
   return (
@@ -94,6 +95,7 @@ function Row({ component, onInstall, onCancel }: RowProps) {
           />
         )}
         {state.is === "failed" && <p className="text-sm text-ink">{state.message}</p>}
+        {updates && <YtDlpUpdate component={component} updates={updates} />}
       </div>
       <div className="flex items-center gap-3">
         <span className="flex items-center gap-1.5 text-sm text-ink">

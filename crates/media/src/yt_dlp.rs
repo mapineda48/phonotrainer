@@ -241,8 +241,32 @@ impl MediaDownloader for YtDlp {
 
 impl From<ToolError> for DownloadError {
     fn from(error: ToolError) -> Self {
-        Self::Port(error.into())
+        let site_changed = matches!(
+            &error,
+            ToolError::Failed { stderr, .. } if asks_for_a_later_version(stderr)
+        );
+        match site_changed {
+            true => Self::SiteChanged(error.into()),
+            false => Self::Port(error.into()),
+        }
     }
+}
+
+/// Whether what yt-dlp said is what it says when a site has changed.
+///
+/// It is read from its text because there is nothing else: every failure ends with code 1. Only an
+/// advice hangs on this, so a sentence that a later version writes in another way costs little.
+fn asks_for_a_later_version(stderr: &str) -> bool {
+    [
+        // It ends with this every error that it did not expect.
+        "Confirm you are on the latest version",
+        // The site gave addresses that do not work: what it asks for them is something new.
+        "unable to download video data: HTTP Error 403",
+        // `VIDEO_FORMAT` accepts anything, so nothing was found where there is a video.
+        "Requested format is not available",
+    ]
+    .iter()
+    .any(|sign| stderr.contains(sign))
 }
 
 /// A relative path would be read from the download folder, where yt-dlp runs.
@@ -708,6 +732,43 @@ mod tests {
         assert!(recorded.unwrap().is_none());
         let (list, ..) = followed("@pt-list \"PL123\"\n");
         assert!(matches!(list, Err(DownloadError::Playlist)));
+    }
+
+    /// The sentences are those of yt-dlp 2026.12.12.
+    #[test]
+    fn a_site_that_changed_is_told_from_a_video_that_cannot_be_had() {
+        let failed = |stderr: &str| {
+            DownloadError::from(ToolError::Failed {
+                tool: YT_DLP,
+                code: Some(1),
+                stderr: stderr.to_owned(),
+            })
+        };
+        for stderr in [
+            "ERROR: [youtube] abc: Failed to extract any player response; please report this issue \
+             on  https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate issue \
+             template. Confirm you are on the latest version using  yt-dlp -U",
+            "ERROR: unable to download video data: HTTP Error 403: Forbidden",
+            "ERROR: [youtube] abc: Requested format is not available. Use --list-formats for a \
+             list of available formats",
+        ] {
+            assert!(
+                matches!(failed(stderr), DownloadError::SiteChanged(_)),
+                "{stderr}"
+            );
+        }
+        for stderr in [
+            "ERROR: [youtube] abc: Private video. Sign in if you've been granted access",
+            "ERROR: Unsupported URL: https://example.org/",
+            "ERROR: unable to download video data: HTTP Error 404: Not Found",
+            "",
+        ] {
+            assert!(matches!(failed(stderr), DownloadError::Port(_)), "{stderr}");
+        }
+        assert!(matches!(
+            DownloadError::from(ToolError::Cancelled),
+            DownloadError::Port(PortError::Cancelled)
+        ));
     }
 
     #[test]

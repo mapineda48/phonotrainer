@@ -174,17 +174,28 @@ impl AppState {
 
     /// Installs components, telling how it goes.
     pub(crate) fn install(self: &Arc<Self>, ids: &[String]) -> Result<(), CommandError> {
-        let state = Arc::clone(self);
         self.components
-            .install(ids, move |change| {
-                if change == Change::Installed
-                    && let Ok(library) = state.library()
-                {
-                    library.equipment_changed();
-                }
-                state.send_components();
-            })
+            .install(ids, self.tell_changes())
             .map_err(|error| CommandError::storage("The download could not start.", &error))
+    }
+
+    /// Looks for a later yt-dlp and installs it, telling how it goes.
+    pub(crate) fn update_yt_dlp(self: &Arc<Self>) -> Result<(), CommandError> {
+        self.components
+            .update_yt_dlp(self.tell_changes())
+            .map_err(|error| CommandError::storage("The download could not start.", &error))
+    }
+
+    fn tell_changes(self: &Arc<Self>) -> impl Fn(Change) + Send + Sync + 'static {
+        let state = Arc::clone(self);
+        move |change| {
+            if change == Change::Installed
+                && let Ok(library) = state.library()
+            {
+                library.equipment_changed();
+            }
+            state.send_components();
+        }
     }
 
     pub(crate) fn send_components(&self) {

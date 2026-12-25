@@ -108,6 +108,8 @@ pub enum FailureCode {
     Playlist,
     LiveStream,
     DownloadFailed,
+    /// The downloader does not know the site as it is now; a later version of it may.
+    SiteChanged,
     Storage,
     AnalysisFailed,
     Internal,
@@ -128,6 +130,7 @@ impl FailureCode {
             Self::Playlist => "That link is a playlist. Use the link of a single video.",
             Self::LiveStream => "That link is a live or upcoming stream, which cannot be analyzed.",
             Self::DownloadFailed => "The video could not be downloaded.",
+            Self::SiteChanged => "yt-dlp could not get the video out of this site.",
             Self::Storage => "The results could not be saved. Is the disk full?",
             Self::AnalysisFailed => "The analysis could not be completed.",
             Self::Internal => "Something went wrong inside PhonoTrainer.",

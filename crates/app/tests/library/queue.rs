@@ -171,6 +171,7 @@ fn a_download_that_fails_says_why() {
     for (url, code) in [
         ("https://youtu.be/playlist", FailureCode::Playlist),
         ("https://youtu.be/broken", FailureCode::DownloadFailed),
+        ("https://youtu.be/changed", FailureCode::SiteChanged),
     ] {
         let id = library.create(a_link(url)).unwrap().id;
         let stage = Some(Stage::Download);
