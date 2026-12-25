@@ -24,6 +24,10 @@ class SoftwareIdentity private constructor(override val alias: String, keys: Key
   override val certificate: X509Certificate = SelfSigned.certificate(keys.public, keys.private)
   override val pin: KeyPin = checkNotNull(KeyPin.of(certificate)) { "not a P-256 key" }
 
+  /** Shows the key of [other], which is public, and signs with its own: it does not have the other's private key. */
+  fun posingAs(other: SoftwareIdentity): SoftwareIdentity =
+    SoftwareIdentity(alias, KeyPair(other.certificate.publicKey, privateKey))
+
   companion object {
     // Lint warns of the random numbers of Android 4.3: a JVM module cannot tell it that the app starts at Android 10.
     @SuppressLint("TrulyRandom")
