@@ -112,7 +112,9 @@ fn a_cancelled_separation_stops_at_once() {
         let late = monitor.since.get().unwrap().elapsed() - monitor.after;
         assert!(matches!(result, Err(PortError::Cancelled)), "{result:?}");
         eprintln!("cancelled during {during}: it ends {late:.1?} later");
-        assert!(late < Duration::from_secs(1), "{late:?} during {during}");
+        // It takes less than a second alone, and over two with the processor taken by something else.
+        // All that was left to do takes eight.
+        assert!(late < Duration::from_secs(4), "{late:?} during {during}");
     }
 }
 
