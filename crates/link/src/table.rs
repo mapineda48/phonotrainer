@@ -12,6 +12,7 @@ use crate::{
 #[derive(Default)]
 pub(crate) struct Table {
     sessions: Mutex<Vec<Session>>,
+    changes: watch::Sender<()>,
 }
 
 struct Session {
@@ -35,10 +36,16 @@ impl Drop for Seat {
     fn drop(&mut self) {
         let mut sessions = self.table.sessions();
         sessions.retain(|session| !Arc::ptr_eq(&session.heard, &self.heard));
+        self.table.changes.send_replace(());
     }
 }
 
 impl Table {
+    /// Told whenever a session begins or ends.
+    pub(crate) fn changes(&self) -> watch::Receiver<()> {
+        self.changes.subscribe()
+    }
+
     /// Whether it makes sense to look for a phone over this transport.
     pub(crate) fn wants(&self, id: &DeviceId, transport: Transport) -> bool {
         self.transport(id).is_none_or(|current| transport > current)
@@ -117,6 +124,7 @@ impl Table {
             orders: sender,
             heard: Arc::clone(&heard),
         });
+        self.changes.send_replace(());
         Seat {
             table: Arc::clone(self),
             orders,

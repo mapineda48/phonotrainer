@@ -15,6 +15,7 @@ mod proofs;
 mod routes;
 
 use std::{
+    collections::HashMap,
     convert::Infallible,
     fmt,
     future::pending,
@@ -137,6 +138,8 @@ pub struct Pairing {
 pub(crate) struct Shared {
     link: Arc<link::Shared>,
     stage: watch::Sender<Stage>,
+    /// Over what each phone came, by its key.
+    came: Mutex<HashMap<Pin, Transport>>,
     /// While the code waits.
     until: Instant,
 }
@@ -175,6 +178,7 @@ impl Pairing {
         let shared = Shared {
             link,
             stage: watch::Sender::new(Stage::Waiting { code, starts: 0 }),
+            came: Mutex::default(),
             until: Instant::now() + CODE_LASTS,
         };
         let shared = Arc::new(shared);
@@ -192,6 +196,13 @@ impl Pairing {
             other => Err(other.refusal()),
         });
         key.ok()
+    }
+
+    /// Over what the phone with this key came to be paired.
+    pub(crate) fn transport(&self, phone: &Pin) -> Option<Transport> {
+        let came = &self.shared.came;
+        let came = came.lock().unwrap_or_else(PoisonError::into_inner);
+        came.get(phone).copied()
     }
 
     /// What happens, for the window to follow it. The first is what there is now.
@@ -252,6 +263,11 @@ impl Pairing {
         }
         let shared = &self.shared;
         let (stream, phone) = shared.link.door.open(stream, Guests::Anyone).await?;
+        shared
+            .came
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(phone, transport);
         let turn = Arc::new(Mutex::new(Turn::Fresh));
         let (order, orders) = watch::channel(Order::GoOn);
         let serving = session::serve(stream, REQUESTS_AT_ONCE, orders, |request| {

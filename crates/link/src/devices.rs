@@ -10,6 +10,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
 
 use crate::{
     identity::{Pin, id},
@@ -37,7 +38,7 @@ impl WallClock {
         Self(Arc::new(now))
     }
 
-    fn now(&self) -> u64 {
+    pub(crate) fn now(&self) -> u64 {
         self.0()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0, |time| time.as_secs())
@@ -139,6 +140,7 @@ pub struct Devices {
     phones: RwLock<Vec<Phone>>,
     /// Held while the list changes.
     changing: Mutex<()>,
+    changes: watch::Sender<()>,
 }
 
 impl fmt::Debug for Devices {
@@ -167,6 +169,7 @@ impl Devices {
             clock,
             phones: RwLock::new(read(path)?),
             changing: Mutex::new(()),
+            changes: watch::Sender::new(()),
         };
         devices.forget_strangers();
         Ok(devices)
@@ -178,6 +181,25 @@ impl Devices {
         let mut phones = self.all();
         phones.retain(|phone| phone.standing(now) == Some(Standing::Paired));
         phones
+    }
+
+    /// Those to call: also the removed ones, which do not know it yet.
+    pub(crate) fn expected(&self) -> Vec<(Phone, Standing)> {
+        let now = self.clock.now();
+        let phones = self.all().into_iter();
+        let expected = phones.filter_map(|phone| Some((phone.standing(now)?, phone)));
+        expected
+            .map(|(standing, phone)| (phone, standing))
+            .collect()
+    }
+
+    pub(crate) fn clock(&self) -> WallClock {
+        self.clock.clone()
+    }
+
+    /// Told whenever the list changes. What time alone changes, it does not tell.
+    pub(crate) fn changes(&self) -> watch::Receiver<()> {
+        self.changes.subscribe()
     }
 
     /// What the computer signs its calls to this phone with. Nothing if the store lost it: then
@@ -288,6 +310,7 @@ impl Devices {
             .write()
             .unwrap_or_else(PoisonError::into_inner)
             .clone_from(&devices);
+        self.changes.send_replace(());
         let contents = Contents {
             version: FORMAT,
             devices,
@@ -327,7 +350,7 @@ fn read(path: &Path) -> Result<Vec<Phone>, DevicesError> {
 }
 
 /// Writes a file whole or not at all.
-fn write(path: &Path, content: &[u8]) -> io::Result<()> {
+pub(crate) fn write(path: &Path, content: &[u8]) -> io::Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
     file.write_all(content)?;
     file.as_file().sync_all()?;
@@ -357,7 +380,7 @@ mod tests {
     use data_encoding::{BASE32_NOPAD, BASE64, BASE64URL_NOPAD, HEXLOWER, HEXUPPER};
 
     use super::*;
-    use crate::memory_secrets::MemorySecrets;
+    use crate::common::MemorySecrets;
 
     const START: u64 = 1_798_200_000;
     const DAY: u64 = 24 * 60 * 60;

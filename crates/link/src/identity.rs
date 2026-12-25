@@ -153,7 +153,7 @@ mod tests {
     use data_encoding::BASE64;
 
     use super::*;
-    use crate::memory_secrets::MemorySecrets;
+    use crate::common::MemorySecrets;
 
     #[test]
     fn it_survives_a_restart() {

@@ -10,21 +10,32 @@ mod devices;
 mod door;
 mod identity;
 mod link;
+mod networks;
 mod pairing;
+mod probe;
 mod secrets;
 mod session;
+mod settings;
+mod supervisor;
 mod table;
+mod transport;
 
 pub use answer::{Answer, Body, Refusal, empty, json};
 pub use devices::{DeviceId, Devices, DevicesError, Phone, Standing, WallClock};
 pub use identity::{Identity, IdentityError, Pin};
 pub use link::{Caller, Computer, Link, LinkError, Routes};
+pub use networks::{Approval, NetworkId};
 pub use pairing::{Codes, ConfirmError, Pairing, PairingEnd, PairingStep, PairingSteps};
 pub use secrets::{CryptoFailed, Secret, SecretError, SecretStore, SystemSecrets};
 pub use session::{SessionError, Transport};
+pub use settings::Switches;
+pub use supervisor::{LinkState, NetworkState, PhoneState, Supervisor, UsbState, WifiState};
+pub use transport::{Survey, survey};
 
-/// The same fake that `tests/` uses.
+/// So that the phone of `tests/`, which only knows the crate from outside, serves inside too.
 #[cfg(test)]
-#[allow(unreachable_pub)]
-#[path = "../tests/common/memory_secrets.rs"]
-mod memory_secrets;
+extern crate self as pt_link;
+
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod common;

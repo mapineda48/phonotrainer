@@ -1,0 +1,15 @@
+# The computer never listens (docs/phone-link.md, 1): these are for the phone of the tests.
+disallowed-types = [
+    { path = "std::net::TcpListener", reason = "the computer dials the phone, and never listens" },
+    { path = "tokio::net::TcpListener", reason = "the computer dials the phone, and never listens" },
+]
+disallowed-methods = [
+    { path = "tokio::net::TcpSocket::listen", reason = "the computer dials the phone, and never listens" },
+]
+
+# Those of the workspace, which this file replaces.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-dbg-in-tests = true
+allow-print-in-tests = true
