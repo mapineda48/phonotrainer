@@ -1,10 +1,19 @@
 /** Generated from Rust by src-tauri/src/typescript.rs, which says how. Do not edit. */
 
 /** The commands `invoke` can call. */
-export type CommandName = "app_info" | "reference" | "watch_jobs";
+export type CommandName = "app_info" | "reference" | "watch_jobs" | "choose_media" | "choose_results" | "create_job" | "import_results" | "cancel_job" | "delete_job" | "rerun_job" | "analysis" | "library_info" | "choose_library" | "use_usual_library" | "reopen_library" | "components" | "install_components" | "cancel_component" | "show_logs";
 
 /** The event that carries JobsMessage. */
 export const JOBS_EVENT = "jobs";
+
+/** The event that carries Component[]. */
+export const COMPONENTS_EVENT = "components";
+
+/** The event that carries LibraryInfo. */
+export const LIBRARY_EVENT = "library";
+
+/** The event that carries DropMessage. */
+export const DROP_EVENT = "drop";
 
 /** The scheme of `<job id>/<track>` URLs. */
 export const MEDIA_SCHEME = "media";
@@ -26,17 +35,39 @@ export type AppInfo = { version: string,
 /**
  * Generation of the labeling rules new analyses are made with.
  */
-rules_version: number, capabilities: Array<Capability>, };
-
+rules_version: number,
 /**
- * A part of the application this build has. The interface offers what is listed.
+ * This version can make analyses. Without it, it opens those that others made.
  */
-export type Capability = "media" | "jobs";
+can_analyze: boolean, };
 
 /**
  * The one shape in which every command fails: `ApiError` in `web/src/api.ts`.
  */
-export type CommandError = { code: ErrorCode, message: string, };
+export type CommandError = { code: ErrorCode, message: string,
+/**
+ * The ids of what has to be installed, with `missing_components`.
+ */
+components: Array<string>, };
+
+/**
+ * One component, for the interface to explain and offer.
+ */
+export type Component = { id: string, name: string,
+/**
+ * What it is for, in one sentence.
+ */
+purpose: string,
+/**
+ * Bytes to download.
+ */
+size: number, version: string, license: string,
+/**
+ * Where it comes from, for whoever wants to know more.
+ */
+source: string, state: ComponentState, };
+
+export type ComponentState = { "is": "missing" } | { "is": "installed" } | { "is": "own" } | { "is": "waiting" } | { "is": "installing", percent: number, } | { "is": "failed", code: InstallFailure, message: string, };
 
 export type Contour = "rising" | "falling" | "flat";
 
@@ -51,9 +82,15 @@ audio?: string | null, seconds?: number | null,
 error?: string | null, };
 
 /**
+ * Files over the window. The page hears where they are dropped from here and not from the
+ * browser, which would give it their content.
+ */
+export type DropMessage = { "type": "over" } | { "type": "left" } | { "type": "dropped", items: Array<Picked>, };
+
+/**
  * Why a command failed, for code to act on. The message is for people and may change.
  */
-export type ErrorCode = "cancelled" | "unavailable" | "bad_input" | "internal";
+export type ErrorCode = "cancelled" | "unavailable" | "blocked" | "bad_input" | "internal" | "not_found" | "no_engines" | "missing_components" | "source_missing" | "not_media" | "not_a_link" | "not_an_analysis" | "not_rerunnable" | "source_gone" | "storage" | "library_in_use" | "library_missing" | "not_a_library" | "busy";
 
 export type F0Stats = { mean: number | null, range: number | null, final_contour: Contour,
 /**
@@ -66,6 +103,11 @@ range_st: number | null,
 final_slope_st: number | null, f0_floor: number | null, f0_ceiling: number | null, };
 
 /**
+ * Why a job failed. The names are kept in the records: add, never rename.
+ */
+export type FailureCode = "interrupted" | "source_missing" | "bad_media" | "unavailable" | "blocked" | "playlist" | "live_stream" | "download_failed" | "storage" | "analysis_failed" | "internal" | "unknown";
+
+/**
  * What became of a word-final /t/ before a vowel.
  */
 export type FinalTOutcomes = { released: number, flap: number, glottal: number, unreleased: number, other: number, of: number, };
@@ -74,6 +116,8 @@ export type FinalTOutcomes = { released: number, flap: number, glottal: number, 
  * Thresholds of the strong/weak form scoring (espeak engine only).
  */
 export type FormScoring = { weak_margin: number, h_drop_margin: number, };
+
+export type InstallFailure = "connection" | "disk_full" | "damaged" | "file";
 
 /**
  * A sentence-sized stretch of a segment.
@@ -85,6 +129,53 @@ export type IntonationUnit = { start: number, end: number,
 words: [number, number], text: string, type: UnitType, final_contour: Contour, final_slope_st: number | null, expected_contour: Contour | null, matches_expected: boolean | null, uptalk: boolean, };
 
 /**
+ * An analysis of the library, or on its way there. Always complete.
+ */
+export type Job = { id: JobId,
+/**
+ * The name of the file, or the title of the video.
+ */
+source: string,
+/**
+ * The link it was downloaded from.
+ */
+source_url: string | null, status: JobStatus,
+/**
+ * 1 for the next to start.
+ */
+queue_position: number | null,
+/**
+ * It was told to stop and has not noticed yet.
+ */
+cancelling: boolean,
+/**
+ * Where it is, or where it was when it stopped.
+ */
+progress: Progress | null,
+/**
+ * Of the whole job, 0 to 100.
+ */
+percent: number, options: AnalysisOptions, created: string, started: string | null, finished: string | null, error: JobFailure | null,
+/**
+ * An analysis made elsewhere, in its own folder.
+ */
+imported: boolean, can_rerun: boolean, has_audio: boolean,
+/**
+ * The dialogue track the analysis listened to.
+ */
+has_dialogue_audio: boolean,
+/**
+ * The original has a picture to show.
+ */
+has_video: boolean, phone_engine: string | null,
+/**
+ * Generation of the labeling rules. None is the first one.
+ */
+rules_version: number | null, summary: JobSummary | null, };
+
+export type JobFailure = { code: FailureCode, message: string, };
+
+/**
  * `YYYYMMDD-HHMMSS-xxxx`. It names a directory, so nothing else is accepted.
  */
 export type JobId = string;
@@ -92,15 +183,43 @@ export type JobId = string;
 export type JobStatus = "queued" | "running" | "done" | "error" | "cancelled";
 
 /**
+ * What a list shows of an analysis without opening it.
+ */
+export type JobSummary = { segments: number, words: number, duration: number | null,
+/**
+ * By the key of the phenomenon, which may be one that only earlier versions had.
+ */
+phenomena_counts: Record<string, number>, };
+
+/**
  * The job list, kept up to date. A job is always sent complete, so applying a message twice
  * changes nothing and a lost one is made good by the next.
  */
-export type JobsMessage<J> = { "type": "snapshot", jobs: Array<J>, } | { "type": "job", job: J, } | { "type": "deleted", id: JobId, };
+export type JobsMessage = { "type": "snapshot", jobs: Array<Job>, } | { "type": "job", job: Job, } | { "type": "deleted", id: JobId, };
+
+export type LibraryInfo = {
+/**
+ * Its folder, for the user to know. No command takes it.
+ */
+path: string,
+/**
+ * It is where PhonoTrainer puts it unless told otherwise.
+ */
+is_usual: boolean,
+/**
+ * Why it is not open.
+ */
+problem: CommandError | null, };
 
 /**
  * How a word links onto the next one.
  */
 export type LinkType = "consonant" | "r" | "glide_w" | "glide_j";
+
+/**
+ * What to analyze.
+ */
+export type MediaChoice = { "from": "file", handle: string, } | { "from": "link", url: string, audio_only: boolean, };
 
 export type Meta = {
 /**
@@ -126,6 +245,13 @@ export type Models = { asr: string, phones: string, alignment: string, };
 export type Phenomenon = "contraction_lex" | "elision_syllable" | "flapping" | "function_elision" | "glottalization" | "h_dropping" | "linking" | "monophthongization" | "nt_reduction" | "palatalization" | "place_assimilation" | "t_deletion" | "t_unreleased" | "th_stopping" | "vowel_reduction" | "word_elision";
 
 export type PhoneCleanup = { normalized_phones: number, attracted_phones: number, };
+
+/**
+ * Something the user chose. The handle stands for it in later calls.
+ */
+export type Picked = { handle: string, name: string, kind: PickedKind, };
+
+export type PickedKind = "media" | "folder" | "other";
 
 export type Progress = { stage: Stage,
 /**

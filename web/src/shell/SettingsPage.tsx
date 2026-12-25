@@ -1,18 +1,19 @@
 /** Settings: appearance, colors (with color-vision previews), pattern emphasis, text
- *  size, motion, lesson guidance, tour and shortcuts. Every change applies at once and
- *  is remembered on this computer. */
+ *  size, motion, lesson guidance, the library folder, the components, tour and shortcuts.
+ *  Every change applies at once and is remembered on this computer. */
 
-import { Keyboard, Route } from "lucide-react";
-import { useEffect, useState } from "react";
+import { FileText, FolderOpen, Keyboard, Route } from "lucide-react";
+import { useState } from "react";
 
-import { api } from "../api";
-import type { AppInfo } from "../bindings";
+import { api, messageOf } from "../api";
+import { ComponentList } from "../desktop/ComponentList";
 import { TOUR } from "../didactic/tour-ids";
 import { startTour } from "../features/tour";
+import { useAppInfo, useComponents, useLibraryInfo } from "../hooks/useDesktop";
 import { useSettings } from "../settings/SettingsProvider";
 import { cvdFilterId, type CvdKind } from "../settings/CvdFilterDefs";
 import type { LessonGuidance, MotionPref, TextSize } from "../settings/settings";
-import { Button, Card, PageHeader, RadioCard, RadioCardGroup, Segmented, Switch } from "../ui";
+import { Button, Card, Notice, PageHeader, RadioCard, RadioCardGroup, Segmented, Switch } from "../ui";
 import { APPEARANCE_OPTIONS } from "./DisplayPopover";
 import { FamilyPreview } from "./FamilyPreview";
 import { ShortcutsDialog } from "./HelpDialogs";
@@ -24,18 +25,85 @@ const CVD_PREVIEWS: { kind: CvdKind; title: string; note: string }[] = [
   { kind: "tritanopia", title: "Tritanopia", note: "no blue-sensitive cones" },
 ];
 
-/** The version, which only the desktop application can tell. */
+/** The version and the log, which only the desktop application has. */
 function About() {
-  const [info, setInfo] = useState<AppInfo | null>(null);
-  useEffect(() => {
-    api.appInfo().then(setInfo, () => undefined);
-  }, []);
+  const info = useAppInfo();
+  const [problem, setProblem] = useState<string | null>(null);
   if (!info) return null;
+  const showLogs = () => {
+    setProblem(null);
+    api.showLogs().catch((error: unknown) => setProblem(messageOf(error)));
+  };
   return (
     <Card title="About">
-      <p className="text-sm text-ink-2">
-        PhonoTrainer {info.version}, labeling rules version {info.rules_version}.
-      </p>
+      <div className="flex flex-col gap-3">
+        <p className="text-sm text-ink-2">
+          PhonoTrainer {info.version}, labeling rules version {info.rules_version}.
+        </p>
+        <Button icon={FileText} className="w-fit" onPress={showLogs}>
+          Open the folder of the log
+        </Button>
+        {problem && <p className="text-sm text-ink">{problem}</p>}
+      </div>
+    </Card>
+  );
+}
+
+function LibraryCard() {
+  const library = useLibraryInfo();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  if (!library) return null;
+
+  // the new library also arrives as an event, which is what this shows
+  const change = (request: () => Promise<unknown>) => {
+    setBusy(true);
+    setProblem(null);
+    request()
+      .catch((error: unknown) => setProblem(messageOf(error)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <Card
+      title="Library folder"
+      description="Where your analyses are kept. Choose another folder to open a library you already have, also one of the earlier PhonoTrainer. Nothing is moved or copied."
+    >
+      <div className="flex flex-col gap-3">
+        <p className="break-all text-sm text-ink">{library.path}</p>
+        {(problem ?? library.problem) && (
+          <Notice tone="caution" title={problem ? "That did not work" : "Your library is not open"} live>
+            {problem ?? library.problem?.message}
+          </Notice>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button icon={FolderOpen} isDisabled={busy} onPress={() => change(api.chooseLibrary)}>
+            Choose another folder…
+          </Button>
+          {library.problem && (
+            <Button isDisabled={busy} onPress={() => change(api.reopenLibrary)}>
+              Try again
+            </Button>
+          )}
+          {!library.is_usual && (
+            <Button variant="quiet" isDisabled={busy} onPress={() => change(api.useUsualLibrary)}>
+              Go back to the usual one
+            </Button>
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function ComponentsCard() {
+  const components = useComponents();
+  if (!components) return null;
+  return (
+    <Card
+      title="Components"
+      description="The tools and models that analyze a clip. They are downloaded from their makers when you ask, and work on this computer only."
+    >
+      <ComponentList components={components} />
     </Card>
   );
 }
@@ -176,6 +244,9 @@ export function SettingsPage() {
           onChange={(guidance) => update({ guidance })}
         />
       </Card>
+
+      <LibraryCard />
+      <ComponentsCard />
 
       <Card title="Help">
         <div className="flex flex-wrap gap-2">

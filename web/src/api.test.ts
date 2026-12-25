@@ -9,7 +9,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("commands", () => {
   it("reach the Rust side and bring its answer", async () => {
-    const info = { version: "0.2.0", rules_version: 3, capabilities: ["media"] };
+    const info = { version: "0.2.0", rules_version: 3, can_analyze: true };
     const answer = vi.fn(() => info);
     insideDesktop(answer);
     expect(await api.appInfo()).toEqual(info);
@@ -25,6 +25,13 @@ describe("commands", () => {
     expect(error).toMatchObject({ code: "unavailable", message: "ffmpeg is not available", status: 0 });
   });
 
+  it("say what has to be installed first", async () => {
+    insideDesktop(() => {
+      throw { code: "missing_components", message: "ffmpeg is missing", components: ["ffmpeg"] };
+    });
+    expect(await failure(api.rerunJob("a"))).toMatchObject({ code: "missing_components", components: ["ffmpeg"] });
+  });
+
   it("fail as internal when Tauri itself refuses the call", async () => {
     insideDesktop(() => {
       throw "app_info not allowed";
@@ -38,15 +45,15 @@ describe("commands", () => {
 });
 
 describe("media", () => {
-  it("comes from the media protocol in the desktop, and from the server elsewhere", () => {
-    expect(api.audioUrl("a")).toBe("/api/jobs/a/audio");
-    expect(api.audioUrl("a", "dialogue")).toBe("/api/jobs/a/audio?track=dialogue");
-    expect(api.mediaUrl("a")).toBe("/api/jobs/a/media");
+  it("comes from the media protocol in the desktop, and has an address elsewhere", () => {
+    expect(api.audioUrl("a")).toBe("/media/a/mix");
+    expect(api.audioUrl("a", "dialogue")).toBe("/media/a/dialogue");
+    expect(api.videoUrl("a")).toBe("/media/a/original");
 
     insideDesktop(() => undefined);
     expect(api.audioUrl("a")).toBe("http://media.localhost/a/mix");
     expect(api.audioUrl("a", "dialogue")).toBe("http://media.localhost/a/dialogue");
-    expect(api.mediaUrl("a")).toBe("http://media.localhost/a/original");
+    expect(api.videoUrl("a")).toBe("http://media.localhost/a/original");
   });
 });
 

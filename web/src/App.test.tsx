@@ -12,15 +12,21 @@ import { TOUR } from "./didactic/tour-ids";
 import { resolveSteps } from "./features/tour/steps";
 import { JobsProvider } from "./jobs/JobsProvider";
 import { insideDesktop } from "./test/desktop";
-import { analysis, fakeJobsChannel, job, reference, wordButton } from "./test/fixtures";
+import { analysis, fakeJobsChannel, job, jobAt, queued, reference, wordButton } from "./test/fixtures";
 import { phoneScreen } from "./test/media";
 import { fullReference } from "./test/render";
 import type { CorpusStats, Job, Occurrence, Reference } from "./types";
 
 type Handler = (url: string, init?: RequestInit) => unknown;
 
-function mockBackend(routes: Record<string, Handler>, vocabulary: Reference = reference) {
-  insideDesktop((command) => (command === "reference" ? vocabulary : undefined));
+type Commands = Record<string, (args: unknown) => unknown>;
+
+function mockBackend(routes: Record<string, Handler>, vocabulary: Reference = reference, commands: Commands = {}) {
+  insideDesktop((command, args) => {
+    if (command === "reference") return vocabulary;
+    if (command === "analysis") return analysis;
+    return commands[command]?.(args);
+  });
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : String(input);
     const path = url.split("?")[0];
@@ -35,7 +41,7 @@ function mockBackend(routes: Record<string, Handler>, vocabulary: Reference = re
   return fetchMock;
 }
 
-/** The app with its channel, opened at `path`: analyses arrive via the WebSocket snapshot. */
+/** The app with its channel, opened at `path`: analyses arrive in the snapshot. */
 function renderApp(jobs: Job[], path = "/") {
   window.history.pushState(null, "", path);
   const tools = fakeJobsChannel(jobs);
@@ -104,9 +110,7 @@ describe("App", () => {
   });
 
   it("opens an analysis from the library and shows the transcript", async () => {
-    mockBackend({
-      [`GET /api/jobs/${job.id}/analysis`]: () => analysis,
-    });
+    mockBackend({});
     renderApp([job]);
 
     // "/" lists the analyses and no longer opens the last one by itself
@@ -127,34 +131,18 @@ describe("App", () => {
     );
   });
 
-  it("shows progress and the log for an analysis in flight, then opens it when done", async () => {
-    const running: Job = {
-      ...job,
-      status: "running",
-      percent: 40,
-      has_analysis: false,
-      has_report: false,
-      last_message: "Segment 3/10: phones + alignment…",
-      progress: [
-        { at: "2026-07-26T12:00:01+00:00", message: "Extracting audio…" },
-        { at: "2026-07-26T12:00:02+00:00", message: "Transcribing…" },
-        { at: "2026-07-26T12:00:03+00:00", message: "Segment 3/10: phones + alignment…" },
-      ],
-    };
-    mockBackend({
-      [`GET /api/jobs/${job.id}/analysis`]: () => analysis,
-    });
+  it("shows progress for an analysis in flight, then opens it when done", async () => {
+    const running = jobAt("recognize_phones", 0.3);
+    mockBackend({});
     const { socket } = renderApp([running]);
 
     const row = await screen.findByRole("row", { name: /clip\.wav/ });
     expect(within(row).getByText("Analyzing")).toBeInTheDocument();
-    expect(within(row).getByText("40 % · Hear the phones · phrase 3 of 10")).toBeInTheDocument();
+    expect(within(row).getByText("40 % · Hear the phones · 30 %")).toBeInTheDocument();
 
-    // the analysis page shows the steps and the log while the job runs
+    // the analysis page shows the steps while the job runs
     await userEvent.click(within(row).getByText("clip.wav"));
-    expect(await screen.findByText("Transcribing…")).toBeInTheDocument();
-    expect(screen.getByRole("log", { name: /Log/ })).toBeInTheDocument();
-    const steps = screen.getByRole("list", { name: "Analysis steps" });
+    const steps = await screen.findByRole("list", { name: "Analysis steps" });
     expect(within(steps).getByText(/Hear the phones/).closest("li")).toHaveAttribute("aria-current", "step");
 
     // the channel says it finished: the workspace opens in place
@@ -162,52 +150,35 @@ describe("App", () => {
     expect(await screen.findByRole("button", { name: /^does,/ })).toBeInTheDocument();
   });
 
-  it("launches a new analysis with the chosen path and options", async () => {
-    const fetchMock = mockBackend({
-      "POST /api/jobs": () => ({ ...job, id: "new", status: "queued", percent: 0, has_analysis: false }),
+  it("launches a new analysis with the chosen file and options", async () => {
+    const createJob = vi.fn(() => queued);
+    mockBackend({}, reference, {
+      choose_media: () => ({ handle: "picked-1", name: "ep1.webm", kind: "media" }),
+      create_job: createJob,
     });
     renderApp([]);
 
     await userEvent.click(await screen.findByRole("link", { name: /Analyze your first clip/ }));
     expect(here()).toBe("/new");
 
-    await userEvent.type(await screen.findByRole("textbox", { name: "File path" }), "/home/me/videos/ep1.webm");
+    await userEvent.click(await screen.findByRole("button", { name: "Choose a file…" }));
     await userEvent.click(screen.getByRole("button", { name: /Speech model/ }));
     await userEvent.click(screen.getByRole("option", { name: "medium" }));
     await userEvent.click(screen.getByRole("button", { name: "Start analysis" }));
 
-    await waitFor(() => {
-      const call = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
-      expect(call).toBeDefined();
-      expect(JSON.parse(String(call![1]!.body))).toEqual({
-        path: "/home/me/videos/ep1.webm",
-        options: {
-          whisper_model: "medium",
-          language: "en",
-          separate_dialogue: true,
-        },
-      });
-    });
-
-    // the POST response is applied to the channel at once: its steps show
+    // the answer is applied to the channel at once: its steps show
     expect(await screen.findByRole("heading", { name: "Analysis started" })).toBeInTheDocument();
-    expect(screen.getByText("Waiting in line.")).toBeInTheDocument();
+    expect(screen.getByText(/^Next in line/)).toBeInTheDocument();
+    expect(createJob).toHaveBeenCalledWith({
+      media: { from: "file", handle: "picked-1" },
+      options: { whisper_model: "medium", language: "en", separate_dialogue: true },
+    });
   });
 
   it("analyzes a YouTube URL without going through disk", async () => {
-    const downloading: Job = {
-      ...job,
-      id: "yt",
-      status: "running",
-      percent: 8,
-      has_analysis: false,
-      source_url: "https://youtu.be/abc123",
-      last_message: "Downloading from YouTube… 45%",
-      progress: [{ at: "2026-07-26T12:00:02+00:00", message: "Downloading from YouTube… 45%" }],
-    };
-    const fetchMock = mockBackend({
-      "POST /api/jobs/youtube": () => ({ ...downloading, status: "queued", percent: 0, progress: [] }),
-    });
+    const downloading = jobAt("download", 0.45, { id: "yt", percent: 8, source_url: "https://youtu.be/abc123" });
+    const createJob = vi.fn(() => ({ ...queued, id: "yt", source_url: downloading.source_url }));
+    mockBackend({}, reference, { create_job: createJob });
     const { socket } = renderApp([], "/new");
 
     await userEvent.click(await screen.findByRole("tab", { name: /YouTube link/ }));
@@ -215,15 +186,12 @@ describe("App", () => {
     await userEvent.click(screen.getByRole("switch", { name: /audio only/ }));
     await userEvent.click(screen.getByRole("button", { name: "Start analysis" }));
 
-    await waitFor(() => {
-      const call = fetchMock.mock.calls.find(([url]) => String(url).includes("youtube"));
-      expect(call).toBeDefined();
-      expect(JSON.parse(String(call![1]!.body))).toEqual({
-        url: "https://youtu.be/abc123",
+    await waitFor(() =>
+      expect(createJob).toHaveBeenCalledWith({
+        media: { from: "link", url: "https://youtu.be/abc123", audio_only: true },
         options: reference.options.defaults,
-        audio_only: true,
-      });
-    });
+      }),
+    );
 
     // download progress arrives pushed by the channel
     act(() => socket.push({ type: "job", job: downloading }));
@@ -233,7 +201,6 @@ describe("App", () => {
 
   it("Insights → Open → the word lesson, and back to Insights", async () => {
     const fetchMock = mockBackend({
-      [`GET /api/jobs/${job.id}/analysis`]: () => analysis,
       "GET /api/corpus/stats": () =>
         corpusStats([{ phenomenon: "contraction_lex", count: 1, analyses: 1 }]),
       "GET /api/corpus/analyses": () => ({
@@ -283,7 +250,6 @@ describe("App", () => {
   it("Learn → a phenomenon → “Practice this” → a practice session on it", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     mockBackend({
-      [`GET /api/jobs/${job.id}/analysis`]: () => analysis,
       "GET /api/corpus/stats": () => corpusStats([{ phenomenon: "t_deletion", count: 2, analyses: 1 }]),
       "GET /api/corpus/occurrences": () => ({
         phenomenon: "t_deletion",
@@ -318,9 +284,7 @@ describe("App", () => {
   });
 
   it("the tour finds every one of its anchors on the real pages", async () => {
-    mockBackend({
-      [`GET /api/jobs/${job.id}/analysis`]: () => analysis,
-    });
+    mockBackend({});
     renderApp([job], `/analysis/${job.id}/w/0/1`);
     await waitFor(() => expect(wordButton("that")).toHaveAttribute("aria-pressed", "true"));
     const anchored = () =>
@@ -344,9 +308,7 @@ describe("App", () => {
 
   it("on a phone the tour points at the Menu button and at the tabs that open each pane", async () => {
     phoneScreen();
-    mockBackend({
-      [`GET /api/jobs/${job.id}/analysis`]: () => analysis,
-    });
+    mockBackend({});
     renderApp([job], `/analysis/${job.id}/w/0/1`);
     const lessonTab = await screen.findByRole("tab", { name: "Lesson" });
     await waitFor(() => expect(lessonTab).toHaveAttribute("aria-selected", "true"));

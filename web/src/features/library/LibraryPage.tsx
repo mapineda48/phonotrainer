@@ -1,6 +1,6 @@
 /** Library: every analysis, live. Status is an icon AND a word; running analyses show
  *  which pipeline stage they are in. Opening a row studies it; the ⋯ menu holds the
- *  rest (report, cancel, retry, delete — deletion always asks first). */
+ *  rest (report, cancel, run again, delete — deletion always asks first). */
 
 import {
   CircleStop,
@@ -17,7 +17,9 @@ import { useMemo, useState } from "react";
 import { GridList, GridListItem, MenuTrigger } from "react-aria-components";
 import { useLocation } from "wouter";
 
-import { api } from "../../api";
+import { api, messageOf } from "../../api";
+import { LibraryProblem } from "../../desktop/LibraryProblem";
+import { NotStarted } from "../../desktop/NotStarted";
 import { tourAttr, TOUR } from "../../didactic/tour-ids";
 import { useJobs } from "../../hooks/useJobs";
 import { useJobsChannel } from "../../jobs/JobsProvider";
@@ -25,7 +27,6 @@ import { fmtDuration } from "../../lib/format";
 import { paths } from "../../paths";
 import type { Job } from "../../types";
 import {
-  AppDialog,
   Button,
   Card,
   Chip,
@@ -52,11 +53,9 @@ import {
   lastJobId,
   relativeTime,
   rememberJob,
-  rulesVersion,
   STATUS,
 } from "./jobInfo";
-import { PathBrowser } from "./PathBrowser";
-import { stageSummary } from "../../jobs/stages";
+import { queueText, stepSummary } from "../../jobs/stages";
 
 type Sort = "newest" | "oldest" | "name";
 
@@ -66,7 +65,6 @@ const SORTS: { id: Sort; label: string }[] = [
   { id: "name", label: "Name (A–Z)" },
 ];
 
-const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const analyses = (count: number) => `${count} ${count === 1 ? "analysis" : "analyses"}`;
 
 export function LibraryPage() {
@@ -77,15 +75,15 @@ export function LibraryPage() {
   const [sort, setSort] = useState<Sort>("newest");
   const [engine, setEngine] = useState<string>("all");
   const [deleting, setDeleting] = useState<Job | null>(null);
-  const [importing, setImporting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [notStarted, setNotStarted] = useState<unknown>(null);
 
   const engines = useMemo(
     () => [...new Set(jobs.map(jobEngine).filter((e): e is string => Boolean(e)))].sort(),
     [jobs],
   );
   const newestRules = useMemo(
-    () => Math.max(0, ...jobs.map((job) => rulesVersion(job) ?? 0)),
+    () => Math.max(0, ...jobs.map((job) => job.rules_version ?? 0)),
     [jobs],
   );
 
@@ -112,25 +110,29 @@ export function LibraryPage() {
 
   const act = async (action: () => Promise<unknown>) => {
     setActionError(null);
+    setNotStarted(null);
     try {
       await action();
     } catch (err) {
-      setActionError(message(err));
+      setActionError(messageOf(err));
     }
   };
 
-  const retry = (job: Job) =>
-    act(async () => {
-      if (!job.source_url) return;
-      const fresh = await api.createFromUrl(job.source_url, job.options, false);
-      channel.upsert(fresh);
-      // the failed row goes away, so the list does not end up with two identical rows
-      await api.deleteJob(job.id).catch(() => undefined);
-    });
+  const rerun = async (job: Job) => {
+    setActionError(null);
+    setNotStarted(null);
+    try {
+      channel.upsert(await api.rerunJob(job.id));
+    } catch (err) {
+      setNotStarted(err);
+    }
+  };
 
-  const importResults = (path: string) =>
+  const importResults = () =>
     act(async () => {
-      const job = await api.importJob(path);
+      const folder = await api.chooseResults();
+      if (!folder) return;
+      const job = await api.importResults(folder.handle);
       channel.upsert(job);
       open(job.id);
     });
@@ -142,7 +144,7 @@ export function LibraryPage() {
         lede="Your analyses. Open one to study how each word was really said."
         actions={
           <>
-            <Button icon={FolderInput} onPress={() => setImporting(true)}>
+            <Button icon={FolderInput} onPress={() => void importResults()}>
               Import results…
             </Button>
             <span {...tourAttr(TOUR.libraryNew)}>
@@ -154,9 +156,10 @@ export function LibraryPage() {
         }
       />
 
+      <LibraryProblem />
       {channelError && (
-        <Notice tone="caution" title="No connection to the server" live>
-          {channelError} The list updates again as soon as it is back.
+        <Notice tone="caution" title="The list is not up to date" live>
+          {channelError}
         </Notice>
       )}
       {actionError && (
@@ -164,6 +167,7 @@ export function LibraryPage() {
           {actionError}
         </Notice>
       )}
+      {notStarted !== null && <NotStarted title="The analysis could not run again" error={notStarted} />}
 
       {!loaded ? (
         <p role="status" className="text-sm text-ink-2">
@@ -243,10 +247,10 @@ export function LibraryPage() {
                 >
                   <JobRow
                     job={job}
-                    olderRules={(rulesVersion(job) ?? newestRules) < newestRules}
+                    olderRules={(job.rules_version ?? newestRules) < newestRules}
                     onOpen={() => open(job.id)}
                     onCancel={() => act(() => api.cancelJob(job.id))}
-                    onRetry={() => retry(job)}
+                    onRerun={() => void rerun(job)}
                     onDelete={() => setDeleting(job)}
                   />
                 </GridListItem>
@@ -269,26 +273,8 @@ export function LibraryPage() {
       >
         {deleting?.imported
           ? "This only takes it off the list. The imported folder stays on disk, untouched."
-          : "This deletes the results of this analysis: transcript, phones and report. Your original video or audio file is not touched."}
+          : "This deletes the results of this analysis: transcript, phones and, if it was downloaded, the video. Your original video or audio file is not touched."}
       </ConfirmDialog>
-
-      <AppDialog title="Import existing results" isOpen={importing} onOpenChange={setImporting} size="lg">
-        {(close) => (
-          <div className="flex flex-col gap-3">
-            <p className="text-sm text-ink-2">
-              Pick a folder that contains <code>analysis.json</code>, for instance the <code>out/</code> that{" "}
-              <code>phonotrainer analyze</code> left behind. Nothing is analyzed again.
-            </p>
-            <PathBrowser
-              mode="dir"
-              onPick={(path) => {
-                close();
-                void importResults(path);
-              }}
-            />
-          </div>
-        )}
-      </AppDialog>
     </div>
   );
 }
@@ -298,15 +284,15 @@ interface RowProps {
   olderRules: boolean;
   onOpen: () => void;
   onCancel: () => void;
-  onRetry: () => void;
+  onRerun: () => void;
   onDelete: () => void;
 }
 
-function JobRow({ job, olderRules, onOpen, onCancel, onRetry, onDelete }: RowProps) {
+function JobRow({ job, olderRules, onOpen, onCancel, onRerun, onDelete }: RowProps) {
   const status = STATUS[job.status];
   const StatusIcon = status.icon;
   const engine = engineLabel(jobEngine(job));
-  const rules = rulesVersion(job);
+  const rules = job.rules_version;
   const meta = [
     job.summary?.duration != null ? fmtDuration(job.summary.duration) : null,
     engine || null,
@@ -324,7 +310,7 @@ function JobRow({ job, olderRules, onOpen, onCancel, onRetry, onDelete }: RowPro
             aria-hidden="true"
             className={cn("shrink-0", status.spins && "motion-ok:animate-spin")}
           />
-          {status.label}
+          {job.cancelling ? "Cancelling" : status.label}
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span
@@ -352,24 +338,24 @@ function JobRow({ job, olderRules, onOpen, onCancel, onRetry, onDelete }: RowPro
               label={`Progress of ${job.source}`}
               hideLabel
               value={job.percent}
-              valueText={`${job.percent} % · ${stageSummary(job)}`}
+              valueText={`${job.percent} % · ${stepSummary(job)}`}
               className="mt-1 max-w-xl"
             />
           )}
           {job.status === "queued" && (
-            <span className="text-sm text-ink-2">Waiting in line: analyses run one at a time.</span>
+            <span className="text-sm text-ink-2">{queueText(job)}</span>
           )}
-          {job.status === "error" && job.error && (
+          {job.error && (
             <span className="line-clamp-2 text-sm text-ink">
               <span className="font-semibold">What went wrong: </span>
-              {job.error}
+              {job.error.message}
             </span>
           )}
         </div>
       </div>
-      {job.status === "error" && job.source_url && (
-        <Button size="sm" icon={RotateCcw} onPress={onRetry}>
-          Retry
+      {job.can_rerun && (
+        <Button size="sm" icon={RotateCcw} onPress={onRerun}>
+          Run again
         </Button>
       )}
       <MenuTrigger>
@@ -384,14 +370,14 @@ function JobRow({ job, olderRules, onOpen, onCancel, onRetry, onDelete }: RowPro
                 <ExternalLink size={16} aria-hidden="true" /> Open the report (new tab)
               </MenuItem>
             )}
-            {isActive(job) && (
+            {isActive(job) && !job.cancelling && (
               <MenuItem onAction={onCancel}>
                 <CircleStop size={16} aria-hidden="true" /> Cancel the analysis
               </MenuItem>
             )}
-            {job.status === "error" && job.source_url && (
-              <MenuItem onAction={onRetry}>
-                <RotateCcw size={16} aria-hidden="true" /> Retry the download
+            {job.can_rerun && (
+              <MenuItem onAction={onRerun}>
+                <RotateCcw size={16} aria-hidden="true" /> Run it again
               </MenuItem>
             )}
             <MenuSeparator />

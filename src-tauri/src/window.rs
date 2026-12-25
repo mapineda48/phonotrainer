@@ -1,22 +1,49 @@
 //! The one window, which shows the interface and nothing else.
 
-use tauri::{App, Runtime, Url, WebviewWindowBuilder, webview::NewWindowResponse};
+use std::sync::Arc;
+
+use tauri::{
+    App, DragDropEvent, Runtime, Url, WebviewWindowBuilder, WindowEvent, webview::NewWindowResponse,
+};
+
+use crate::{
+    events::{Announcement, DropMessage},
+    state::AppState,
+};
 
 /// Open the window the configuration describes, kept to the interface's own pages.
-pub(crate) fn open<R: Runtime>(app: &App<R>) -> tauri::Result<()> {
+pub(crate) fn open<R: Runtime>(app: &App<R>, state: &Arc<AppState>) -> tauri::Result<()> {
     let config = app.config();
     let dev_url = config.build.dev_url.clone().filter(|_| tauri::is_dev());
     for window in &config.app.windows {
         let dev_url = dev_url.clone();
-        WebviewWindowBuilder::from_config(app, window)?
+        let window = WebviewWindowBuilder::from_config(app, window)?
             .on_navigation(move |url| is_ours(url, dev_url.as_ref()))
             .on_new_window(|url, _| {
                 open_in_browser(&url);
                 NewWindowResponse::Deny
             })
             .build()?;
+        let state = Arc::clone(state);
+        window.on_window_event(move |event| {
+            if let WindowEvent::DragDrop(event) = event {
+                dropped(&state, event);
+            }
+        });
     }
     Ok(())
+}
+
+/// Tells the page about files over the window. It never learns their paths.
+pub(crate) fn dropped(state: &AppState, event: &DragDropEvent) {
+    let message = match event {
+        DragDropEvent::Enter { .. } | DragDropEvent::Over { .. } => DropMessage::Over,
+        DragDropEvent::Drop { paths, .. } => DropMessage::Dropped {
+            items: paths.iter().map(|p| state.picks.add(p.clone())).collect(),
+        },
+        _ => DropMessage::Left,
+    };
+    state.announce(Announcement::Drop(message));
 }
 
 /// Whether a page belongs to the interface. Nothing else is ever loaded in the window: a page

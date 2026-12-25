@@ -1,5 +1,5 @@
-/** The analysis list and the detail of one, live over the WebSocket channel.
- *  The server pushes the changes; nothing is polled here. */
+/** The analysis list and the detail of one, live over the jobs channel.
+ *  The changes are pushed; nothing is polled here. */
 
 import { useCallback, useSyncExternalStore } from "react";
 

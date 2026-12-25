@@ -11,10 +11,20 @@
 
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 
-import { MEDIA_SCHEME, type AppInfo, type CommandError, type CommandName, type ErrorCode, type Track } from "./bindings";
+import {
+  MEDIA_SCHEME,
+  type AppInfo,
+  type CommandError,
+  type CommandName,
+  type Component,
+  type ErrorCode,
+  type LibraryInfo,
+  type MediaChoice,
+  type Picked,
+  type Track,
+} from "./bindings";
 import type {
   Analysis,
-  Browse,
   CorpusAnalysis,
   CorpusMetrics,
   CorpusStats,
@@ -40,6 +50,8 @@ export class ApiError extends Error {
     /** Machine-readable reason: always there from a command (ErrorCode), and from an
      *  endpoint when it gives one ("no_voice", "too_long"…). */
     readonly code: string | null = null,
+    /** With "missing_components", what has to be installed first. */
+    readonly components: readonly string[] = [],
   ) {
     super(message);
     this.name = "ApiError";
@@ -55,7 +67,7 @@ async function command<T>(name: CommandName, args?: Record<string, unknown>): Pr
   try {
     return await invoke<T>(name, args);
   } catch (error) {
-    if (isCommandError(error)) throw new ApiError(error.message, 0, error.code);
+    if (isCommandError(error)) throw new ApiError(error.message, 0, error.code, error.components);
     // Tauri itself refused the call (an argument, a permission): a plain string.
     throw new ApiError(String(error), 0, "internal" satisfies ErrorCode);
   }
@@ -83,14 +95,19 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+/** What to tell the user about anything that was thrown. */
+export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
 const jsonInit = (method: string, body: unknown): RequestInit => ({
   method,
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
 
-/** Served from disk by the desktop itself (src-tauri/src/media). */
-const media = (id: string, track: Track) => `${convertFileSrc("", MEDIA_SCHEME)}${id}/${track}`;
+/** Served from disk by the desktop itself (src-tauri/src/media). Elsewhere nothing answers, but
+ *  the interface can still be looked at. */
+const media = (id: string, track: Track) =>
+  isTauri() ? `${convertFileSrc("", MEDIA_SCHEME)}${encodeURIComponent(id)}/${track}` : `/media/${encodeURIComponent(id)}/${track}`;
 
 export const api = {
   /** The desktop application itself; fails with "unavailable" anywhere else. */
@@ -101,24 +118,33 @@ export const api = {
   /** The phenomena, the figures and the choices, with their texts. */
   reference: () => command<Reference>("reference"),
 
-  createJob: (path: string, options: Partial<JobOptions>) =>
-    request<Job>("/api/jobs", jsonInit("POST", { path, options })),
-  uploadJob: (file: File, options: Partial<JobOptions>) => {
-    const form = new FormData();
-    form.append("file", file);
-    form.append("options", JSON.stringify(options));
-    return request<Job>("/api/jobs/upload", { method: "POST", body: form });
-  },
-  importJob: (path: string) => request<Job>("/api/jobs/import", jsonInit("POST", { path })),
-  createFromUrl: (url: string, options: Partial<JobOptions>, audioOnly: boolean) =>
-    request<Job>("/api/jobs/youtube",
-      jsonInit("POST", { url, options, audio_only: audioOnly })),
-  cancelJob: (id: string) => request<Job>(`/api/jobs/${id}/cancel`, { method: "POST" }),
-  deleteJob: (id: string) => request<void>(`/api/jobs/${id}`, { method: "DELETE" }),
+  /** A dialog of the system; null when the user changes their mind. The page gets a handle and
+   *  a name, never a path. */
+  chooseMedia: () => command<Picked | null>("choose_media"),
+  chooseResults: () => command<Picked | null>("choose_results"),
 
-  analysis: (id: string) => request<Analysis>(`/api/jobs/${id}/analysis`),
-  browse: (path?: string) =>
-    request<Browse>(`/api/browse${path ? `?path=${encodeURIComponent(path)}` : ""}`),
+  createJob: (media: MediaChoice, options: JobOptions) => command<Job>("create_job", { media, options }),
+  importResults: (handle: string) => command<Job>("import_results", { handle }),
+  cancelJob: (id: string) => command<Job>("cancel_job", { id }),
+  deleteJob: (id: string) => command<void>("delete_job", { id }),
+  /** A new job in the place of a failed or cancelled one, which goes away. */
+  rerunJob: (id: string) => command<Job>("rerun_job", { id }),
+  analysis: (id: string) => command<Analysis>("analysis", { id }),
+
+  /** The open library. Its changes arrive as events (`hooks/useDesktop.ts`). */
+  libraryInfo: () => command<LibraryInfo>("library_info"),
+  /** null when the user changes their mind. */
+  chooseLibrary: () => command<LibraryInfo | null>("choose_library"),
+  useUsualLibrary: () => command<LibraryInfo>("use_usual_library"),
+  reopenLibrary: () => command<LibraryInfo>("reopen_library"),
+
+  /** The tools and models the analyses need. Their changes arrive as events. */
+  components: () => command<Component[]>("components"),
+  installComponents: (ids: string[]) => command<void>("install_components", { ids }),
+  cancelComponent: (id: string) => command<void>("cancel_component", { id }),
+
+  /** Opens the folder of the log in the file manager. */
+  showLogs: () => command<void>("show_logs"),
 
   review: (id: string) => request<Review>(`/api/jobs/${id}/review`),
   reviewSample: (id: string, n: number, seed: number) =>
@@ -169,10 +195,9 @@ export const api = {
 
   /** "mix" = the original audio; "dialogue" = the separated speech the
    *  analysis actually read (only when the job has it). */
-  audioUrl: (id: string, track: AudioTrack = "mix") => {
-    if (isTauri()) return media(id, track);
-    return track === "dialogue" ? `/api/jobs/${id}/audio?track=dialogue` : `/api/jobs/${id}/audio`;
-  },
-  mediaUrl: (id: string) => (isTauri() ? media(id, "original") : `/api/jobs/${id}/media`),
+  audioUrl: (id: string, track: AudioTrack = "mix") => media(id, track),
+  /** The picture of a video. Never its sound: the clock of the player is the audio that was
+   *  analyzed. */
+  videoUrl: (id: string) => media(id, "original"),
   reportUrl: (id: string) => `/api/jobs/${id}/report`,
 };

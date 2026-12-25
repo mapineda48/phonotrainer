@@ -6,6 +6,7 @@ import { RouterProvider } from "react-aria-components";
 import { Router, useLocation } from "wouter";
 
 import { api } from "./api";
+import { PickedFileProvider } from "./desktop/PickedFile";
 import { useJobs } from "./hooks/useJobs";
 import { ReferenceProvider } from "./reference";
 import { AppRoutes } from "./routes";
@@ -58,9 +59,11 @@ function Workbench() {
 
   return (
     <ReferenceProvider value={reference}>
-      <AppShell>
-        <AppRoutes />
-      </AppShell>
+      <PickedFileProvider>
+        <AppShell>
+          <AppRoutes />
+        </AppShell>
+      </PickedFileProvider>
     </ReferenceProvider>
   );
 }

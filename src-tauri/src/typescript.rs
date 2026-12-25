@@ -8,17 +8,16 @@
 
 use std::{collections::BTreeMap, fmt::Write, path::Path};
 
-use pt_domain::{
-    Analysis,
-    job::{AnalysisOptions, JobStatus, Progress},
-};
+use pt_domain::Analysis;
 use ts_rs::{Config, TS, TypeVisitor};
 
 use crate::{
     command_names::COMMANDS,
-    commands::AppInfo,
+    commands::{AppInfo, MediaChoice},
+    components::ComponentView,
     error::CommandError,
-    events::{self, JobsMessage},
+    events::{self, DropMessage, JobsMessage},
+    library_info::LibraryInfo,
     media::{self, Track},
 };
 
@@ -63,20 +62,28 @@ fn bindings() -> String {
         found: BTreeMap::new(),
     };
     declarations.add::<Analysis>();
-    declarations.add::<AnalysisOptions>();
     declarations.add::<AppInfo>();
     declarations.add::<CommandError>();
-    declarations.add::<JobStatus>();
-    declarations.add::<JobsMessage<()>>();
-    declarations.add::<Progress>();
+    declarations.add::<ComponentView>();
+    declarations.add::<DropMessage>();
+    declarations.add::<JobsMessage>();
+    declarations.add::<LibraryInfo>();
+    declarations.add::<MediaChoice>();
     declarations.add::<Track>();
 
     let mut file = HEADER.to_owned();
     let commands: Vec<_> = COMMANDS.iter().map(|name| format!("\"{name}\"")).collect();
     writeln!(file, "\n/** The commands `invoke` can call. */").unwrap();
     writeln!(file, "export type CommandName = {};", commands.join(" | ")).unwrap();
-    writeln!(file, "\n/** The event that carries JobsMessage. */").unwrap();
-    writeln!(file, "export const JOBS_EVENT = \"{}\";", events::JOBS).unwrap();
+    for (name, event, carries) in [
+        ("JOBS", events::JOBS, "JobsMessage"),
+        ("COMPONENTS", events::COMPONENTS, "Component[]"),
+        ("LIBRARY", events::LIBRARY, "LibraryInfo"),
+        ("DROP", events::DROP, "DropMessage"),
+    ] {
+        writeln!(file, "\n/** The event that carries {carries}. */").unwrap();
+        writeln!(file, "export const {name}_EVENT = \"{event}\";").unwrap();
+    }
     writeln!(file, "\n/** The scheme of `<job id>/<track>` URLs. */").unwrap();
     writeln!(file, "export const MEDIA_SCHEME = \"{}\";", media::SCHEME).unwrap();
     for declaration in declarations.found.values() {

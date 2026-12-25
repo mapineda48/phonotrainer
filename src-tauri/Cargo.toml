@@ -9,7 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-# Serves a folder of sample files to the scripts in `probe/`. Never in a release.
+# Recorded analyses, sample files and chosen paths for the scripts in `probe/`. Never in a release.
 probe = []
 
 [build-dependencies]
@@ -17,19 +17,26 @@ tauri-build.workspace = true
 
 [dependencies]
 pt-app.workspace = true
+pt-assets.workspace = true
 pt-domain.workspace = true
+pt-media.workspace = true
+dirs.workspace = true
 http.workspace = true
+indexmap.workspace = true
 open.workspace = true
+rfd.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+tracing-appender.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+pt-app = { workspace = true, features = ["typescript"] }
 pt-domain = { workspace = true, features = ["typescript"] }
-tempfile.workspace = true
 ts-rs.workspace = true
 
 [lints]

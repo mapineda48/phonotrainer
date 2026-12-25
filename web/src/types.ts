@@ -1,7 +1,7 @@
 /** What the interface works with: what the application sends (bindings.ts), and the shapes of
  *  analyses made by earlier versions, which lack some fields. */
 
-import type { AnalysisOptions } from "./bindings";
+import type * as bindings from "./bindings";
 
 /** [phone, start, end] in absolute seconds. */
 export type AlignedPhone = [string, number, number];
@@ -217,10 +217,10 @@ export interface Analysis {
   summary: { phenomena_counts: Record<string, number>; metrics?: Metrics | null };
 }
 
-export type JobStatus = "queued" | "running" | "done" | "error" | "cancelled";
+export type JobStatus = bindings.JobStatus;
 
 /** What can be chosen for an analysis. */
-export type JobOptions = AnalysisOptions;
+export type JobOptions = bindings.AnalysisOptions;
 
 export interface CorpusStats {
   analyses: number;
@@ -285,39 +285,9 @@ export interface WordVariant {
   dict_ipa: string | null;
 }
 
-export interface Job {
-  id: string;
-  source: string;
-  /** Present if the analysis started by downloading a video. */
-  source_url?: string | null;
-  status: JobStatus;
-  /** `phone_engine` is only in jobs of earlier versions ("wav2vec2": espeak's old name). */
-  options: Partial<JobOptions> & { phone_engine?: string };
-  created: string;
-  started: string | null;
-  finished: string | null;
-  error: string | null;
-  imported: boolean;
-  result_dir: string;
-  percent: number;
-  last_message: string | null;
-  has_analysis: boolean;
-  has_audio: boolean;
-  /** The isolated dialogue track the analysis read (absent on older servers). */
-  has_dialogue_audio?: boolean;
-  has_report: boolean;
-  has_review: boolean;
-  has_media: boolean;
-  is_video: boolean;
-  meta: AnalysisMeta | null;
-  summary: {
-    segments: number;
-    words: number;
-    duration: number | null;
-    phenomena_counts: Record<string, number>;
-  } | null;
-  progress?: { at: string; message: string }[];
-}
+/** The report and the review of a job have no command yet, so nothing tells whether they are
+ *  there. */
+export type Job = bindings.Job & { has_report?: boolean; has_review?: boolean };
 
 export interface Family {
   key: string;
@@ -441,21 +411,6 @@ export interface TakeComparison {
     overlay: [x: number, native: number | null, take: number | null][];
     observations: TakeObservation[];
   };
-}
-
-export interface BrowseEntry {
-  name: string;
-  path: string;
-  size?: number;
-  has_analysis?: boolean;
-}
-
-export interface Browse {
-  path: string;
-  parent: string | null;
-  home: string;
-  dirs: BrowseEntry[];
-  files: BrowseEntry[];
 }
 
 export type VerdictValue = "ok" | "wrong" | "unsure";

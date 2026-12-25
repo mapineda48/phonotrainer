@@ -1,5 +1,4 @@
-/** The jobs channel's transport in the desktop application: Tauri events in the shape of a
- *  WebSocket. Everything arrives through one event, the snapshot included, so messages are
+/** The jobs channel's transport: Tauri events in the shape of a WebSocket. Everything arrives through one event, the snapshot included, so messages are
  *  applied in the order the application sent them. */
 
 import { listen } from "@tauri-apps/api/event";
