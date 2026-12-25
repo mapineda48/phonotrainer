@@ -27,7 +27,7 @@ use pt_domain::{
     job::{AnalysisOptions, WhisperModel},
     ports::DownloadRequest,
 };
-use pt_engines::Installed;
+use pt_engines::{Installed, QUIET_ENGINES};
 use tracing_subscriber::EnvFilter;
 
 use terminal::Terminal;
@@ -108,7 +108,8 @@ fn whisper_model(name: &str) -> Result<WhisperModel, String> {
 }
 
 fn main() -> ExitCode {
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new(format!("warn,{QUIET_ENGINES}")));
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(std::io::stderr)

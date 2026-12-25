@@ -192,7 +192,7 @@ function NewAnalysisForm({ onStarted }: { onStarted: (job: Job) => void }) {
             <Switch
               isSelected={options.separate_dialogue}
               onChange={(value) => set("separate_dialogue", value)}
-              description="Slower (about 0.7× the clip's length), but much better on films and series with music. You can still listen to the original mix."
+              description="Slower (up to half the clip's length without a graphics card), but much better on films and series with music. You can still listen to the original mix."
             >
               Separate the dialogue from music and effects
             </Switch>

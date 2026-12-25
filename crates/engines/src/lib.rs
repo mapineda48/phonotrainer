@@ -20,6 +20,10 @@ use pt_domain::ports::{DialogueSeparator, MediaDownloader, PortError};
 use pt_media::{Ffmpeg, JsRuntime, YtDlp};
 use pt_onnx::{GPU_PROVIDER_FILE, HtDemucs, Wav2Vec2};
 
+/// For the filter of a log: the engines tell every step of their work, and ONNX Runtime warns of
+/// what is as it should be.
+pub const QUIET_ENGINES: &str = "whisper_rs=warn,ort=error";
+
 /// What the managed folder holds, and the tools the user has on the `PATH`.
 #[derive(Clone, Debug)]
 pub struct Installed(Store);

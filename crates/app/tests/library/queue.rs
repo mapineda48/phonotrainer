@@ -26,7 +26,8 @@ fn a_file_becomes_an_analysis_and_stays_where_it_was() {
     assert_eq!(job.rules_version, Some(7));
     assert!(job.has_dialogue);
     assert_eq!(job.summary.unwrap().phenomena_counts["flapping"], 2);
-    assert!(job.created < job.started.clone().unwrap());
+    // The same millisecond is enough for both.
+    assert!(Some(&job.created) <= job.started.as_ref());
     assert!(job.started <= job.finished);
 
     let analysis = library.analysis(&job.id).unwrap();
