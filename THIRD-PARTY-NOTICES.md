@@ -27,6 +27,15 @@ release. The Android client lists its own in
 | [whisper.cpp and ggml](https://github.com/ggml-org/whisper.cpp), (C) 2023-2024 The ggml authors | MIT (1) |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.31, (C) Microsoft Corporation | MIT (1), and [those of what it includes](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt) |
 
+## Installed next to the application, on Windows
+
+| Work | License |
+|---|---|
+| Runtime libraries of Microsoft Visual C++ (`msvcp140*.dll`, `vcruntime140*.dll`, `concrt140.dll`, `vccorlib140.dll`), unmodified | [Terms of Visual Studio](https://visualstudio.microsoft.com/license-terms/), which let them go with a program. They are no part of PhonoTrainer and the GPL does not cover them |
+
+The installer also carries the program of Microsoft that installs WebView2, and runs it only on a
+computer that lacks it.
+
 ## Downloaded by the application, after asking
 
 `crates/assets/src/catalog.rs` pins each file by its SHA-256 and names its license and source.

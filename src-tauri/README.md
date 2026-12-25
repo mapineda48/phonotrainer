@@ -12,7 +12,7 @@ cd web
 npm ci
 npm run tauri dev                    # the window over the Vite server, with hot reload
 npm run tauri build -- --no-bundle   # target/release/phonotrainer-desktop.exe
-npm run tauri build                  # the same, and the installer
+npm run tauri build                  # the same, and the installer in target/release/bundle/nsis
 ```
 
 `cargo run -p phonotrainer-desktop` alone also opens the development window, but expects
@@ -36,6 +36,53 @@ Two PhonoTrainers cannot have the same library open; the second one says so.
 The engines come from `crates/engines`, which the command line shares. `cargo run --release -p
 pt-cli -- analyze clip.mp4 -o out` makes the same analysis with the same components, without a
 window or a library; `-- install` downloads what is missing.
+
+## The installer
+
+`npm run tauri build` makes `PhonoTrainer_<version>_x64-setup.exe` with NSIS, which Tauri
+downloads the first time. It installs for the current user, in `%LOCALAPPDATA%\PhonoTrainer`
+unless another folder is chosen, and never asks for administrator rights.
+
+- **C++ runtime.** The executable needs `msvcp140.dll`, `msvcp140_1.dll`, `vcruntime140.dll` and
+  `vcruntime140_1.dll`; every other library it imports is part of Windows 11. They cannot be
+  linked statically because ONNX Runtime comes compiled to use the DLLs, and half of a program
+  with a copy of its own does not agree with the other half about exceptions. So
+  `bundleVCRuntime` puts them beside the executable, where Windows looks first. Whoever builds
+  needs the redistributable files of Visual Studio (component `VC.Redist.14.Latest`, which comes
+  with the C++ tools). Microsoft's own installer of them asks for an administrator.
+- **WebView2** is part of Windows 11. The installer carries Microsoft's small program that
+  downloads and installs it, and runs it only where it is missing. If it is missing when the
+  application starts, a message says so.
+- **Models and tools** are not inside: the application downloads them when the user accepts.
+- **Uninstalling** removes what was installed and nothing else. A box, not ticked, also deletes
+  `%LOCALAPPDATA%\com.mapineda48.phonotrainer`: the library that is there, the models and the
+  settings. A library in another folder is never deleted.
+- **No path of the computer that builds** goes in the executable: `tools/release/tauri.mjs` has the
+  compilers leave them out, and `tools/release/check-paths.mjs` stops the build if one is there.
+
+`installer/hooks.nsh` has what differs from Tauri's template, and `installer/English.nsh` its texts.
+
+### It is not signed
+
+What somebody who downloads it from the web finds on Windows 11:
+
+- **SmartScreen** says "Windows protected your PC". *More info* and then *Run anyway* installs it.
+  It goes on for each new version until enough people have downloaded that very file.
+- **Smart App Control**, on in many new computers, blocks it, and there is no button to go on. It
+  can only be turned off for the whole computer, which nobody should be asked to do for this. The
+  same goes for the tools it downloads.
+- The installer shows an unknown publisher. The SHA-256 of the file, published in another place than
+  the file, is the only way to check it.
+
+Signing means a certificate for code from an authority that Windows trusts, which checks who asks
+for it and charges for it, with its key in a hardware token or in a service. Microsoft's own,
+Artifact Signing, costs from 10 dollars a month and at the end of 2026 takes individuals of the
+United States and Canada only, and organizations also of the European Union and the United Kingdom.
+SignPath signs for some open source projects without charge. Tauri signs the executable, the
+uninstaller and the installer with `bundle > windows > certificateThumbprint` or `signCommand`. A
+signature removes the unknown publisher and is what Smart App Control asks for. SmartScreen goes on
+warning until the certificate has a reputation, which then lasts from one version to the next
+([Microsoft on it](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)).
 
 ## The bridge
 
@@ -88,6 +135,15 @@ node src-tauri/probe/library.mjs --parity .local/parity --clips .local/clips --o
 node src-tauri/probe/make-media.mjs .local/shell/media     # once: an hour of each format
 node src-tauri/probe/media.mjs --media .local/shell/media --out .local/shell   # playback and seeking
 node src-tauri/probe/pages.mjs --media .local/shell/media --out .local/shell   # every page, with screenshots
+```
+
+`probe/installer.mjs` installs, starts and uninstalls, and checks that nothing stays. It needs an
+installer with another name and another identifier, which `probe/installer.json` gives:
+
+```bash
+cd web && npm run tauri build -- --features probe --config src-tauri/probe/installer.json && cd ..
+node src-tauri/probe/installer.mjs --out .local/installer \
+  --installer "target/release/bundle/nsis/PhonoTrainer Probe_0.2.0_x64-setup.exe"
 ```
 
 ## Icons

@@ -90,7 +90,12 @@ fn main() -> ExitCode {
                     tracing::error!(%error, "the interface did not hear about a change");
                 }
             }));
-            window::open(app, &state)?;
+            // An error returned from here would be a panic that nobody sees.
+            if let Err(error) = window::open(app, &state) {
+                tracing::error!(%error, "there is no window");
+                dialogs::no_window();
+                app.handle().exit(1);
+            }
             Ok(())
         })
         .run(context);

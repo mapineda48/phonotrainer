@@ -6,7 +6,9 @@
     "frontendDist": "../web/dist",
     "devUrl": "http://localhost:5173",
     "beforeDevCommand": { "script": "npm run dev", "cwd": "../web" },
-    "beforeBuildCommand": { "script": "npm run build", "cwd": "../web" }
+    "beforeBuildCommand": { "script": "npm run build", "cwd": "../web" },
+    "beforeBundleCommand": { "script": "node ../tools/release/check-paths.mjs", "cwd": "../web" },
+    "windows": { "staticVCRuntime": false }
   },
   "app": {
     "windows": [
@@ -41,7 +43,28 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "publisher": "PhonoTrainer",
+    "homepage": "https://github.com/mapineda48/phonotrainer",
+    "copyright": "Free software under the GNU GPL, version 3 or later",
+    "category": "Education",
+    "shortDescription": "What a native English speaker actually says",
     "licenseFile": "../LICENSE",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"]
+    "resources": {
+      "../LICENSE": "LICENSE.txt",
+      "../THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md"
+    },
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "windows": {
+      "bundleVCRuntime": true,
+      "webviewInstallMode": { "type": "embedBootstrapper", "silent": true },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "installerHooks": "installer/hooks.nsh",
+        "languages": ["English"],
+        "customLanguageFiles": { "English": "installer/English.nsh" }
+      }
+    }
   }
 }

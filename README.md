@@ -4,8 +4,9 @@ Phonetic analyzer for native English speech: what a native speaker actually says
 it departs from the dictionary form, and why.
 
 This branch is a fresh start. The desktop application is being rebuilt on Tauri 2 and
-Rust. It already analyzes clips, from its window and from the command line, but there is
-no installer yet: see [`src-tauri/README.md`](src-tauri/README.md) to run it from here.
+Rust. It already analyzes clips, from its window and from the command line. Nothing is
+published yet: [`src-tauri/README.md`](src-tauri/README.md) says how to run it from here and
+how to make its installer.
 The Android client still talks to the previous application.
 
 - The working application (Python, the web interface and the Android client) is on the

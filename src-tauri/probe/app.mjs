@@ -70,6 +70,7 @@ export async function launch({ exe, media, out, port, cap, bypassCsp = false, ag
     const page = await connect(await target(port), { bypassCsp });
     return {
       ...page,
+      pid: child.pid,
       close: async () => {
         page.disconnect();
         return close();
