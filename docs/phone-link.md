@@ -244,13 +244,15 @@ Notation: `|` joins bytes; `HMAC` is HMAC-SHA256; `HKDF(info)` is HKDF-SHA256 wi
 empty salt and 32 bytes of output. Texts are ASCII without a terminator. `pin_c` and `pin_p` are the
 pins of the computer and the phone. In JSON, byte strings are unpadded base64url.
 
-`S` is 10 random bytes. It lasts 2 minutes, works once, and dies after 5 wrong proofs.
+`S` is 10 random bytes. It lasts 2 minutes, works once, and admits 5 starts (`/pair/start`), whether
+or not they go on. A connection can start once.
 
 - **QR code**: `PT2:` + base32 (RFC 4648, no padding) of `0x01 | S | pin_c`: 73 characters.
 - **Typed code**, for a phone without a working camera: base32 of `S`, `ABCD-EFGH-IJKL-MNOP`.
 
 ```
-T      = "pt2-pair" | 0x01 | pin_c | pin_p | nonce_p | nonce_c        nonces: 16 random bytes
+seal_p = SHA-256("pt2/pair/nonce" | nonce_p)                          nonces: 16 random bytes
+T      = "pt2-pair" | 0x01 | pin_c | pin_p | seal_p | nonce_c
 Kproof = HKDF("pt2/pair/proof")        Kprobe = HKDF("pt2/pair/probe")
 
 Computer                                                 Phone
@@ -268,16 +270,17 @@ the two routes below and nothing else
                                                          QR: the pin must be pin_c, or it closes
                                                          typed: goes on, still trusting nobody
                                                   <----  POST /api/phone/pair/start
-                                                         { "protocol": 2, "nonce": nonce_p }
+                                                         { "protocol": 2, "seal": seal_p }
 { "nonce": nonce_c,
   "proof": HMAC(Kproof, "c" | T) }  ---->
                                                          wrong proof: closes, says so
                                                          shows the six digits
                                                   <----  POST /api/phone/pair/finish
-                                                         { "proof": HMAC(Kproof, "p" | T),
+                                                         { "nonce": nonce_p,
+                                                           "proof": HMAC(Kproof, "p" | T | nonce_p),
                                                            "name": "…" }
-wrong proof: 403 code_invalid, counted
-right proof: S is destroyed
+wrong nonce or proof: 403 code_invalid
+right ones: S is destroyed
 shows the name and the six digits:
 "Does your phone show 482 913?"
 the person confirms (60 s at most)
@@ -290,14 +293,23 @@ closes; the next connection is an
 ordinary session
 ```
 
-Six digits: the first 4 bytes of `HMAC(Kproof, "n" | T)` as a big-endian number, modulo 1,000,000,
-with leading zeros.
+Six digits: the first 4 bytes of `HMAC(Kproof, "n" | T | nonce_p)` as a big-endian number, modulo
+1,000,000, with leading zeros.
+
+`tools/link/vectors.py` computes all of this a third time, with Python's standard library, and writes
+`crates/link/tests/vectors.json`. The computer and the phone are both tested against that file.
 
 - Both sides take `pin_c` and `pin_p` from the certificates **of this very connection**. A machine
   in the middle has other certificates, so its `T` is different and the proofs fail.
 - With the typed code the phone does not know the pin beforehand; the computer's proof is what
   vouches for it. `S` has 80 bits because in that case somebody in the middle receives a proof that
   they could attack at leisure. Six digits would fall at once; 80 bits do not.
+- **Why the phone seals its nonce** and shows it only at the end: with the typed code, somebody who
+  photographed `S` *and* sits in the middle can give valid proofs to both sides. Only the digits
+  give them away, and digits are few: if they saw `nonce_p` before choosing the nonce they send to the
+  phone, they would try a million of them until both screens showed the same number. Sealed, each side
+  has to choose blindly. The limit of 5 starts closes the other half: starting again and again with
+  the computer until its digits happen to match. What is left is 5 chances in a million.
 - If somebody else used a photographed code first, the computer shows their name and digits while
   the owner's phone says "This code was already used" and shows none. The owner cancels.
 - A phone that is stored but never opens an ordinary session within 10 minutes is removed.
@@ -592,7 +604,7 @@ check: the application is open there, this Wi-Fi is the same, or the cable.
 | **ngrok, or someone who reads its traffic** | See when, how much, from which addresses; cut the service | Read or change anything; pose as either side | The pattern of use |
 | **Someone who finds the ngrok address** | Open connections and use up the monthly quota | Get past the `X-Link` header or the handshake | The remote way stops until next month. USB and Wi-Fi go on |
 | **Someone on the same Wi-Fi** | See that something broadcasts; see sizes; interfere | Know whose it is; read; pair | |
-| **Someone who photographs the pairing code** | Try to be faster, within 2 minutes, on the same network | Pair without the owner confirming someone else's digits | A person who confirms without looking |
+| **Someone who photographs the pairing code** | Try to be faster, or to sit in the middle, within 2 minutes, on the same network | Pair without the owner confirming someone else's digits; make both screens agree (5 chances in a million) | A person who confirms without looking |
 | **Somebody else's computer or charger** | Get tethering if the owner turns it on for them | Get an answer from the application | Whatever tethering itself gives |
 | **A stolen phone** | Unlocked: everything the application shows, and new requests | Take the key to another device | Until it is removed on the computer |
 | **A malicious program on the computer**, same user | Read the key and the token from the store and pose as the computer | – | **Not defended.** That program can read the library directly |
@@ -727,7 +739,7 @@ By itself it gives developers a phone or an emulator that pairs and synchronizes
 |---|---|---|---|
 | **D1** | The crate, the computer's identity, the credential store, the list of phones | `Cargo.toml`, `crates/link/{Cargo.toml,src/lib.rs,identity.rs,secrets.rs,devices.rs}`, `CLAUDE.md` (the table) | The identity survives a restart; a removed phone stays 90 days; a fake store in the tests, no secret in any file |
 | **D2** | The session over any stream: TLS, HTTP/2, `hello`, limits, one session per phone | `crates/link/src/{session.rs,table.rs}`, `crates/link/tests/session.rs` | Over an in-memory pipe: the refusals of 3.1, TLS 1.2, no `h2`, a fifth handshake, a removed phone; the four rules of 3.5 |
-| **D3** | Pairing | `crates/link/src/pairing.rs`, `crates/link/tests/{pairing.rs,vectors.json}` | Fixed vectors for the code, the proofs, the digits; a machine in the middle fails in both modes; expiry, second use, five errors; **reviewed by someone else** |
+| **D3** | Pairing | `crates/link/src/pairing.rs`, `crates/link/tests/{pairing.rs,vectors.json}` | Fixed vectors for the code, the proofs, the digits; a machine in the middle fails in both modes, and with a known `S` the digits differ; expiry, second use, a sixth start; **reviewed by someone else** |
 | **D4** | Reading: `PhoneLibrary`, listing, jobs, artifacts with ranges, events | `crates/domain/src/ports.rs`, `crates/link/src/{wire.rs,checksums.rs,routes/read.rs,routes/events.rs}`, `crates/app/src/phone.rs` | The contract's examples, byte by byte; a download cut at any point and continued is identical; no path in any answer |
 | **D5** | Writing: links, uploads in pieces, cancel, delete, run again | `crates/link/src/{uploads.rs,routes/write.rs}`, `crates/app/src/phone.rs` | The same id twice makes one job; an upload cut and continued; every limit of 4.7; private links refused |
 | **D6** | The page, the switches and the pairing window | `src-tauri/src/{main.rs,commands.rs,events.rs,phone.rs}`, `web/src/features/phone/*` | With no phone paired the process opens no socket (checked by a test); the desktop's tests unchanged |

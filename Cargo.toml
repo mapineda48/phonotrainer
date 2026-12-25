@@ -21,6 +21,7 @@ pt-media = { path = "crates/media" }
 pt-assets = { path = "crates/assets" }
 pt-app = { path = "crates/app" }
 pt-engines = { path = "crates/engines" }
+pt-link = { path = "crates/link" }
 
 # The one that `rustls` uses here.
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }

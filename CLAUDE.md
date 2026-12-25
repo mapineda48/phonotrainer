@@ -37,6 +37,7 @@ Dependencies point inward, and `pt-domain` depends on no other crate here.
 | `assets` | catalog of tools and models, verified downloads | network, files |
 | `app` | the analysis pipeline, the job queue, storage | through the others |
 | `engines` | the installed tools and models behind the ports of `app` | through the others |
+| `link` | the phone: identity, pairing, session, its routes, transports | network, its own state files |
 | `cli`, `src-tauri` | thin shells over `app` and `engines` | — |
 
 - `app` receives models and media tools as `pt_domain::ports` traits. Only

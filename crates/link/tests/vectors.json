@@ -1,0 +1,84 @@
+{
+  "comment": "Written by tools/link/vectors.py from docs/phone-link.md. Bytes are hexadecimal.",
+  "pairings": [
+    {
+      "name": "counting bytes",
+      "secret": "6465666768696a6b6c6d",
+      "computer_spki": "3059301306072a8648ce3d020106082a8648ce3d030107034200046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+      "phone_spki": "3059301306072a8648ce3d020106082a8648ce3d030107034200047cf27b188d034f7e8a52380304b51ac3c08969e277f21b35a60b48fc4766997807775510db8ed040293d9ac69f7430dbba7dade63ce982299e04b79d227873d1",
+      "phone_nonce": "000102030405060708090a0b0c0d0e0f",
+      "computer_nonce": "101112131415161718191a1b1c1d1e1f",
+      "computer_pin": "5cd252fb0ce8932436faf8ccd1040981b89ee4ad6b9fe9e2a2b7e71aacb27cd3",
+      "phone_pin": "dc0ce633dbcc913dafafa4b89ac44d8ce683fdfc3f60c8bdf21213b9f2b534ba",
+      "qr": "PT2:AFSGKZTHNBUWU23MNVONEUX3BTUJGJBW7L4MZUIEBGA3RHXEVVVZ72PCUK36OGVMWJ6NG",
+      "typed": "MRSW-MZ3I-NFVG-W3DN",
+      "proof_key": "cd23bd39b47785c41beee073dd0c307d8e108e4c9f36e0931893d14f0b92912f",
+      "probe_key": "bccf57447d21535cbf948d9c5ca767ea87ef2d716173438483af5cd0f9943dd2",
+      "phone_seal": "612820cc3c0b440538cae06a8da899b05d94d22f93c2b18373c8a6bc88fcbf5f",
+      "transcript": "7074322d70616972015cd252fb0ce8932436faf8ccd1040981b89ee4ad6b9fe9e2a2b7e71aacb27cd3dc0ce633dbcc913dafafa4b89ac44d8ce683fdfc3f60c8bdf21213b9f2b534ba612820cc3c0b440538cae06a8da899b05d94d22f93c2b18373c8a6bc88fcbf5f101112131415161718191a1b1c1d1e1f",
+      "computer_proof": "912d7a53d3d89147585ac6e0153ead879c04cfee35edd74800da01b78f9d1459",
+      "phone_proof": "b1c758b43cad9c3c420060ff1cc422781fed94d14001da2476b80504a57fc124",
+      "digits": "106826"
+    },
+    {
+      "name": "the other way round",
+      "secret": "ffffffffffffffffffff",
+      "computer_spki": "3059301306072a8648ce3d020106082a8648ce3d030107034200047cf27b188d034f7e8a52380304b51ac3c08969e277f21b35a60b48fc4766997807775510db8ed040293d9ac69f7430dbba7dade63ce982299e04b79d227873d1",
+      "phone_spki": "3059301306072a8648ce3d020106082a8648ce3d030107034200046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+      "phone_nonce": "101112131415161718191a1b1c1d1e1f",
+      "computer_nonce": "000102030405060708090a0b0c0d0e0f",
+      "computer_pin": "dc0ce633dbcc913dafafa4b89ac44d8ce683fdfc3f60c8bdf21213b9f2b534ba",
+      "phone_pin": "5cd252fb0ce8932436faf8ccd1040981b89ee4ad6b9fe9e2a2b7e71aacb27cd3",
+      "qr": "PT2:AH7777777777777777OAZZRT3PGJCPNPV6SLRGWEJWGONA757Q7WBSF56IJBHOPSWU2LU",
+      "typed": "7777-7777-7777-7777",
+      "proof_key": "3e3dd66c1f96bbd493d6beef26bb2105470c6c7ea9fb6e83f2a3fb67746caf2c",
+      "probe_key": "2aaa0a51b591c573d58e9e1852963638d4a688b299e412b3bce265c5ea45600c",
+      "phone_seal": "0eb475590029046b69392e9a51c2ba1bbee0aa925ff0c5b8f6008bda07870fed",
+      "transcript": "7074322d7061697201dc0ce633dbcc913dafafa4b89ac44d8ce683fdfc3f60c8bdf21213b9f2b534ba5cd252fb0ce8932436faf8ccd1040981b89ee4ad6b9fe9e2a2b7e71aacb27cd30eb475590029046b69392e9a51c2ba1bbee0aa925ff0c5b8f6008bda07870fed000102030405060708090a0b0c0d0e0f",
+      "computer_proof": "44d062b2647161e9fc65353e16abae7790827e58e861202b56075f2a5934cc44",
+      "phone_proof": "a66e0665fd3e5379905a96837a6a45dd0327f6d001e0a25fdee9e3bd752d9977",
+      "digits": "049898"
+    },
+    {
+      "name": "digits with leading zeros",
+      "secret": "6465666768696a6b6c6d",
+      "computer_spki": "3059301306072a8648ce3d020106082a8648ce3d030107034200046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+      "phone_spki": "3059301306072a8648ce3d020106082a8648ce3d030107034200047cf27b188d034f7e8a52380304b51ac3c08969e277f21b35a60b48fc4766997807775510db8ed040293d9ac69f7430dbba7dade63ce982299e04b79d227873d1",
+      "phone_nonce": "7688b6ef52555962d008fff894223582",
+      "computer_nonce": "101112131415161718191a1b1c1d1e1f",
+      "computer_pin": "5cd252fb0ce8932436faf8ccd1040981b89ee4ad6b9fe9e2a2b7e71aacb27cd3",
+      "phone_pin": "dc0ce633dbcc913dafafa4b89ac44d8ce683fdfc3f60c8bdf21213b9f2b534ba",
+      "qr": "PT2:AFSGKZTHNBUWU23MNVONEUX3BTUJGJBW7L4MZUIEBGA3RHXEVVVZ72PCUK36OGVMWJ6NG",
+      "typed": "MRSW-MZ3I-NFVG-W3DN",
+      "proof_key": "cd23bd39b47785c41beee073dd0c307d8e108e4c9f36e0931893d14f0b92912f",
+      "probe_key": "bccf57447d21535cbf948d9c5ca767ea87ef2d716173438483af5cd0f9943dd2",
+      "phone_seal": "cca874f6668a009fc43b72fd4409c8bad25c1a2ca5b901156883324bbffade8f",
+      "transcript": "7074322d70616972015cd252fb0ce8932436faf8ccd1040981b89ee4ad6b9fe9e2a2b7e71aacb27cd3dc0ce633dbcc913dafafa4b89ac44d8ce683fdfc3f60c8bdf21213b9f2b534bacca874f6668a009fc43b72fd4409c8bad25c1a2ca5b901156883324bbffade8f101112131415161718191a1b1c1d1e1f",
+      "computer_proof": "eb2ad3130428fad33ee73e56503a9fe631e48fdfb208f1455d82b95b9cea5cfe",
+      "phone_proof": "788407387f4dedf919c0fc903c1ced0535cfd1d59a9f23fe58c621210a890b08",
+      "digits": "009193"
+    }
+  ],
+  "datagrams": [
+    {
+      "name": "a paired phone",
+      "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7",
+      "seconds": 1798200000,
+      "port": 45318,
+      "probe": "50544c3101c8c9cacbcccdcecfd0d1d2d3d4d5d6d7000000006b2e5ac06e141d879cab063b528a19e1427445bc",
+      "here": "50544c3102c8c9cacbcccdcecfd0d1d2d3d4d5d6d7b1064e849d9181c7fca685e047f2d6aeea37",
+      "remote_probe": "50544c3103c8c9cacbcccdcecfd0d1d2d3d4d5d6d7000000006b2e5ac0803ecc3dde32c211534549e6e8284653"
+    },
+    {
+      "name": "while pairing",
+      "key": "bccf57447d21535cbf948d9c5ca767ea87ef2d716173438483af5cd0f9943dd2",
+      "nonce": "00000000000000000000000000000000",
+      "seconds": 0,
+      "port": 65535,
+      "probe": "50544c3101000000000000000000000000000000000000000000000000fbc522f5c8c285bb05ca3641c35b53b5",
+      "here": "50544c310200000000000000000000000000000000ffff38b8c5d7c2cb418681ff315bdbbea643",
+      "remote_probe": "50544c310300000000000000000000000000000000000000000000000073dc4fe74b27d982d639506d375625e5"
+    }
+  ]
+}
