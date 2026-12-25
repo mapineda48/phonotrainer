@@ -141,7 +141,10 @@ internal class LineJobChannelTest {
     assertThat(computer.requests.map { it.connectionIndex }.toSet()).containsExactly(0)
   }
 
-  /** It took luck to see it, once in some hundreds, so it is tried many times: the request ends a moment before its reader is cancelled. */
+  /**
+   * The request ends a moment before its reader is cancelled. It took luck to see it, once in some hundreds, so it is
+   * tried many times.
+   */
   @Test
   fun whoStopsListeningIsNotToldThatTheChannelWasLost() = runBlocking<Unit> {
     connect()
