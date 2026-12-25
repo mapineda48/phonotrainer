@@ -20,7 +20,7 @@ use tauri::{AppHandle, State, WebviewWindow, ipc::Response};
 
 use crate::{
     components::ComponentView,
-    dialogs, engines,
+    dialogs,
     error::{CommandError, ErrorCode},
     jobs::JobView,
     library_info::LibraryInfo,
@@ -36,8 +36,6 @@ pub(crate) struct AppInfo {
     version: String,
     /// Generation of the labeling rules new analyses are made with.
     rules_version: u32,
-    /// This version can make analyses. Without it, it opens those that others made.
-    can_analyze: bool,
 }
 
 #[tauri::command(async)]
@@ -45,7 +43,6 @@ pub(crate) fn app_info(app: AppHandle) -> AppInfo {
     AppInfo {
         version: app.package_info().version.to_string(),
         rules_version: RULES_VERSION,
-        can_analyze: engines::INCLUDED || cfg!(feature = "probe"),
     }
 }
 

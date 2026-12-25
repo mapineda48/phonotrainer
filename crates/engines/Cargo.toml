@@ -1,0 +1,24 @@
+[package]
+name = "pt-engines"
+description = "The engines and tools installed on this computer, as the equipment of the library"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+pt-app.workspace = true
+pt-asr.workspace = true
+pt-assets.workspace = true
+pt-domain.workspace = true
+pt-media.workspace = true
+pt-onnx.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

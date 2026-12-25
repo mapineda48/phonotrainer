@@ -35,11 +35,7 @@ export type AppInfo = { version: string,
 /**
  * Generation of the labeling rules new analyses are made with.
  */
-rules_version: number,
-/**
- * This version can make analyses. Without it, it opens those that others made.
- */
-can_analyze: boolean, };
+rules_version: number, };
 
 /**
  * The one shape in which every command fails: `ApiError` in `web/src/api.ts`.
@@ -95,7 +91,7 @@ export type DropMessage = { "type": "over" } | { "type": "left" } | { "type": "d
 /**
  * Why a command failed, for code to act on. The message is for people and may change.
  */
-export type ErrorCode = "cancelled" | "unavailable" | "blocked" | "bad_input" | "internal" | "not_found" | "no_engines" | "missing_components" | "source_missing" | "not_media" | "not_a_link" | "not_an_analysis" | "not_rerunnable" | "source_gone" | "storage" | "library_in_use" | "library_missing" | "not_a_library" | "busy";
+export type ErrorCode = "cancelled" | "unavailable" | "blocked" | "bad_input" | "internal" | "not_found" | "missing_components" | "source_missing" | "not_media" | "not_a_link" | "not_an_analysis" | "not_rerunnable" | "source_gone" | "storage" | "library_in_use" | "library_missing" | "not_a_library" | "busy";
 
 export type F0Stats = { mean: number | null, range: number | null, final_contour: Contour,
 /**

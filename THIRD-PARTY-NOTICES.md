@@ -17,6 +17,7 @@ release. The Android client lists its own in
 | [g2p_en](https://github.com/Kyubyong/g2p) 2.1.0, by Kyubyong Park and Jongseok Kim: weights of the spelling model, repacked, and list of homographs | `crates/phonetics/assets/g2p.bin`, `homographs.txt` | Apache-2.0: [text](crates/phonetics/assets/LICENSE-g2p_en.txt) |
 | [PanPhon](https://github.com/dmort27/panphon) 0.22.2, (C) 2015 Carnegie Mellon University: distances between phones, computed with it | `crates/phonetics/src/diff/panphon.rs` | MIT (1) |
 | [faster-whisper](https://github.com/SYSTRAN/faster-whisper), (C) 2023 SYSTRAN: rules that join tokens into words | `crates/asr/src/words.rs` | MIT (1) |
+| Graphs of the two networks below that ONNX Runtime runs, exported from their authors' code, without weights | `crates/onnx/graphs/` | Apache-2.0 and MIT: [text](crates/onnx/graphs/NOTICE.md) |
 | [Charis](https://software.sil.org/charis/) 7.000, by SIL Global | `web/src/assets/fonts/charis/` | OFL-1.1: [text](web/src/assets/fonts/charis/OFL.txt) |
 
 ## Compiled into the application
@@ -24,6 +25,7 @@ release. The Android client lists its own in
 | Work | License |
 |---|---|
 | [whisper.cpp and ggml](https://github.com/ggml-org/whisper.cpp), (C) 2023-2024 The ggml authors | MIT (1) |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.31, (C) Microsoft Corporation | MIT (1), and [those of what it includes](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt) |
 
 ## Downloaded by the application, after asking
 
@@ -38,6 +40,7 @@ release. The Android client lists its own in
 | [Silero VAD](https://github.com/snakers4/silero-vad), (C) 2020-present Silero Team | MIT |
 | [wav2vec2 phone recognizer](https://huggingface.co/excalibur12/wav2vec2-large-lv60_phoneme-timit_english_timit-4k), trained on TIMIT | Apache-2.0 |
 | [Hybrid Transformer Demucs](https://huggingface.co/adefossez/HTDemucs), by Meta Platforms | MIT |
+| [WebGPU provider of ONNX Runtime](https://github.com/microsoft/onnxruntime) 0.6.0, only to run on the graphics card | MIT, with its own notices next to it |
 
 ## (1) MIT License
 

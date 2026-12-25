@@ -8,8 +8,6 @@ mod command_names;
 mod commands;
 mod components;
 mod dialogs;
-mod engines;
-mod equipment;
 mod error;
 mod events;
 mod jobs;
@@ -47,7 +45,7 @@ fn main() -> ExitCode {
 
     let store = Store::new(folders.components());
     #[cfg(not(feature = "probe"))]
-    let equipment = Arc::new(equipment::Installed(store.clone()));
+    let equipment = Arc::new(pt_engines::Installed::new(store.clone()));
     #[cfg(feature = "probe")]
     let equipment = probe::equipment(store.clone());
     let state = Arc::new(AppState::new(folders, store, equipment));

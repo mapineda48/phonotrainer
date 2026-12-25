@@ -16,10 +16,10 @@ use std::{env, fs, path::PathBuf, sync::Arc};
 use pt_app::library::Equipment;
 use pt_assets::Store;
 use pt_domain::job::JobId;
+use pt_engines::Installed;
 use tauri::{App, Manager, Runtime, State, ipc::CapabilityBuilder};
 
 use crate::{
-    equipment::Installed,
     media::{MediaLibrary, MediaProtocol, Track},
     state::AppState,
 };
@@ -60,7 +60,7 @@ pub(crate) fn data() -> Option<PathBuf> {
 /// The recorded engines, or the real ones if there is nothing to replay.
 pub(crate) fn equipment(store: Store) -> Arc<dyn Equipment> {
     let Some(parity) = path("PHONOTRAINER_PROBE_REPLAY") else {
-        return Arc::new(Installed(store));
+        return Arc::new(Installed::new(store));
     };
     let pace = number("PHONOTRAINER_PROBE_PACE").unwrap_or_default();
     Arc::new(Replay::new(parity, pace))
