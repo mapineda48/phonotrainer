@@ -18,6 +18,7 @@ import type {
   CorpusAnalysis,
   CorpusMetrics,
   CorpusStats,
+  GivenVerdict,
   Job,
   JobOptions,
   NativePitchContour,
@@ -26,7 +27,6 @@ import type {
   Review,
   SampleItem,
   TakeComparison,
-  VerdictValue,
   WordVariant,
 } from "./types";
 
@@ -129,9 +129,9 @@ export const api = {
     ),
   saveReview: (
     id: string,
-    seed: number,
-    verdicts: { segment: number; word_idx: number; verdict: VerdictValue; note: string }[],
-  ) => request<Review>(`/api/jobs/${id}/review`, jsonInit("PUT", { seed, verdicts })),
+    sample: { n: number; seed: number },
+    verdicts: GivenVerdict[],
+  ) => request<Review>(`/api/jobs/${id}/review`, jsonInit("PUT", { ...sample, verdicts })),
 
   corpusStats: () => request<CorpusStats>("/api/corpus/stats"),
   corpusMetrics: () => request<CorpusMetrics>("/api/corpus/metrics"),

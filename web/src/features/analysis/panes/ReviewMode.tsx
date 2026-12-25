@@ -13,14 +13,15 @@ import { wordSpan } from "../../../lib/analysis";
 import { fmtTime } from "../../../lib/format";
 import { usePlayer } from "../../../player/PlayerProvider";
 import { phenomenonLabel, useReference } from "../../../reference";
-import type { Review, SampleItem, VerdictValue } from "../../../types";
+import type { GivenVerdict, Review, SampleItem, VerdictValue } from "../../../types";
 import { Button, ButtonRow, cn, IconButton, Ipa, Kbd, Notice, Switch } from "../../../ui";
 
 const key = (item: { segment: number; word_idx: number }) => `${item.segment}:${item.word_idx}`;
 
 const VERDICT_KEY: Record<string, string> = { ok: "1", wrong: "2", unsure: "3" };
 
-type Verdicts = Record<string, { verdict: VerdictValue; note: string }>;
+/** Every verdict there is, also on words that are not in the sample on the screen. */
+type Verdicts = Record<string, GivenVerdict>;
 
 const inputClass =
   "h-9 w-20 rounded-control bg-surface px-2 text-sm tabular-nums text-ink shadow-[inset_0_0_0_1px_var(--line-strong)] outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--ink)]";
@@ -30,6 +31,8 @@ export function ReviewMode({ jobId }: { jobId: string }) {
   const reference = useReference();
   const [n, setN] = useState(reference.review.default_n);
   const [seed, setSeed] = useState(reference.review.default_seed);
+  /** What `items` was drawn with: the fields may have changed since. */
+  const [drawn, setDrawn] = useState({ n, seed });
   const [items, setItems] = useState<SampleItem[]>([]);
   const [verdicts, setVerdicts] = useState<Verdicts>({});
   const [current, setCurrent] = useState(0);
@@ -46,6 +49,7 @@ export function ReviewMode({ jobId }: { jobId: string }) {
       try {
         const result = await api.reviewSample(jobId, size, withSeed);
         setItems(result.items);
+        setDrawn({ n: result.n, seed: result.seed });
         setCurrent(0);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
@@ -67,17 +71,21 @@ export function ReviewMode({ jobId }: { jobId: string }) {
         existing = null;
       }
       if (cancelled) return;
-      if (existing && existing.items.length > 0) {
-        setSaved(existing);
-        setSeed(existing.seed);
-        setN(existing.items.length);
-        setVerdicts(
-          Object.fromEntries(existing.items.map((item) => [key(item), { verdict: item.verdict, note: item.note }])),
-        );
-        void sample(existing.items.length, existing.seed);
-      } else {
-        void sample(reference.review.default_n, reference.review.default_seed);
-      }
+      const given = (existing?.items ?? []).map(({ segment, word_idx, verdict, note }) => ({
+        segment,
+        word_idx,
+        verdict,
+        note,
+      }));
+      setVerdicts(Object.fromEntries(given.map((each) => [key(each), each])));
+      setSaved(existing && existing.sampled + existing.outdated > 0 ? existing : null);
+      const { n: size, seed: withSeed } = existing ?? {
+        n: reference.review.default_n,
+        seed: reference.review.default_seed,
+      };
+      setN(size);
+      setSeed(withSeed);
+      void sample(size, withSeed);
     })();
     return () => {
       cancelled = true;
@@ -94,10 +102,17 @@ export function ReviewMode({ jobId }: { jobId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current, items]);
 
+  const give = (target: SampleItem, change: Partial<GivenVerdict>) =>
+    setVerdicts((all) => {
+      const { segment, word_idx } = target;
+      const before = all[key(target)] ?? { segment, word_idx, verdict: "unsure", note: "" };
+      return { ...all, [key(target)]: { ...before, ...change } };
+    });
+
   const decide = (index: number, value: VerdictValue, advance: boolean) => {
     const target = items[index];
     if (!target) return;
-    setVerdicts((all) => ({ ...all, [key(target)]: { verdict: value, note: all[key(target)]?.note ?? "" } }));
+    give(target, { verdict: value });
     setCurrent(advance ? Math.min(index + 1, items.length - 1) : index);
   };
 
@@ -124,15 +139,7 @@ export function ReviewMode({ jobId }: { jobId: string }) {
     setBusy(true);
     setError(null);
     try {
-      const payload = items
-        .filter((each) => verdicts[key(each)])
-        .map((each) => ({
-          segment: each.segment,
-          word_idx: each.word_idx,
-          verdict: verdicts[key(each)].verdict,
-          note: verdicts[key(each)].note,
-        }));
-      setSaved(await api.saveReview(jobId, seed, payload));
+      setSaved(await api.saveReview(jobId, drawn, Object.values(verdicts)));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -196,6 +203,8 @@ export function ReviewMode({ jobId }: { jobId: string }) {
         <p className="text-sm text-ink-2" role="status">
           Saved: {saved.ok} ok · {saved.wrong} wrong · {saved.unsure} unsure
           {saved.accuracy != null && ` · accuracy ${Math.round(saved.accuracy * 100)} %`}
+          {saved.outdated > 0 &&
+            ` · ${saved.outdated} not counted, because the analysis has changed since ${saved.outdated === 1 ? "it was" : "they were"} given`}
         </p>
       )}
 
@@ -270,12 +279,7 @@ export function ReviewMode({ jobId }: { jobId: string }) {
                   value={state?.note ?? ""}
                   className="h-8 min-w-32 flex-1 rounded-control bg-surface px-2 text-sm text-ink shadow-[inset_0_0_0_1px_var(--line-strong)] outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--ink)]"
                   onClick={(event) => event.stopPropagation()}
-                  onChange={(event) =>
-                    setVerdicts((all) => ({
-                      ...all,
-                      [key(each)]: { verdict: all[key(each)]?.verdict ?? "unsure", note: event.target.value },
-                    }))
-                  }
+                  onChange={(event) => give(each, { note: event.target.value })}
                 />
               </div>
             </li>

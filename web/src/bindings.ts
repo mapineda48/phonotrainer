@@ -114,7 +114,11 @@ rules_version: number | null,
 /**
  * `None` in the oldest documents, all made with the espeak engine.
  */
-phone_engine: string | null, models: Models, attraction: boolean, dialogue_separation: DialogueSeparation | null, form_scoring: FormScoring | null, phone_cleanup: PhoneCleanup, };
+phone_engine: string | null, models: Models,
+/**
+ * Documents older than the field were made with it.
+ */
+attraction: boolean, dialogue_separation: DialogueSeparation | null, form_scoring: FormScoring | null, phone_cleanup: PhoneCleanup, };
 
 /**
  * How reduced the speech is.

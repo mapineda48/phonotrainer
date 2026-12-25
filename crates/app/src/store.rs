@@ -7,12 +7,15 @@ use std::{
 
 use hound::{SampleFormat, WavSpec, WavWriter};
 use pt_domain::{Analysis, Audio};
+use serde::Serialize;
 use tempfile::NamedTempFile;
 
 const DOCUMENT: &str = "analysis.json";
+const REVIEW: &str = "review.json";
 
 /// The recordings kept next to a document.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Track {
     /// The recording as it was, for playback.
     Mix,
@@ -60,6 +63,11 @@ impl AnalysisFolder {
         self.0.join(track.file_name())
     }
 
+    /// What a person said of the analysis: see [`crate::review`]. It is there once someone has.
+    pub fn review(&self) -> PathBuf {
+        self.0.join(REVIEW)
+    }
+
     /// The document, whichever version wrote it.
     pub fn read(&self) -> Result<Analysis, StoreError> {
         let path = self.document();
@@ -79,6 +87,15 @@ impl AnalysisFolder {
             mix: None,
             dialogue: None,
         })
+    }
+
+    /// An earlier review is there until the new one is whole.
+    pub(crate) fn write_review(&self, contents: &impl Serialize) -> io::Result<()> {
+        let file = self.partial(REVIEW)?;
+        write_json(&file, contents)?;
+        file.persist(self.review())
+            .map(drop)
+            .map_err(io::Error::from)
     }
 
     fn partial(&self, file_name: &str) -> io::Result<NamedTempFile> {
@@ -156,9 +173,9 @@ fn remove_if_there(path: &Path) -> io::Result<()> {
     }
 }
 
-fn write_json(file: &NamedTempFile, analysis: &Analysis) -> io::Result<()> {
+fn write_json(file: &NamedTempFile, contents: &impl Serialize) -> io::Result<()> {
     let mut writer = io::BufWriter::new(file.as_file());
-    serde_json::to_writer_pretty(&mut writer, analysis)?;
+    serde_json::to_writer_pretty(&mut writer, contents)?;
     writer.into_inner()?.sync_all()
 }
 

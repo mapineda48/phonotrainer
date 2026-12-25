@@ -1,5 +1,7 @@
 //! One pitch contour: where the speech is, how its pitch moves, and how it ends.
 
+use std::ops::Range;
+
 use pt_domain::{
     Audio,
     analysis::Contour,
@@ -88,6 +90,7 @@ impl TakeError {
 
 /// The pitch of a recording or of a stretch of the clip, ready to draw and to compare.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct PitchContour {
     pub start: f64,
     pub end: f64,
@@ -113,6 +116,11 @@ pub struct PitchContour {
 /// One frame of a contour, written as `[time, hz, st, db]`. Pitch is `None` on unvoiced frames:
 /// nothing is interpolated, so a chart draws the gaps.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "typescript",
+    ts(type = "[time: number, hz: number | null, st: number | null, db: number]")
+)]
 #[serde(
     from = "(f64, Option<f64>, Option<f64>, f64)",
     into = "(f64, Option<f64>, Option<f64>, f64)"
@@ -139,6 +147,7 @@ impl From<ContourPoint> for (f64, Option<f64>, Option<f64>, f64) {
 
 /// The highest point of the pitch.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct Peak {
     pub time: f64,
     /// 0 at the start of the speech, 1 at its end.
@@ -150,6 +159,7 @@ pub struct Peak {
 
 /// The third of the speech a peak falls in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum PeakPlace {
     Early,
@@ -159,6 +169,7 @@ pub enum PeakPlace {
 
 /// A learner's recording, measured.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct Take {
     #[serde(flatten)]
     pub contour: PitchContour,
@@ -194,26 +205,41 @@ pub fn measure_clip(
     span: TimeSpan,
     turn: Option<TimeSpan>,
 ) -> Result<PitchContour, TakeError> {
+    let part = clip_part(span, turn, audio.sample_rate, audio.samples.len())?;
+    let start = part.start as f64 / f64::from(audio.sample_rate);
+    let excerpt = Sound::starting_at(&audio.samples[part], audio.sample_rate, start);
+    measure_excerpt(&excerpt, span, turn)
+}
+
+/// The samples of a clip that [`measure_excerpt`] needs, for a clip too long to be read whole.
+pub fn clip_part(
+    span: TimeSpan,
+    turn: Option<TimeSpan>,
+    sample_rate: u32,
+    samples: usize,
+) -> Result<Range<usize>, TakeError> {
     check_span(span)?;
+    let rate = f64::from(sample_rate);
     let from = turn.map_or(span.start, |t| t.start.min(span.start)) - CLIP_CONTEXT_S;
     let to = turn.map_or(span.end, |t| t.end.max(span.end)) + CLIP_CONTEXT_S;
-    let (from, to) = (from.max(0.0), to.min(audio.duration()));
+    let (from, to) = (from.max(0.0), to.min(samples as f64 / rate));
     if span.end <= from || span.start >= to || to - from <= MIN_SPAN_S {
         return Err(TakeError::SpanOutsideAudio);
     }
-    let rate = f64::from(audio.sample_rate);
-    let first = (from * rate) as usize;
-    let last = ((to * rate).ceil() as usize).min(audio.samples.len());
-    let sound = Sound::starting_at(
-        &audio.samples[first..last],
-        audio.sample_rate,
-        first as f64 / rate,
-    );
+    Ok((from * rate) as usize..((to * rate).ceil() as usize).min(samples))
+}
+
+/// [`measure_clip`] given only the part of the clip that [`clip_part`] names.
+pub fn measure_excerpt(
+    excerpt: &Sound<'_>,
+    span: TimeSpan,
+    turn: Option<TimeSpan>,
+) -> Result<PitchContour, TakeError> {
     let prosody = match turn {
-        Some(turn) => Prosody::analyze(&sound, &[turn])?,
-        None => Prosody::analyze_one_turn(&sound)?,
+        Some(turn) => Prosody::analyze(excerpt, &[turn])?,
+        None => Prosody::analyze_one_turn(excerpt)?,
     };
-    let inside = TimeSpan::new(span.start.max(from), span.end.min(to));
+    let inside = TimeSpan::new(span.start, span.end.min(excerpt.span().end));
     Ok(measure(&prosody, inside))
 }
 
