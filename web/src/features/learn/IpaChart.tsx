@@ -262,7 +262,8 @@ export function IpaChart() {
         title="IPA chart"
         lede="Every sound the analyzer can write. Select a symbol to see the mouth make it and to hear it in your own clips."
       />
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]">
+      {/* the eight columns of the consonants need the width first: the panel grows after them */}
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="flex min-w-0 flex-col gap-6">
           <Card
             title="Consonants"
