@@ -21,9 +21,11 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -64,8 +66,8 @@ class PhoneDoorwayTest {
     override fun zone(): ZoneId = ZoneOffset.UTC
   }
 
-  private fun TestScope.doorway() = PhoneDoorway(
-    monitor, tethering, sockets, locks, clock, backgroundScope, StandardTestDispatcher(testScheduler),
+  private fun TestScope.doorway(scope: CoroutineScope = backgroundScope) = PhoneDoorway(
+    monitor, tethering, sockets, locks, clock, scope, StandardTestDispatcher(testScheduler),
     testScheduler.timeSource, PhonoLog.NONE,
   )
 
@@ -517,6 +519,19 @@ class PhoneDoorwayTest {
     cancelledAtOnce.cancelAndJoin()
     assertAllClosed()
     assertThat(locks.taken).isEqualTo(3)
+  }
+
+  /** What was about to wait on the port is cancelled before it starts, and closes it all the same. */
+  @Test
+  fun aPortIsClosedAlsoWhenTheDoorClosesAtTheMomentOfTheAnswer() = runTest {
+    val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+    val listening = collect(doorway(scope), key)
+    sockets.hearing.getValue(wifi).onAnswer = { scope.cancel() }
+
+    ask(wifi, desk)
+
+    assertAllClosed()
+    listening.cancel()
   }
 
   @Test

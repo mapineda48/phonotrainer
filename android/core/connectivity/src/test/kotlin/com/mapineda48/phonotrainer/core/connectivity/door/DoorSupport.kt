@@ -80,6 +80,9 @@ internal class FakeProbeSocket(private val closing: () -> Unit) : ProbeSocket {
   val answers = ArrayList<Pair<ByteArray, InetSocketAddress>>()
   var read = 0
 
+  /** What happens at the very moment of an answer. */
+  var onAnswer: () -> Unit = {}
+
   fun arrive(bytes: ByteArray, from: InetSocketAddress) {
     inbox.trySend(Heard(bytes, from))
   }
@@ -94,6 +97,7 @@ internal class FakeProbeSocket(private val closing: () -> Unit) : ProbeSocket {
 
   override suspend fun answer(bytes: ByteArray, to: InetSocketAddress) {
     answers += bytes to to
+    onAnswer()
   }
 
   override fun close() = closing()

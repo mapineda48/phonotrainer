@@ -108,8 +108,11 @@ internal class SystemDoorSockets(
   override suspend fun listen(network: DoorNetwork): CallSocket =
     opening { SystemCallSocket(ServerSocket(0, BACKLOG, network.address)) }
 
-  /** What was opened always reaches the caller, who closes it: cancelled in the middle, it would be nobody's. */
-  private suspend fun <T> opening(open: () -> T): T = withContext(NonCancellable + io) { open() }
+  /**
+   * What was opened always reaches the caller, who closes it. In two steps, because coming back from another dispatcher
+   * to who was cancelled meanwhile loses the result, even with [NonCancellable] there.
+   */
+  private suspend fun <T> opening(open: () -> T): T = withContext(NonCancellable) { withContext(io) { open() } }
 
   /** Runs [call], which waits on [socket]. Cancelled, it closes the socket: nothing else wakes who waits on one. */
   private suspend fun <T> waitingOn(socket: Closeable, discard: (T) -> Unit = {}, call: () -> T): T =

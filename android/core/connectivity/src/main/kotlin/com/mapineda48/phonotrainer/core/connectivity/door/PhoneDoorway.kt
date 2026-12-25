@@ -204,15 +204,17 @@ internal class PhoneDoorway(
       val socket = sockets.listen(network)
       val knock = Knock(guest, key, from, socket)
       knocks += knock
-      launch {
+      val waiting = launch {
         try {
-          socket.use { knock.waitForCalls() }
+          knock.waitForCalls()
         } catch (e: IOException) {
           log.w("link.port_failed", e) { "${network.kind}" }
         } finally {
           knocks -= knock
         }
       }
+      // Not in it: when the door closes at once, it never starts.
+      waiting.invokeOnCompletion { socket.close() }
       return knock
     }
 

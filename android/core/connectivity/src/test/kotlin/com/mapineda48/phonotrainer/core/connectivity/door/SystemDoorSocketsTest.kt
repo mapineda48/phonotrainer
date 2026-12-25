@@ -21,12 +21,14 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -64,8 +66,12 @@ class SystemDoorSocketsTest {
 
     @Volatile var up = true
 
+    /** Holds a socket that is being opened. */
+    @Volatile var opening: () -> Unit = {}
+
     override fun bind(handle: Long, socket: DatagramSocket) {
       check(!socket.isBound) { "Android binds to a network first." }
+      opening()
       bound[socket] = handle
     }
 
@@ -218,6 +224,26 @@ class SystemDoorSocketsTest {
 
     assertThrows(IOException::class.java) { runBlocking { probes.receive(1.seconds) } }
     assertThrows(IOException::class.java) { runBlocking { calls.accept(1.seconds) } }
+  }
+
+  @Test
+  fun aSocketThatOpensWhenNobodyWantsItAnyMoreIsClosed() = runBlocking<Unit> {
+    val network = WifiNetwork(100, address("127.0.0.1"), 30)
+    val reached = CountDownLatch(1)
+    val goOn = CountDownLatch(1)
+    ways.opening = {
+      reached.countDown()
+      goOn.await()
+    }
+    val door = launch(Dispatchers.Default) { sockets.hear(network).use { awaitCancellation() } }
+    withContext(Dispatchers.IO) { reached.await() }
+
+    door.cancel()
+    goOn.countDown()
+    door.join()
+
+    ways.opening = {}
+    sockets.hear(network).close()
   }
 
   @Test
