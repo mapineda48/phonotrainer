@@ -4,12 +4,14 @@
 #![allow(dead_code, unreachable_pub, clippy::unwrap_used)]
 
 pub mod ceremony;
+pub mod library;
 mod memory_secrets;
 pub mod middle;
 pub mod phone;
+pub mod place;
 
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     pin::Pin,
     sync::{Arc, Mutex},
     time::{Duration, SystemTime},
@@ -98,22 +100,7 @@ impl Desk {
     /// As if these phones had been paired a while ago.
     pub fn with(phones: &[&Key]) -> Self {
         let folder = tempfile::tempdir().unwrap();
-        let devices: Vec<Value> = phones
-            .iter()
-            .enumerate()
-            .map(|(number, key)| {
-                json!({
-                    "device_id": format!("dev_{number}"),
-                    "name": format!("Phone {number}"),
-                    "pin": key.pin,
-                    "paired_at": START - 1000,
-                    "last_seen_at": START - 500,
-                    "removed_at": null,
-                })
-            })
-            .collect();
-        let list = json!({"version": 1, "devices": devices}).to_string();
-        std::fs::write(folder.path().join("devices.json"), list).unwrap();
+        write_devices(&folder.path().join("devices.json"), phones);
 
         let secrets = Arc::new(MemorySecrets::default());
         let routes = Arc::new(FakeRoutes::default());
@@ -123,6 +110,7 @@ impl Desk {
             name: "Study desk".into(),
             library_id: "lib_example1".into(),
             capabilities: json!({"link_downloads": true}).as_object().unwrap().clone(),
+            remote: None,
         };
         let link = Link::open(&*secrets, devices.clone(), computer, routes.clone()).unwrap();
         Self {
@@ -170,6 +158,25 @@ impl Desk {
         phone.get("/api/phone/hello").await.unwrap();
         (phone, served, cable)
     }
+}
+
+/// The list of a computer that paired these phones a while ago.
+fn write_devices(path: &Path, phones: &[&Key]) {
+    let phones = phones.iter().enumerate();
+    let devices: Vec<Value> = phones
+        .map(|(number, key)| {
+            json!({
+                "device_id": format!("dev_{number}"),
+                "name": format!("Phone {number}"),
+                "pin": key.pin,
+                "paired_at": START - 1000,
+                "last_seen_at": START - 500,
+                "removed_at": null,
+            })
+        })
+        .collect();
+    let list = json!({"version": 1, "devices": devices}).to_string();
+    std::fs::write(path, list).unwrap();
 }
 
 /// How a session ended for the computer.

@@ -1,12 +1,12 @@
 //! The phone: its key, its TLS and its requests. Written from `docs/phone-link.md`, sharing with
 //! the computer only the libraries.
 
-use std::{io, sync::Arc, time::Duration};
+use std::{convert::Infallible, io, sync::Arc, time::Duration};
 
-use http_body_util::{BodyExt as _, Full};
+use http_body_util::{BodyExt as _, Full, combinators::UnsyncBoxBody};
 use hyper::{
-    Method, Request, StatusCode,
-    body::Bytes,
+    HeaderMap, Method, Request, Response, StatusCode,
+    body::{Bytes, Incoming},
     client::conn::http2::{self, SendRequest},
 };
 use hyper_util::rt::{TokioExecutor, TokioIo};
@@ -181,7 +181,42 @@ impl ServerCertVerifier for ComputerKey {
 pub struct Session {
     /// Of the certificate of this very connection.
     pub computer: Pin,
-    requests: SendRequest<Full<Bytes>>,
+    requests: SendRequest<Sent>,
+}
+
+/// The body of a request, whole or in pieces.
+pub type Sent = UnsyncBoxBody<Bytes, Infallible>;
+
+/// An answer that has arrived to its end.
+#[derive(Debug)]
+pub struct Reply {
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    pub body: Bytes,
+}
+
+impl Reply {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.get(name).map(|value| value.to_str().unwrap())
+    }
+
+    pub fn json(&self) -> Value {
+        assert_eq!(
+            self.header("content-type"),
+            Some("application/json; charset=utf-8")
+        );
+        assert_eq!(self.header("cache-control"), Some("no-store"));
+        serde_json::from_slice(&self.body).unwrap()
+    }
+
+    /// Of a refusal, which always has them, and a sentence.
+    pub fn code(&self) -> (u16, String) {
+        let content = self.json();
+        let detail = content["detail"].as_str().unwrap();
+        assert!(detail.ends_with('.'), "{detail}");
+        let code = content["code"].as_str().unwrap();
+        (self.status.as_u16(), code.to_owned())
+    }
 }
 
 pub type Failure = Box<dyn std::error::Error + Send + Sync>;
@@ -211,7 +246,7 @@ impl Session {
         let request = Request::builder()
             .method(method)
             .uri(format!("https://computer.invalid{path}"))
-            .body(Full::from(body))?;
+            .body(Full::from(body).boxed_unsync())?;
         let answer = self.requests.send_request(request).await?;
         let status = answer.status();
         let body = answer.into_body().collect().await?.to_bytes();
@@ -229,6 +264,40 @@ impl Session {
 
     pub async fn post(&mut self, path: &str, body: &Value) -> Result<(StatusCode, Value), Failure> {
         self.send(Method::POST, path, body.to_string()).await
+    }
+
+    /// Any request, up to the head of its answer.
+    pub async fn start(
+        &mut self,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: Sent,
+    ) -> Result<Response<Incoming>, Failure> {
+        self.requests.ready().await?;
+        let mut request = Request::builder()
+            .method(method)
+            .uri(format!("https://computer.invalid{path}"));
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        Ok(self.requests.send_request(request.body(body)?).await?)
+    }
+
+    pub async fn ask(
+        &mut self,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: impl Into<Bytes>,
+    ) -> Reply {
+        let body = Full::new(body.into()).boxed_unsync();
+        let answer = self.start(method, path, headers, body).await.unwrap();
+        Reply {
+            status: answer.status(),
+            headers: answer.headers().clone(),
+            body: answer.into_body().collect().await.unwrap().to_bytes(),
+        }
     }
 
     /// Another request on the same connection, while this one waits.

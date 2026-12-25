@@ -37,7 +37,7 @@ impl WallClock {
         Self(Arc::new(now))
     }
 
-    fn now(&self) -> u64 {
+    pub(crate) fn now(&self) -> u64 {
         self.0()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0, |time| time.as_secs())
@@ -346,7 +346,7 @@ fn read(path: &Path) -> Result<Vec<Phone>, DevicesError> {
 }
 
 /// Writes a file whole or not at all.
-fn write(path: &Path, content: &[u8]) -> io::Result<()> {
+pub(crate) fn write(path: &Path, content: &[u8]) -> io::Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
     file.write_all(content)?;
     file.as_file().sync_all()?;

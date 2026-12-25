@@ -17,13 +17,16 @@ data-encoding.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["http2", "server"] }
 hyper-util = { workspace = true, features = ["tokio"] }
+indexmap.workspace = true
 keyring-core.workspace = true
+pt-domain.workspace = true
 rcgen.workspace = true
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
+time.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tokio-rustls.workspace = true
 tokio-util = { workspace = true, features = ["io"] }
@@ -36,6 +39,8 @@ windows-native-keyring-store.workspace = true
 zbus-secret-service-keyring-store.workspace = true
 
 [dev-dependencies]
+h2.workspace = true
+http-body-util = { workspace = true, features = ["channel"] }
 hyper = { workspace = true, features = ["client"] }
 tokio = { workspace = true, features = ["io-util", "test-util"] }
 tracing-subscriber.workspace = true
