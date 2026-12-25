@@ -1,21 +1,25 @@
 //! One connection: HTTP/2 inside TLS, from its first request to its end.
 //! `docs/phone-link.md`, 3.3.
 
-use std::{convert::Infallible, future::Future, io, pin::pin, time::Duration};
+use std::{convert::Infallible, future::Future, io, pin::pin, sync::Arc, time::Duration};
 
 use hyper::{Request, body::Incoming, server::conn::http2, service::service_fn};
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use serde::Serialize;
 use tokio::{
     io::{AsyncRead, AsyncWrite},
-    sync::watch,
-    time::{Instant, sleep_until},
+    sync::{Notify, watch},
+    time::{Instant, sleep_until, timeout},
 };
+use tokio_util::io::InspectReader;
 
 use crate::answer::Answer;
 
 /// Of silence, before asking whether the phone is there, and then for its answer.
 const PING: Duration = Duration::from_secs(5);
+/// Without a byte from the phone. The PINGs notice most losses, but they begin with HTTP/2 and not
+/// with TLS, and when one fails the goodbye waits behind whatever is being written.
+const SILENCE: Duration = PING.saturating_mul(2);
 /// For short requests to end, once the phone knows that there will be no more.
 pub(crate) const GRACE: Duration = Duration::from_secs(10);
 
@@ -48,7 +52,7 @@ pub enum SessionError {
     Away,
     /// Also when the phone stopped answering, or left without saying goodbye.
     #[error("the session was lost")]
-    Lost(#[source] hyper::Error),
+    Lost(#[source] Option<hyper::Error>),
 }
 
 /// What the computer decides about a connection that is open.
@@ -61,10 +65,11 @@ pub(crate) enum Order {
 }
 
 /// Until the phone leaves, an order ends it, or it is lost. Whatever a handler was doing for the
-/// connection ends with it.
+/// connection ends with it. `heard` is told whenever something arrives.
 pub(crate) async fn serve<S, A, F>(
     stream: S,
     requests_at_once: u32,
+    heard: Arc<Notify>,
     mut orders: watch::Receiver<Order>,
     answer: A,
 ) -> Result<(), SessionError>
@@ -73,6 +78,14 @@ where
     A: Fn(Request<Incoming>) -> F,
     F: Future<Output = Answer> + Send + 'static,
 {
+    let hears = Arc::clone(&heard);
+    let stream = InspectReader::new(stream, move |bytes: &[u8]| {
+        if !bytes.is_empty() {
+            hears.notify_waiters();
+        }
+    });
+    let silence = async { while timeout(SILENCE, heard.notified()).await.is_ok() {} };
+    let mut silence = pin!(silence);
     let service = service_fn(|request| {
         let answer = answer(request);
         async { Ok::<_, Infallible>(answer.await) }
@@ -100,9 +113,10 @@ where
             ended = connection.as_mut() => return match ended {
                 // The computer wanted its end: how the phone hung up does not matter.
                 Err(_) if limit.is_some() => Ok(()),
-                ended => ended.map_err(SessionError::Lost),
+                ended => ended.map_err(|error| SessionError::Lost(Some(error))),
             },
             Ok(()) = orders.changed() => {}
+            () = silence.as_mut() => return Err(SessionError::Lost(None)),
             () = sleep_until(limit.unwrap_or_else(Instant::now)), if limit.is_some() => {
                 return Ok(());
             }

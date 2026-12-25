@@ -288,15 +288,20 @@ internal data class LinkHelloDto(
 )
 
 // Bytes are unpadded base64url. The requests have no defaults: a field equal to its default would not be sent.
+// They carry proofs and keys, so they do not print what they hold.
 
 @Serializable
 internal data class PairStartDto(val protocol: Int, val seal: String)
 
 @Serializable
-internal data class PairChallengeDto(val nonce: String? = null, val proof: String? = null)
+internal data class PairChallengeDto(val nonce: String? = null, val proof: String? = null) {
+  override fun toString() = "PairChallengeDto"
+}
 
 @Serializable
-internal data class PairFinishDto(val nonce: String, val proof: String, val name: String)
+internal data class PairFinishDto(val nonce: String, val proof: String, val name: String) {
+  override fun toString() = "PairFinishDto"
+}
 
 @Serializable
 internal data class LinkGrantDto(
@@ -305,4 +310,6 @@ internal data class LinkGrantDto(
   @SerialName("library_id") val libraryId: String? = null,
   val name: String? = null,
   @SerialName("discovery_key") val discoveryKey: String? = null,
-)
+) {
+  override fun toString() = "LinkGrantDto"
+}

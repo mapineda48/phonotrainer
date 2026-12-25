@@ -3,11 +3,13 @@ package com.mapineda48.phonotrainer.core.network.link
 import com.mapineda48.phonotrainer.core.common.di.ApplicationScope
 import com.mapineda48.phonotrainer.core.common.di.IoDispatcher
 import com.mapineda48.phonotrainer.core.common.log.PhonoLog
+import com.mapineda48.phonotrainer.core.network.api.LinkFailure
 import com.mapineda48.phonotrainer.core.network.api.LinkOffer
 import com.mapineda48.phonotrainer.core.network.api.LinkSessions
 import com.mapineda48.phonotrainer.core.network.api.LinkState
 import com.mapineda48.phonotrainer.core.network.api.LinkTransport
 import com.mapineda48.phonotrainer.core.network.api.LinkedComputer
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
@@ -39,15 +41,20 @@ internal class DefaultLinkSessions @Inject constructor(
   private val currentSession = MutableStateFlow<CarriedSession?>(null)
   private val deciding = Mutex()
 
+  /** How many times everything was closed: a session that was being opened then belongs to the past. */
+  private val closings = AtomicInteger()
+
   override val current: StateFlow<CarriedSession?> = currentSession.asStateFlow()
 
-  override suspend fun connect(transport: LinkTransport, computer: LinkedComputer): LinkOffer =
-    when (val attempt = opener.open(transport, computer)) {
+  override suspend fun connect(transport: LinkTransport, computer: LinkedComputer): LinkOffer {
+    val closingsBefore = closings.get()
+    return when (val attempt = opener.open(transport, computer)) {
       is LinkAttempt.Failed -> LinkOffer.Failed(attempt.reason)
-      is LinkAttempt.Opened -> decide(attempt.session)
+      is LinkAttempt.Opened -> decide(attempt.session, closingsBefore)
     }
+  }
 
-  private suspend fun decide(session: CarriedSession): LinkOffer {
+  private suspend fun decide(session: CarriedSession, closingsBefore: Int): LinkOffer {
     var kept = false
     try {
       return deciding.withLock {
@@ -55,9 +62,10 @@ internal class DefaultLinkSessions @Inject constructor(
         if (old != null && isBetter(old, session) && old.answers()) {
           LinkOffer.Unneeded
         } else {
-          kept = true
           put(session, old)
-          LinkOffer.Current(session)
+          // Looked at after it is the current one: close() counts first, so one of the two sees the other.
+          kept = closings.get() == closingsBefore
+          if (kept) LinkOffer.Current(session) else LinkOffer.Failed(LinkFailure.HUNG_UP)
         }
       }
     } finally {
@@ -93,6 +101,7 @@ internal class DefaultLinkSessions @Inject constructor(
   }
 
   override fun close() {
+    closings.incrementAndGet()
     currentSession.value?.close()
   }
 }

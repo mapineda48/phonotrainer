@@ -145,9 +145,12 @@ Computer (TLS server, HTTP server)                       Phone (TLS client, HTTP
 
 - `transport` is `usb`, `wifi` or `remote`. It is there for the screen and for the rule about
   large files; nothing else may depend on it.
-- Both sides send an HTTP/2 PING every 5 s while the phone's application is on screen, and give the
-  session up after 5 s without an answer. A pulled cable is therefore noticed in 10 s at most, and
-  at once if the system reports it.
+- Both sides send an HTTP/2 PING every 5 s and give the session up after 5 s without an answer. A
+  pulled cable is therefore noticed in 10 s at most, and at once if the system reports it.
+- The PINGs are not enough by themselves: they begin with HTTP/2, not with TLS, and their failure
+  waits behind whatever is being written. So the computer also ends a session from which nothing has
+  arrived in 10 s, counted from the end of the handshake. The phone waits 15 s for `hello`, because the
+  computer may take 10 to learn that the session before was dead (3.5, rule 4).
 
 ### 3.4 What changes in the application protocol
 
@@ -234,6 +237,10 @@ person sees:
 2. Both screens then show the **same six digits**, and the person confirms on the computer, next to
    the name of the phone. This tells the computer which phone it is, even if somebody photographed
    the code and was faster.
+3. If the code was **typed**, the person confirms on the phone too. The QR code carries the key of the
+   computer and a typed code does not: somebody who photographed it can answer the phone with a valid
+   proof, while the computer on the desk sees nothing. Its screen, still without digits, is what
+   gives them away.
 
 Pairing works over USB and Wi-Fi, never through ngrok: whoever pairs has to be there. While its window
 is open the computer looks for the phone over USB and on the current network; if that network is not
@@ -275,7 +282,8 @@ the two routes below and nothing else
 { "nonce": nonce_c,
   "proof": HMAC(Kproof, "c" | T) }  ---->
                                                          wrong proof: closes, says so
-                                                         shows the six digits
+                                                         shows the six digits; typed: asks "Does
+                                                         the computer show 482 913?"
                                                   <----  POST /api/phone/pair/finish
                                                          { "nonce": nonce_p,
                                                            "proof": HMAC(Kproof, "p" | T | nonce_p),
@@ -289,6 +297,8 @@ stores the phone
 { "device_id", "computer_id",
   "library_id", "name",
   "discovery_key": 32 random bytes }  ---->
+                                                         typed: waits for the yes (60 s at most);
+                                                         without it, closes and keeps nothing
                                                          stores the computer
 closes; the next connection is an
 ordinary session
@@ -310,7 +320,13 @@ Six digits: the first 4 bytes of `HMAC(Kproof, "n" | T | nonce_p)` as a big-endi
   give them away, and digits are few: if they saw `nonce_p` before choosing the nonce they send to the
   phone, they would try a million of them until both screens showed the same number. Sealed, each side
   has to choose blindly. The limit of 5 starts closes the other half: starting again and again with
-  the computer until its digits happen to match. What is left is 5 chances in a million.
+  the computer until its digits happen to match. What is left is 5 chances in a million **each time
+  the phone opens its seal**, so it does that once: after sending `/pair/finish`, whatever the answer,
+  that phone needs another code. Before that it may try again with the same one.
+- **The name of the phone** is chosen by whoever is at the other end, after knowing the digits, and it is
+  shown next to them. It has at most 60 characters, nothing invisible, and never six digits: a name
+  with six or more loses them all. A name that is left empty is refused, so the phone sends its model
+  when its name is only digits.
 - If somebody else used a photographed code first, the computer shows their name and digits while
   the owner's phone says "This code was already used" and shows none. The owner cancels.
 - A phone that is stored but never opens an ordinary session within 10 minutes is removed.
@@ -458,11 +474,15 @@ key = the discovery_key of that pairing, or Kprobe while pairing
    if it has seen the nonce, it **says nothing**.
 3. If one fits, it answers with the port where it is listening. Now it also knows which computer is
    about to call, and so which pin to demand.
+   The computer takes **one answer to each probe**, the first that fits: a copy of it sent from another
+   address is worth nothing.
 4. The computer dials the address that answered. The phone accepts connections only from an address
    it has answered in the last 10 s, and starts TLS.
 
 The tag is a filter, not the authentication. Whoever forged one would only get as far as a TLS
-handshake they cannot complete.
+handshake they cannot complete. While pairing it is more than that: there the computer accepts keys it
+does not know, so the tag is what keeps strangers from using up the five starts of a code. At most 8
+connections are open for a pairing.
 
 **What others on the network learn**: that a computer sends a small datagram on port 45317 every few
 seconds, and that something answered. No name, no version, no identifier that repeats: the nonce
@@ -535,8 +555,8 @@ HTTPS endpoint [34].
 3. `hello` gives the phone the domain, inside a session over USB or Wi-Fi. It is never typed on the phone.
 4. Away from home, after 15 s without a session and with the application on screen, the phone opens
    `wss://<domain>/link`. Header `X-Link`: base64url of a probe as in 6.1, but with `0x03` in place
-   of `0x01`, so that one heard on a Wi-Fi network does not serve here. The computer answers `404`
-   if it does not fit a paired phone.
+   of `0x01`, so that one heard on a Wi-Fi network does not serve here. The rules of 6.1 apply to it:
+   an hour at most, and once. The computer answers `404` if it does not fit a paired phone.
 5. Binary messages, joined, are the stream. TLS as in 3.2 starts on it. Any other path gets `404`.
 
 **The crate**: `ngrok` 0.19.1 of 2026-11-13, MIT or Apache-2.0, compatible with our license, and
@@ -605,7 +625,7 @@ check: the application is open there, this Wi-Fi is the same, or the cable.
 | **ngrok, or someone who reads its traffic** | See when, how much, from which addresses; cut the service | Read or change anything; pose as either side | The pattern of use |
 | **Someone who finds the ngrok address** | Open connections and use up the monthly quota | Get past the `X-Link` header or the handshake | The remote way stops until next month. USB and Wi-Fi go on |
 | **Someone on the same Wi-Fi** | See that something broadcasts; see sizes; interfere | Know whose it is; read; pair | |
-| **Someone who photographs the pairing code** | Try to be faster, or to sit in the middle, within 2 minutes, on the same network | Pair without the owner confirming someone else's digits; make both screens agree (5 chances in a million) | A person who confirms without looking |
+| **Someone who photographs the pairing code** | Try to be faster, or to sit in the middle, within 2 minutes, on the same network | Pair without the owner confirming someone else's digits; make both screens agree (5 chances in a million); pose as the computer without the owner confirming that both screens agree | A person who confirms without looking |
 | **Somebody else's computer or charger** | Get tethering if the owner turns it on for them | Get an answer from the application | Whatever tethering itself gives |
 | **A stolen phone** | Unlocked: everything the application shows, and new requests | Take the key to another device | Until it is removed on the computer |
 | **A malicious program on the computer**, same user | Read the key and the token from the store and pose as the computer | – | **Not defended.** That program can read the library directly |

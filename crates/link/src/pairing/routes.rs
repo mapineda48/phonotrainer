@@ -22,6 +22,8 @@ use crate::{
 
 const CONFIRM_WITHIN: Duration = Duration::from_secs(60);
 const LONGEST_NAME: usize = 60;
+/// Of the number that both screens show.
+const DIGITS: usize = 6;
 
 impl Shared {
     /// All there is for a phone that nobody knows yet.
@@ -164,8 +166,9 @@ impl<'de, const N: usize> Deserialize<'de> for Base64<N> {
     }
 }
 
-/// The name of a phone goes next to the digits, so it must not be able to move or to hide
-/// anything (`android/docs/server-contract.md`, 2.3): no `Cc`, `Cf`, `Zl` nor `Zp`. Nothing if
+/// The name of a phone goes next to the digits, and whoever chose it already knew them. So it must
+/// not be able to move or to hide anything (`android/docs/server-contract.md`, 2.3): no `Cc`, `Cf`,
+/// `Zl` nor `Zp`. Nor to pass for the digits: with as many as they are, it loses them all. Nothing if
 /// there is no name left, or if it is too long.
 fn clean(name: &str) -> Option<String> {
     /// The categories `Cf`, `Zl` and `Zp` of Unicode 15.1.
@@ -192,9 +195,16 @@ fn clean(name: &str) -> Option<String> {
         '\u{e0001}'..='\u{e0001}',
         '\u{e0020}'..='\u{e007f}',
     ];
-    let is_invisible = |c: &char| c.is_control() || INVISIBLE.iter().any(|range| range.contains(c));
-    let visible: String = name.chars().filter(|c| !is_invisible(c)).collect();
-    let name = visible.trim();
+    /// Letters and symbols for Unicode, and nothing for the eye.
+    const BLANK: [char; 5] = ['\u{115f}', '\u{1160}', '\u{2800}', '\u{3164}', '\u{ffa0}'];
+    let is_seen = |c: &char| {
+        !c.is_control() && !BLANK.contains(c) && !INVISIBLE.iter().any(|range| range.contains(c))
+    };
+    let mut name: String = name.chars().filter(is_seen).collect();
+    if name.chars().filter(|c| c.is_numeric()).count() >= DIGITS {
+        name.retain(|c| !c.is_numeric());
+    }
+    let name = name.trim();
     (1..=LONGEST_NAME)
         .contains(&name.chars().count())
         .then(|| name.to_owned())
@@ -212,6 +222,11 @@ mod tests {
             ("\u{202e}9 lexiP\u{2069}\u{200b}", Some("9 lexiP")),
             ("one\u{2028}two\u{2029}three\0", Some("onetwothree")),
             ("\u{200b}\u{feff} \t", None),
+            ("\u{3164}\u{2800}", None),
+            ("Redmi Note 12 (2023)", Some("Redmi Note  ()")),
+            ("Galaxy S25 5G", Some("Galaxy S25 5G")),
+            ("482 913", None),
+            ("Shows 482 913?", Some("Shows  ?")),
             ("", None),
         ] {
             assert_eq!(clean(name).as_deref(), expected, "{name:?}");
@@ -225,12 +240,13 @@ mod tests {
 
     #[test]
     fn the_invisible_characters_are_as_many_as_in_unicode() {
-        // Of `Cf`, according to the `unicodedata` of Python. The separators count as spaces.
+        // Of `Cf`, according to the `unicodedata` of Python, and five that are blank. The
+        // separators count as spaces.
         let removed = (0x80..=0x10_ffff_u32)
             .filter_map(char::from_u32)
             .filter(|c| !c.is_control() && !c.is_whitespace())
             .filter(|c| clean(&format!("a{c}")).as_deref() == Some("a"))
             .count();
-        assert_eq!(removed, 170);
+        assert_eq!(removed, 170 + 5);
     }
 }
