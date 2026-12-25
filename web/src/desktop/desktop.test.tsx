@@ -17,7 +17,7 @@ const inUse: LibraryInfo = {
   problem: { code: "library_in_use", message: "Another PhonoTrainer has it open.", components: [] },
 };
 
-const component = (id: string, state: Component["state"], size = 1024 ** 2): Component => ({
+const component = (id: string, state: Component["state"], size = 1024 ** 2, needed = true): Component => ({
   id,
   name: id,
   purpose: `What ${id} is for.`,
@@ -25,6 +25,7 @@ const component = (id: string, state: Component["state"], size = 1024 ** 2): Com
   version: "1",
   license: "MIT",
   source: "example.org",
+  needed,
   state,
 });
 
@@ -81,6 +82,7 @@ describe("Components", () => {
           component("ffmpeg", { is: "own" }),
           component("whisper", { is: "missing" }, 3 * 1024 ** 2),
           component("phones", { is: "failed", code: "connection", message: "The download was cut." }),
+          component("whisper-large", { is: "missing" }, 1024 ** 3, false),
         ];
       }
       if (command === "install_components" || command === "cancel_component") asked(command, args);
@@ -92,7 +94,7 @@ describe("Components", () => {
     expect(within(await row("phones")).getByText("The download was cut.")).toBeInTheDocument();
     await expectNoAxeViolations(container);
 
-    await userEvent.click(screen.getByRole("button", { name: "Install the 2 that are missing (4.0 MB)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Install what an analysis needs (4.0 MB)" }));
     expect(asked).toHaveBeenLastCalledWith("install_components", { ids: ["whisper", "phones"] });
     await userEvent.click(screen.getByRole("button", { name: "Install phones" }));
     expect(asked).toHaveBeenLastCalledWith("install_components", { ids: ["phones"] });

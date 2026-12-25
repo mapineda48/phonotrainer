@@ -9,14 +9,18 @@ use std::{
     thread,
 };
 
+use pt_app::library::Needs;
 use pt_assets::{
     Asset, AssetError, Platform, Store,
     catalog::{self, MODELS, TOOLS},
 };
-use pt_domain::ports::Monitor;
+use pt_domain::{job::AnalysisOptions, ports::Monitor};
 use serde::Serialize;
 
-use crate::{equipment::has_own_or_managed, state::lock};
+use crate::{
+    equipment::{has_own_or_managed, missing},
+    state::lock,
+};
 
 /// One component, for the interface to explain and offer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -33,6 +37,9 @@ pub(crate) struct ComponentView {
     license: &'static str,
     /// Where it comes from, for whoever wants to know more.
     source: &'static str,
+    /// An analysis with the usual options cannot be made without it. There are models that only
+    /// other options use.
+    needed: bool,
     state: ComponentState,
 }
 
@@ -129,6 +136,11 @@ impl Components {
     /// Those that exist for this computer.
     pub(crate) fn list(&self) -> Vec<ComponentView> {
         let states = lock(&self.work).states.clone();
+        let usual = Needs {
+            options: &AnalysisOptions::default(),
+            download: true,
+        };
+        let needed = missing(&self.store, &usual);
         TOOLS
             .iter()
             .chain(MODELS)
@@ -141,6 +153,7 @@ impl Components {
                 version: asset.version,
                 license: asset.license,
                 source: asset.source,
+                needed: needed.iter().any(|component| component.id == asset.id),
                 state: match states.get(asset.id) {
                     Some(state) => *state,
                     None if self.store.installed(asset).is_some() => ComponentState::Installed,

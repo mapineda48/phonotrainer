@@ -122,7 +122,7 @@ describe("NewAnalysisPage", () => {
     vi.mocked(api.createJob).mockImplementation(real.createJob);
     const model = {
       id: "whisper-small", name: "Whisper small", purpose: "Writes down the words.",
-      size: 487601967, version: "1", license: "MIT", source: "example.org",
+      size: 487601967, version: "1", license: "MIT", source: "example.org", needed: true,
     };
     const asked = vi.fn();
     insideDesktop((command, args) => {
@@ -168,7 +168,7 @@ describe("NewAnalysisPage", () => {
     });
     act(() => jobs.socket.push({ type: "job", job: blocked }));
     expect(await screen.findByText("Windows did not let a tool run.")).toBeInTheDocument();
-    expect(screen.getByText(/you do not need to lower the protection/)).toBeInTheDocument();
+    expect(screen.getByText(/You do not need to lower the protection/)).toBeInTheDocument();
 
     vi.mocked(api.rerunJob).mockResolvedValue({ ...waiting, id: "again" });
     await userEvent.click(screen.getByRole("button", { name: "Run it again" }));

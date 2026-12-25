@@ -29,7 +29,7 @@ function Missing({ ids, title }: { ids: readonly string[]; title: string }) {
   return (
     <Notice tone="caution" title={title} live>
       <p>It needs components that are not installed yet. They are downloaded once and stay on this computer.</p>
-      <ComponentList components={needed} />
+      <ComponentList components={needed} needed={needed} />
     </Notice>
   );
 }

@@ -57,7 +57,7 @@ fn js_runtime(store: &Store) -> Option<JsRuntime> {
 }
 
 /// What has to be installed before a job with these needs.
-fn missing(store: &Store, needs: &Needs<'_>) -> Vec<Component> {
+pub(crate) fn missing(store: &Store, needs: &Needs<'_>) -> Vec<Component> {
     let mut missing: Vec<&Asset> = Vec::new();
     let mut need = |is_there: bool, asset: Option<&'static Asset>| {
         if !is_there {

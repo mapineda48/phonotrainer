@@ -69,9 +69,9 @@ describe("pipeline steps", () => {
 
   it("a job that stopped marks the step it stopped in", () => {
     const failed = jobAt("transcribe", null, { status: "error" });
-    expect(statuses(failed)).toMatchObject({ extract: "done", transcribe: "failed", phones: "pending" });
+    expect(statuses(failed)).toMatchObject({ extract: "done", transcribe: "failed", phones: "unreached" });
     const cancelled = { ...queued, status: "cancelled" as const, queue_position: null };
-    expect(statuses(cancelled)).toMatchObject({ extract: "cancelled", transcribe: "pending" });
+    expect(statuses(cancelled)).toMatchObject({ extract: "cancelled", transcribe: "unreached" });
   });
 
   it("a finished job has every step done", () => {

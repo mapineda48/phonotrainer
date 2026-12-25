@@ -17,6 +17,7 @@ const STEP_STATUS: Record<StepStatus, { icon: LucideIcon; text: string }> = {
   done: { icon: Check, text: "done" },
   current: { icon: LoaderCircle, text: "in progress" },
   pending: { icon: Circle, text: "next" },
+  unreached: { icon: Circle, text: "not reached" },
   skipped: { icon: SkipForward, text: "skipped" },
   failed: { icon: X, text: "failed" },
   cancelled: { icon: CircleSlash, text: "cancelled" },
@@ -84,13 +85,13 @@ export function JobStepper({ job, className }: Props) {
                   "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold",
                   step.status === "done" && "bg-ink text-page",
                   step.status === "current" && "bg-surface text-ink shadow-[inset_0_0_0_2px_var(--ink)]",
-                  (step.status === "pending" || step.status === "skipped") &&
+                  ["pending", "unreached", "skipped"].includes(step.status) &&
                     "bg-surface text-ink-muted shadow-[inset_0_0_0_1px_var(--line-strong)]",
                   (step.status === "failed" || step.status === "cancelled") &&
                     "bg-surface text-ink shadow-[inset_0_0_0_2px_var(--critical)]",
                 )}
               >
-                {step.status === "pending" ? (
+                {step.status === "pending" || step.status === "unreached" ? (
                   index + 1
                 ) : (
                   <Icon size={16} className={cn(isCurrent && "motion-ok:animate-spin")} />

@@ -7,7 +7,7 @@ import type { Job } from "../types";
 
 export type StepKey = "download" | "extract" | "separate" | "transcribe" | "phones" | "save";
 
-export type StepStatus = "done" | "current" | "pending" | "skipped" | "failed" | "cancelled";
+export type StepStatus = "done" | "current" | "pending" | "unreached" | "skipped" | "failed" | "cancelled";
 
 export interface Step {
   key: StepKey;
@@ -70,9 +70,9 @@ export function jobSteps(job: Job): Step[] {
     const step = { key, label: LABEL[key], teaches: TEACHES[key] };
     if (key === "separate" && skipped) return { ...step, status: "skipped", detail: skipped };
     if (job.status === "done") return { ...step, status: "done" };
-    if (job.status === "queued" || index > reached) return { ...step, status: "pending" };
-    if (index < reached) return { ...step, status: "done" };
     const stopped = STOPPED[job.status];
+    if (job.status === "queued" || index > reached) return { ...step, status: stopped ? "unreached" : "pending" };
+    if (index < reached) return { ...step, status: "done" };
     if (stopped) return { ...step, status: stopped };
     const fraction = job.progress?.fraction;
     // the last step groups several stages, whose fractions would go back to zero

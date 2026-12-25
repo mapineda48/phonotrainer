@@ -11,6 +11,9 @@ const DAYS_KEPT: usize = 7;
 /// of this computer: nothing sends them anywhere.
 pub(crate) fn start(folder: &Path) {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    // It looks for old files before it makes the folder, and complains on the console. If the folder
+    // cannot be made, neither can the file, which is told below.
+    let _ = std::fs::create_dir_all(folder);
     let file = RollingFileAppender::builder()
         .rotation(Rotation::DAILY)
         .filename_prefix("phonotrainer")

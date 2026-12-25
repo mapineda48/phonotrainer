@@ -65,7 +65,12 @@ size: number, version: string, license: string,
 /**
  * Where it comes from, for whoever wants to know more.
  */
-source: string, state: ComponentState, };
+source: string,
+/**
+ * An analysis with the usual options cannot be made without it. There are models that only
+ * other options use.
+ */
+needed: boolean, state: ComponentState, };
 
 export type ComponentState = { "is": "missing" } | { "is": "installed" } | { "is": "own" } | { "is": "waiting" } | { "is": "installing", percent: number, } | { "is": "failed", code: InstallFailure, message: string, };
 

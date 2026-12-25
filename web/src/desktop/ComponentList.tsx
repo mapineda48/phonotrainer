@@ -21,9 +21,15 @@ const STATE: Record<Component["state"]["is"], { icon: LucideIcon; text: string; 
 export const isMissing = ({ state }: Component): boolean => state.is === "missing" || state.is === "failed";
 export const isReady = ({ state }: Component): boolean => state.is === "installed" || state.is === "own";
 
-export function ComponentList({ components }: { components: readonly Component[] }) {
+interface Props {
+  components: readonly Component[];
+  /** Those that one button installs together. */
+  needed: readonly Component[];
+}
+
+export function ComponentList({ components, needed }: Props) {
   const [problem, setProblem] = useState<string | null>(null);
-  const missing = components.filter(isMissing);
+  const missing = needed.filter(isMissing);
   const size = missing.reduce((total, component) => total + component.size, 0);
 
   const ask = (request: Promise<void>) => {
@@ -44,7 +50,7 @@ export function ComponentList({ components }: { components: readonly Component[]
           className="w-fit"
           onPress={() => ask(api.installComponents(missing.map((component) => component.id)))}
         >
-          {`Install the ${missing.length} that are missing (${fmtBytes(size)})`}
+          {`Install what an analysis needs (${fmtBytes(size)})`}
         </Button>
       )}
       <ul className="flex flex-col divide-y divide-line">

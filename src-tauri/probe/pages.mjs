@@ -2,9 +2,9 @@
 //
 //   node src-tauri/probe/pages.mjs --media <folder> --out <folder>
 //
-// It ends in an analysis of the one-hour sample, whose data this script makes up.
+// It ends in an analysis of the one-hour sample, in a library this script makes up.
 
-import { writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { launch, options, sleep } from "./app.mjs";
@@ -47,16 +47,24 @@ const analysis = {
   segments,
   summary: { phenomena_counts: { flapping: 3 }, metrics: null },
 };
-const job = {
-  id: JOBS.long, source: "one-hour.mp4", status: "done", options: {}, created: "2026-01-01T00:00:00", started: null, finished: null,
-  error: null, imported: false, result_dir: "", percent: 100, last_message: null, has_analysis: true, has_audio: true,
-  has_dialogue_audio: false, has_report: false, has_review: false, has_media: true, is_video: true, meta: analysis.meta,
-  summary: { segments: 3, words: 9, duration: 3600, phenomena_counts: { flapping: 3 } }, progress: [],
+
+// As the earlier application wrote it.
+const record = {
+  id: JOBS.long, source: "one-hour.mp4", status: "done", options: {}, created: "2026-01-01T00:00:00+00:00",
+  media_path: path.resolve(args.media, JOBS.long, "media.mp4"), meta: analysis.meta,
+  summary: { segments: 3, words: 9, duration: 3600, phenomena_counts: { flapping: 3 } },
 };
+const data = path.resolve(args.out, "data");
+const folder = path.join(data, "library", JOBS.long);
+rmSync(data, { recursive: true, force: true });
+mkdirSync(folder, { recursive: true });
+writeFileSync(path.join(folder, "job.json"), JSON.stringify(record));
+writeFileSync(path.join(folder, "analysis.json"), JSON.stringify(analysis));
+linkSync(path.resolve(args.media, JOBS.long, "audio.wav"), path.join(folder, "audio.wav"));
 
 /* ---- the run ---------------------------------------------------------------------------- */
 
-const app = await launch(args);
+const app = await launch({ ...args, media: "" });
 const report = {};
 const look = async (name) => {
   const text = await app.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 300));
@@ -77,7 +85,7 @@ try {
       secureContext: window.isSecureContext,
       microphone: typeof navigator.mediaDevices?.getUserMedia,
       appInfo: await outcome(invoke("app_info")),
-      commandError: await outcome(invoke("probe_jobs", { jobs: [] })),
+      commandError: await outcome(invoke("cancel_job", { id: "20000101-000000-0000" })),
       // Neither is in the capability: both must be refused.
       emit: await outcome(invoke("plugin:event|emit", { event: "jobs", payload: null })),
       title: await outcome(invoke("plugin:window|set_title", { label: "main", value: "x" })),
@@ -90,14 +98,6 @@ try {
   report.bridge.afterLeaving = await app.evaluate(() => window.location.href);
   app.problems(); // the refusals just provoked
 
-  await app.send("Fetch.enable", { patterns: [{ urlPattern: `*/api/jobs/${job.id}/analysis` }] });
-  app.on("Fetch.requestPaused", ({ requestId }) =>
-    app.send("Fetch.fulfillRequest", {
-      requestId,
-      responseCode: 200,
-      responseHeaders: [{ name: "Content-Type", value: "application/json" }],
-      body: Buffer.from(JSON.stringify(analysis)).toString("base64"),
-    }));
   for (const [name, route] of Object.entries(PAGES)) {
     await app.open(route);
     await sleep(2500);
@@ -107,9 +107,7 @@ try {
   await sleep(500);
   await look("settings-end");
 
-  await app.open(`/analysis/${job.id}`);
-  await sleep(1000);
-  await app.evaluate((jobs) => window.__TAURI_INTERNALS__.invoke("probe_jobs", { jobs }), [job]);
+  await app.open(`/analysis/${JOBS.long}`);
   await sleep(4000);
   await look("analysis");
   // Use it: open the video, loop a word half an hour in, at half speed.

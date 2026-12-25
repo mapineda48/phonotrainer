@@ -32,20 +32,25 @@ export function options(extra = {}) {
   return values;
 }
 
-export async function launch({ exe, media, out, port, cap, bypassCsp = false }) {
+/** `again` keeps the profile and the data of the last run, as when the user comes back. `env` is
+ *  what src/probe/mod.rs reads. */
+export async function launch({ exe, media, out, port, cap, bypassCsp = false, again = false, env = {} }) {
   // A profile of its own: the settings of whoever runs this stay as they are.
   const profile = path.resolve(out, "webview");
-  rmSync(profile, { recursive: true, force: true });
+  const data = path.resolve(out, "data");
+  if (!again) rmSync(profile, { recursive: true, force: true });
   const child = spawn(exe, [], {
     env: {
       ...process.env,
       WEBVIEW2_USER_DATA_FOLDER: profile,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
         `--remote-debugging-port=${port} --disable-backgrounding-occluded-windows --disable-renderer-backgrounding`,
-      PHONOTRAINER_PROBE_MEDIA: path.resolve(media),
+      PHONOTRAINER_PROBE_DATA: data,
+      ...(media ? { PHONOTRAINER_PROBE_MEDIA: path.resolve(media) } : {}),
       RUST_LOG: "phonotrainer_desktop=debug",
       NO_COLOR: "1",
       ...(cap ? { PHONOTRAINER_PROBE_CAP: String(cap) } : {}),
+      ...env,
     },
     stdio: ["ignore", "inherit", "pipe"],
   });
@@ -68,6 +73,15 @@ export async function launch({ exe, media, out, port, cap, bypassCsp = false }) 
       close: async () => {
         page.disconnect();
         return close();
+      },
+      /** As if the computer had been turned off. */
+      kill: async () => {
+        page.disconnect();
+        await run("taskkill", ["/PID", String(child.pid), "/T", "/F"]).catch(() => undefined);
+        await exited;
+        // The web view takes a moment to follow, and the next run would talk to it.
+        const answers = () => fetch(`http://127.0.0.1:${port}/json`).then(() => true, () => false);
+        await waitUntil("the web view to end", async () => !(await answers()));
       },
       /** What the media protocol answered since the last call. */
       mediaLog() {
@@ -113,8 +127,13 @@ async function connect(url, { bypassCsp }) {
       else resolve(message.result);
     } else for (const listener of listeners.get(message.method) ?? []) listener(message.params);
   };
+  socket.onclose = () => {
+    for (const { reject } of pending.values()) reject(new Error("the page is gone"));
+    pending.clear();
+  };
   const send = (method, params = {}) =>
     new Promise((resolve, reject) => {
+      if (socket.readyState !== WebSocket.OPEN) return reject(new Error("the page is gone"));
       last += 1;
       pending.set(last, { resolve, reject });
       socket.send(JSON.stringify({ id: last, method, params }));
@@ -157,11 +176,49 @@ async function connect(url, { bypassCsp }) {
       await evaluate((to) => void (window.location.href = to), route);
       await loaded;
     },
+    /** A click of the mouse on the first element that has this text, or this label. */
+    async click(text, selector = "button, a, [role=menuitem], [role=tab], [role=option]") {
+      const place = await waitUntil(`“${text}” to click`, () =>
+        evaluate(
+          (wanted, among) => {
+            const named = (e) => [e.getAttribute("aria-label"), e.textContent.trim()].includes(wanted);
+            const found = [...document.querySelectorAll(among)].find((e) => named(e) && !e.disabled);
+            if (!found) return null;
+            found.scrollIntoView({ block: "center" });
+            const { x, y, width, height } = found.getBoundingClientRect();
+            const at = { x: x + width / 2, y: y + height / 2 };
+            // what lies on top would get the click
+            const top = document.elementFromPoint(at.x, at.y);
+            return found.contains(top) || top?.contains(found) ? at : null;
+          },
+          text,
+          selector,
+        ));
+      for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) {
+        await send("Input.dispatchMouseEvent", { type, ...place, button: "left", clickCount: 1 });
+      }
+      await sleep(150);
+    },
+    type: (text) => send("Input.insertText", { text }),
+    /** Waits for a text on the page, or for it to go away. */
+    see: (text) => waitUntil(`“${text}”`, () => evaluate((t) => document.body.innerText.includes(t), text)),
+    notSee: (text) => waitUntil(`no “${text}”`, () => evaluate((t) => !document.body.innerText.includes(t), text)),
+    waitUntil,
     async screenshot(file) {
       const { data } = await send("Page.captureScreenshot", { format: "png" });
       writeFileSync(file, Buffer.from(data, "base64"));
     },
   };
+}
+
+async function waitUntil(what, ask, seconds = 30) {
+  const end = Date.now() + seconds * 1000;
+  for (;;) {
+    const answer = await ask();
+    if (answer) return answer;
+    if (Date.now() > end) throw new Error(`waited ${seconds} s for ${what}`);
+    await sleep(50);
+  }
 }
 
 /** Private megabytes of the application and of each kind of web view process. */

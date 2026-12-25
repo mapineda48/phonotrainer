@@ -103,7 +103,7 @@ function ComponentsCard() {
       title="Components"
       description="The tools and models that analyze a clip. They are downloaded from their makers when you ask, and work on this computer only."
     >
-      <ComponentList components={components} />
+      <ComponentList components={components} needed={components.filter((component) => component.needed)} />
     </Card>
   );
 }
