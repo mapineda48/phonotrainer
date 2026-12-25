@@ -1,9 +1,12 @@
 //! The link with the phone. `docs/phone-link.md` is its specification.
 //!
-//! The shell opens the list of phones ([`Devices`]) and, with it, the [`Link`]. A transport brings
-//! streams of bytes and hands each one to [`Link::serve`]; what the phone asks for beyond the
-//! session itself goes to the [`Routes`] that the shell chose. [`Link::pair`] pairs another phone.
-//! No socket is opened here.
+//! The shell opens the list of phones ([`Devices`]), with it the [`Link`], and with that the
+//! [`Supervisor`], which finds the phones, calls them, and says what the window shows. What a phone
+//! asks for beyond the session itself goes to the [`Routes`] that the shell chose.
+//! [`Supervisor::pair`] pairs another phone.
+//!
+//! The computer never listens. Whoever brings a stream of bytes in some other way hands it to
+//! [`Link::serve`].
 
 mod answer;
 mod devices;
