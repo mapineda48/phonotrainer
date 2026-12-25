@@ -1,7 +1,7 @@
 //! ONNX Runtime: loading a network, running it, and stopping either halfway.
 
 use std::{
-    path::Path,
+    path::{self, Path},
     sync::{
         Mutex, OnceLock, PoisonError,
         mpsc::{self, RecvTimeoutError},
@@ -187,6 +187,8 @@ fn find_gpu<'a>(environment: &'a Environment, provider: &Path) -> ort::Result<De
     if let Some(gpu) = find() {
         return Ok(gpu);
     }
+    // ONNX Runtime looks for a relative path next to the executable, not in the current folder.
+    let provider = path::absolute(provider).map_err(ort::Error::wrap)?;
     environment.register_ep_library("webgpu", provider)?;
     find().ok_or_else(|| ort::Error::new("there is no GPU"))
 }
