@@ -97,11 +97,11 @@ pub enum LibraryError {
     Storage(#[from] io::Error),
 }
 
-/// An open workspace. Dropping it stops what is running, which the next opening finds
-/// interrupted, and waits until the engine at work notices.
+/// An open workspace. Dropping it closes it.
 pub struct Library {
     shared: Arc<Shared>,
-    queue: Option<JoinHandle<()>>,
+    /// Until it closes.
+    queue: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl fmt::Debug for Library {
@@ -147,8 +147,28 @@ impl Library {
         })?;
         Ok(Self {
             shared,
-            queue: Some(queue),
+            queue: Mutex::new(Some(queue)),
         })
+    }
+
+    /// Stops what is running, which the next opening finds interrupted, waits until the engine at
+    /// work notices, and lets go of the engines. Nothing runs from then on. For a process that ends
+    /// without dropping its values.
+    pub fn close(&self) {
+        {
+            // Under the lock, or the thread could miss it between looking and going to sleep.
+            let _state = lock(&self.shared.state);
+            self.shared.closing.store(true, Ordering::Relaxed);
+        }
+        self.shared.work.notify_all();
+        // Whoever closes it at the same time waits too.
+        let mut queue = lock(&self.queue);
+        if let Some(queue) = queue.take()
+            && queue.join().is_err()
+        {
+            tracing::error!("the thread of the queue panicked");
+        }
+        self.shared.subscribers.close();
     }
 
     /// Who this library is, wherever its folder is moved.
@@ -438,18 +458,7 @@ impl Library {
 
 impl Drop for Library {
     fn drop(&mut self) {
-        {
-            // Under the lock, or the thread could miss it between looking and going to sleep.
-            let _state = lock(&self.shared.state);
-            self.shared.closing.store(true, Ordering::Relaxed);
-        }
-        self.shared.work.notify_all();
-        if let Some(queue) = self.queue.take()
-            && queue.join().is_err()
-        {
-            tracing::error!("the thread of the queue panicked");
-        }
-        self.shared.subscribers.close();
+        self.close();
     }
 }
 

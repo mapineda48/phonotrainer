@@ -204,9 +204,10 @@ async function connect(url, { bypassCsp }) {
       await sleep(150);
     },
     type: (text) => send("Input.insertText", { text }),
-    /** Waits for a text on the page, or for it to go away. */
-    see: (text) => waitUntil(`“${text}”`, () => evaluate((t) => document.body.innerText.includes(t), text)),
-    notSee: (text) => waitUntil(`no “${text}”`, () => evaluate((t) => !document.body.innerText.includes(t), text)),
+    /** Waits for a text on the page, or for it to go away. A page that is arriving has no body. */
+    see: (text) => waitUntil(`“${text}”`, () => evaluate((t) => document.body?.innerText.includes(t), text)),
+    notSee: (text) =>
+      waitUntil(`no “${text}”`, () => evaluate((t) => document.body?.innerText.includes(t) === false, text)),
     waitUntil,
     /** The page as in a window of this size. */
     size: (width, height) =>

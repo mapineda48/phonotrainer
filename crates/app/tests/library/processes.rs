@@ -118,6 +118,8 @@ fn closing_the_library_leaves_its_job_interrupted() {
     let library = place.open();
     let id = library.create(place.file("slow.mp4")).unwrap().id;
     at_work(&library, &id);
+    // As a process that ends does. Dropping it finds nothing left to close.
+    library.close();
     drop(library);
     let library = place.open();
     let JobState::Failed { code, .. } = library.get(&id).unwrap().state else {

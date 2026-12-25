@@ -26,7 +26,7 @@ mod window;
 use std::{process::ExitCode, sync::Arc};
 
 use pt_assets::Store;
-use tauri::Emitter;
+use tauri::{Emitter, RunEvent};
 
 use crate::{settings::Folders, state::AppState};
 
@@ -55,7 +55,8 @@ fn main() -> ExitCode {
     #[cfg(feature = "probe")]
     let media = probe::media(Arc::clone(&state));
 
-    let outcome = tauri::Builder::default()
+    let closing = Arc::clone(&state);
+    let application = tauri::Builder::default()
         .manage(Arc::clone(&state))
         .register_asynchronous_uri_scheme_protocol(media::SCHEME, media.into_handler())
         .invoke_handler(tauri::generate_handler![
@@ -104,12 +105,18 @@ fn main() -> ExitCode {
             window::open(app, &state)?;
             Ok(())
         })
-        .run(context);
-    match outcome {
-        Ok(()) => ExitCode::SUCCESS,
+        .build(context);
+    let application = match application {
+        Ok(application) => application,
         Err(error) => {
             tracing::error!(%error, "could not start");
-            ExitCode::FAILURE
+            return ExitCode::FAILURE;
         }
-    }
+    };
+    let code = application.run_return(move |_, event| {
+        if matches!(event, RunEvent::Exit) {
+            closing.close();
+        }
+    });
+    u8::try_from(code).map_or(ExitCode::FAILURE, ExitCode::from)
 }

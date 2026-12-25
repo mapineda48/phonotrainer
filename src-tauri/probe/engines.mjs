@@ -87,6 +87,8 @@ try {
 } finally {
   report.log = app?.log().split("\n").filter((line) => /WARN|ERROR/.test(line)).slice(-30);
   report.exit = await app?.close();
+  // With the engines loaded, ending is not trivial.
+  if (report.exit !== 0) process.exitCode = 1;
 }
 writeFileSync(path.join(args.out, "engines.json"), JSON.stringify(report, null, 2));
 console.log(JSON.stringify(report, null, 2));

@@ -188,6 +188,14 @@ impl AppState {
         self.info(&settings)
     }
 
+    /// Before the process ends, which it does without dropping anything: the engines, and the
+    /// libraries of the system they loaded, have to go in their order.
+    pub(crate) fn close(&self) {
+        if let Ok(library) = self.library() {
+            library.close();
+        }
+    }
+
     /// Installs components, telling how it goes.
     pub(crate) fn install(self: &Arc<Self>, ids: &[String]) -> Result<(), CommandError> {
         let state = Arc::clone(self);
