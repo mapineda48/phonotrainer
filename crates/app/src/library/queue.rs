@@ -10,7 +10,7 @@ use std::{
 use pt_domain::{
     Analysis,
     job::{JobId, Progress, Stage},
-    ports::{DownloadError, DownloadRequest, Monitor, PortError},
+    ports::{DownloadError, DownloadRequest, Monitor, PhoneLimits, PortError},
 };
 use time::OffsetDateTime;
 
@@ -179,7 +179,7 @@ fn run(shared: &Shared, job: &Running, bench: &mut Bench) {
 fn analyze(shared: &Shared, job: &Running, bench: &mut Bench) -> Result<Analysis, Stopped> {
     let id = &job.id;
     let folder = shared.workspace.folder(id);
-    let (options, source, media, waiting) = {
+    let (options, source, media, limits, waiting) = {
         let state = lock(&shared.state);
         // Deleted between its turn and here.
         let entry = state.jobs.get(id).ok_or(Stopped::Cancelled)?;
@@ -189,6 +189,7 @@ fn analyze(shared: &Shared, job: &Running, bench: &mut Bench) -> Result<Analysis
             record.options(),
             record.source(),
             record.media(&folder),
+            record.is_from_phone().then(PhoneLimits::default),
             waiting,
         )
     };
@@ -219,6 +220,7 @@ fn analyze(shared: &Shared, job: &Running, bench: &mut Bench) -> Result<Analysis
                 url: &url,
                 audio_only,
                 directory: &folder.join(MEDIA),
+                limits,
             };
             fetch(shared, id, &request, &monitor)?
         }
@@ -284,6 +286,14 @@ fn fetch(
                 DownloadError::Playlist => Stopped::Failed(FailureCode::Playlist),
                 DownloadError::LiveStream => Stopped::Failed(FailureCode::LiveStream),
                 DownloadError::SiteChanged(_) => Stopped::Failed(FailureCode::SiteChanged),
+                DownloadError::RefusedAddress => Stopped::Failed(FailureCode::RefusedAddress),
+                DownloadError::TooLong => Stopped::Failed(FailureCode::TooLong),
+                DownloadError::NoSpace => Stopped::Failed(FailureCode::NoSpace),
+                DownloadError::UnsupportedSite(_) => Stopped::Failed(FailureCode::UnsupportedSite),
+                DownloadError::VideoUnavailable(_) => {
+                    Stopped::Failed(FailureCode::VideoUnavailable)
+                }
+                DownloadError::Network(_) => Stopped::Failed(FailureCode::Network),
                 DownloadError::Port(error) => engine_failure(error, FailureCode::DownloadFailed),
             };
             if matches!(failure, Stopped::Failed(_)) {

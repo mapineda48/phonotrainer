@@ -147,9 +147,13 @@ impl State {
             state,
             phone_engine: record.phone_engine(),
             rules_version: record.rules_version(),
+            phonotrainer_version: record.phonotrainer_version(),
             has_dialogue: record.has_dialogue(),
             summary: record.summary(),
+            media_name: record.media_name(),
+            media_facts: record.media_facts(),
             rerun_of: record.rerun_of(),
+            from_phone: record.is_from_phone(),
             device_id: record.device_id(),
             client_request_id: record.client_request_id(),
         })

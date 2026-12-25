@@ -7,10 +7,15 @@
 
 pub mod phone_library;
 
-use std::path::{Path, PathBuf};
+use std::{
+    io,
+    net::IpAddr,
+    path::{Path, PathBuf},
+};
 
 use crate::{Audio, Emissions, Transcript, job::WhisperModel};
-pub use phone_library::PhoneLibrary;
+use phone_library::MediaFacts;
+pub use phone_library::{PhoneLibrary, PhoneLimits};
 
 /// How a long call reports back, and how it learns it should stop.
 pub trait Monitor: Sync {
@@ -131,6 +136,20 @@ pub trait MediaDecoder: Send + Sync {
     ) -> Result<(), PortError>;
 }
 
+/// The names of the network.
+pub trait NameResolver: Send + Sync {
+    /// Every address of a host now, or an error if nobody answers in a few seconds.
+    fn addresses(&self, host: &str) -> io::Result<Vec<IpAddr>>;
+}
+
+/// Looks into media files without decoding them.
+pub trait MediaInspector: Send + Sync {
+    /// Fails when nobody could look. A file with nothing to play is [`MediaKind::None`].
+    ///
+    /// [`MediaKind::None`]: phone_library::MediaKind::None
+    fn inspect(&self, media: &Path) -> Result<MediaFacts, PortError>;
+}
+
 /// One video to download.
 #[derive(Clone, Copy, Debug)]
 pub struct DownloadRequest<'a> {
@@ -138,6 +157,10 @@ pub struct DownloadRequest<'a> {
     pub audio_only: bool,
     /// Created when missing. A file it already holds for the same video is reused.
     pub directory: &'a Path,
+    /// Whoever asks is not at this computer. The download keeps to these limits, only uses the
+    /// extractors that are made for one site, and never connects to an address that is not
+    /// public ([`crate::web`]). What it had received stays only if it failed for another reason.
+    pub limits: Option<PhoneLimits>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -149,6 +172,19 @@ pub enum DownloadError {
     /// The site is not as the downloader knows it. A later version of the downloader may know it.
     #[error("the downloader does not understand this site as it is now")]
     SiteChanged(#[source] PortError),
+    /// This and the ones that follow are only told of a download with limits.
+    #[error("the link, or something it leads to, is at a private or local address")]
+    RefusedAddress,
+    #[error("the video is longer or larger than the limit")]
+    TooLong,
+    #[error("there is not enough free space for the video")]
+    NoSpace,
+    #[error("no extractor is made for that site")]
+    UnsupportedSite(#[source] PortError),
+    #[error("the video is private, was removed or needs an account")]
+    VideoUnavailable(#[source] PortError),
+    #[error("the site could not be reached")]
+    Network(#[source] PortError),
     #[error(transparent)]
     Port(#[from] PortError),
 }

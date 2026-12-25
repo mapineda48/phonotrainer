@@ -157,6 +157,7 @@ fn analyze(request: Analyze, store: Store, terminal: &Terminal) -> Result<(), Bo
             url: &request.media,
             audio_only: request.audio_only,
             directory: &request.download_dir,
+            limits: None,
         };
         installed.downloader()?.download(&request, terminal)?
     } else {

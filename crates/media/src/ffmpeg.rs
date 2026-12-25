@@ -10,7 +10,11 @@ use std::{
 
 use pt_domain::{
     Audio,
-    ports::{MediaDecoder, Monitor, PortError},
+    num::round_ms,
+    ports::{
+        MediaDecoder, MediaInspector, Monitor, PortError, Unmonitored,
+        phone_library::{MediaFacts, MediaKind},
+    },
 };
 use serde::Deserialize;
 
@@ -22,7 +26,7 @@ const FFPROBE: &str = "ffprobe";
 /// ffmpeg knows a format by its content: a phone could send as `clip.mp4` a list that names
 /// something else of this computer, and hear it. There are more here than extensions are accepted,
 /// because many files have the extension of another format.
-const SELF_CONTAINED: &str = "aac,ac3,aiff,amr,asf,au,avi,caf,eac3,flac,flv,matroska,\
+pub(crate) const SELF_CONTAINED: &str = "aac,ac3,aiff,amr,asf,au,avi,caf,eac3,flac,flv,matroska,\
                                          mov,mp3,mpeg,mpegts,ogg,wav,w64";
 /// Bytes read from the pipe at a time: about 190 ms of 44.1 kHz stereo.
 const BLOCK_BYTES: usize = 64 * 1024;
@@ -92,11 +96,15 @@ impl Ffmpeg {
     }
 
     pub fn probe(&self, media: &Path, monitor: &dyn Monitor) -> Result<MediaInfo, MediaError> {
+        self.ask(media, monitor).map(|probe| probe.info())
+    }
+
+    fn ask(&self, media: &Path, monitor: &dyn Monitor) -> Result<Probe, MediaError> {
         open(media)?;
         let mut command = Command::new(&self.ffprobe);
         command.args(probe_arguments(media));
         match process::output(FFPROBE, command, monitor) {
-            Ok(json) => parse_probe(&json).map_err(|error| MediaError::Unreadable {
+            Ok(json) => serde_json::from_slice(&json).map_err(|error| MediaError::Unreadable {
                 file: file_name(media),
                 reason: error.to_string(),
             }),
@@ -199,6 +207,16 @@ impl MediaDecoder for Ffmpeg {
     }
 }
 
+impl MediaInspector for Ffmpeg {
+    fn inspect(&self, media: &Path) -> Result<MediaFacts, PortError> {
+        match self.ask(media, &Unmonitored) {
+            Ok(probe) => Ok(probe.facts()),
+            Err(MediaError::Unreadable { .. }) => Ok(MediaFacts::unknown(MediaKind::None)),
+            Err(error) => Err(error.into()),
+        }
+    }
+}
+
 /// Without `-map`, ffmpeg takes the audio track with the most channels, which is the one that both
 /// the analysis and the separator must read.
 fn decode_arguments(
@@ -236,7 +254,8 @@ fn probe_arguments(media: &Path) -> Vec<OsString> {
     arguments.extend(
         [
             "-show_entries",
-            "format=duration:stream=codec_type,duration:stream_disposition=attached_pic",
+            "format=duration:stream=codec_type,codec_name,width,height,start_time,duration:\
+             stream_disposition=attached_pic:stream_tags=rotate:stream_side_data=rotation",
             "-of",
             "json",
             "-i",
@@ -284,8 +303,26 @@ struct ProbeFormat {
 #[derive(Deserialize)]
 struct ProbeStream {
     codec_type: Option<String>,
+    codec_name: Option<String>,
+    width: Option<u32>,
+    height: Option<u32>,
+    start_time: Option<String>,
     duration: Option<String>,
     disposition: Option<ProbeDisposition>,
+    #[serde(default)]
+    tags: ProbeTags,
+    #[serde(default)]
+    side_data_list: Vec<ProbeSideData>,
+}
+
+#[derive(Default, Deserialize)]
+struct ProbeTags {
+    rotate: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ProbeSideData {
+    rotation: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -294,39 +331,89 @@ struct ProbeDisposition {
     attached_pic: u8,
 }
 
-fn parse_probe(json: &[u8]) -> Result<MediaInfo, serde_json::Error> {
-    let probe: Probe = serde_json::from_slice(json)?;
-    let seconds = |text: &Option<String>| {
-        let seconds = text.as_deref()?.parse::<f64>().ok()?;
-        (seconds.is_finite() && seconds >= 0.0).then_some(seconds)
-    };
-    let of_type = |kind: &'static str| {
-        probe
-            .streams
-            .iter()
-            .filter(move |stream| stream.codec_type.as_deref() == Some(kind))
-    };
-    let is_cover = |stream: &ProbeStream| {
-        stream
-            .disposition
-            .as_ref()
-            .is_some_and(|disposition| disposition.attached_pic != 0)
-    };
-    Ok(MediaInfo {
-        duration: probe
-            .format
-            .as_ref()
-            .and_then(|format| seconds(&format.duration))
+fn seconds(text: Option<&String>) -> Option<f64> {
+    text?
+        .parse()
+        .ok()
+        .filter(|seconds: &f64| seconds.is_finite())
+}
+
+impl ProbeStream {
+    fn is(&self, kind: &str) -> bool {
+        self.codec_type.as_deref() == Some(kind)
+    }
+
+    fn is_cover(&self) -> bool {
+        let disposition = self.disposition.as_ref();
+        disposition.is_some_and(|disposition| disposition.attached_pic != 0)
+    }
+
+    /// Clockwise. The newer files say the opposite angle, and the older ones have a tag.
+    fn rotation(&self) -> u16 {
+        let newer = self.side_data_list.iter().find_map(|data| data.rotation);
+        let older = || seconds(self.tags.rotate.as_ref());
+        let degrees = newer.map(|angle| -angle).or_else(older).unwrap_or(0.0);
+        match ((degrees / 90.0).round() as i64).rem_euclid(4) {
+            1 => 90,
+            2 => 180,
+            3 => 270,
+            _ => 0,
+        }
+    }
+}
+
+impl Probe {
+    fn video(&self) -> Option<&ProbeStream> {
+        let mut streams = self.streams.iter();
+        streams.find(|stream| stream.is("video") && !stream.is_cover())
+    }
+
+    fn audio(&self) -> Option<&ProbeStream> {
+        self.streams.iter().find(|stream| stream.is("audio"))
+    }
+
+    fn duration(&self) -> Option<f64> {
+        let positive = |text| seconds(text).filter(|seconds| *seconds >= 0.0);
+        let whole = self.format.as_ref();
+        whole
+            .and_then(|format| positive(format.duration.as_ref()))
             .or_else(|| {
-                probe
-                    .streams
+                self.streams
                     .iter()
-                    .filter_map(|stream| seconds(&stream.duration))
+                    .filter_map(|stream| positive(stream.duration.as_ref()))
                     .reduce(f64::max)
-            }),
-        has_video: of_type("video").any(|stream| !is_cover(stream)),
-        has_audio: of_type("audio").next().is_some(),
-    })
+            })
+    }
+
+    fn info(&self) -> MediaInfo {
+        MediaInfo {
+            duration: self.duration(),
+            has_video: self.video().is_some(),
+            has_audio: self.audio().is_some(),
+        }
+    }
+
+    fn facts(&self) -> MediaFacts {
+        let (video, audio) = (self.video(), self.audio());
+        let start = |stream: Option<&ProbeStream>| seconds(stream?.start_time.as_ref());
+        let kind = match (video, audio) {
+            (Some(_), _) => MediaKind::Video,
+            (None, Some(_)) => MediaKind::Audio,
+            (None, None) => MediaKind::None,
+        };
+        MediaFacts {
+            codec: video.and_then(|video| video.codec_name.clone()),
+            width: video.and_then(|video| video.width),
+            height: video.and_then(|video| video.height),
+            rotation: video.map_or(0, ProbeStream::rotation),
+            start_offset_ms: match (start(audio), start(video)) {
+                (Some(audio), Some(video)) => ((audio - video) * 1000.0).round() as i64,
+                _ => 0,
+            },
+            duration_s: self.duration().map(round_ms),
+            ..MediaFacts::unknown(kind)
+        }
+    }
 }
 
 /// Tells a file that is missing or locked from one that holds no media.
@@ -371,6 +458,44 @@ mod tests {
         arguments.join(" ")
     }
 
+    fn probed(json: &[u8]) -> Probe {
+        serde_json::from_slice(json).unwrap()
+    }
+
+    #[test]
+    fn a_phone_is_told_how_to_show_a_video() {
+        let facts = probed(
+            br#"{"streams": [
+                {"codec_type": "audio", "start_time": "0.021"},
+                {"codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080,
+                 "start_time": "0.100000", "side_data_list": [{}, {"rotation": -90}]}
+            ], "format": {"duration": "12.3456"}}"#,
+        );
+        let expected = MediaFacts {
+            codec: Some("h264".into()),
+            width: Some(1920),
+            height: Some(1080),
+            rotation: 90,
+            start_offset_ms: -79,
+            duration_s: Some(12.346),
+            ..MediaFacts::unknown(MediaKind::Video)
+        };
+        assert_eq!(facts.facts(), expected);
+        for (stream, rotation) in [
+            (r#""tags": {"rotate": "270"}"#, 270),
+            (r#""side_data_list": [{"rotation": 180}]"#, 180),
+            (r#""side_data_list": [{"rotation": 90}]"#, 270),
+            (r#""start_time": "N/A""#, 0),
+        ] {
+            let json = format!(r#"{{"streams": [{{"codec_type": "video", {stream}}}]}}"#);
+            let facts = probed(json.as_bytes()).facts();
+            assert_eq!((facts.rotation, facts.start_offset_ms), (rotation, 0));
+        }
+        let sound = probed(br#"{"streams": [{"codec_type": "audio"}]}"#).facts();
+        assert_eq!(sound, MediaFacts::unknown(MediaKind::Audio));
+        assert_eq!(probed(b"{}").facts(), MediaFacts::unknown(MediaKind::None));
+    }
+
     #[test]
     fn a_file_name_is_never_an_option_nor_a_url() {
         for name in ["-y.mp4", "concat:a|b", "https://example.org/a.mp4", "-"] {
@@ -397,14 +522,14 @@ mod tests {
 
     #[test]
     fn a_cover_picture_is_not_video() {
-        let info = parse_probe(
+        let info = probed(
             br#"{"streams": [
                 {"codec_type": "audio", "duration": "12.5", "disposition": {"attached_pic": 0}},
                 {"codec_type": "video", "duration": "12.6", "disposition": {"attached_pic": 1}}
             ], "format": {"duration": "12.55"}}"#,
         );
         assert_eq!(
-            info.unwrap(),
+            info.info(),
             MediaInfo {
                 duration: Some(12.55),
                 has_video: false,
@@ -419,10 +544,10 @@ mod tests {
             {"codec_type": "video", "duration": "3.0"},
             {"codec_type": "audio", "duration": "N/A"},
             {"codec_type": "audio", "duration": "4.5"}], "format": {}}"#;
-        let info = parse_probe(json).unwrap();
+        let info = probed(json).info();
         assert_eq!(info.duration, Some(4.5));
         assert!(info.has_video && info.has_audio);
-        assert_eq!(parse_probe(b"{}").unwrap().duration, None);
+        assert_eq!(probed(b"{}").info().duration, None);
     }
 
     #[test]

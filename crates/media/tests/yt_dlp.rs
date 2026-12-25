@@ -4,12 +4,12 @@
 
 use std::{
     fs,
-    io::{BufRead, BufReader, Write},
-    net::{SocketAddr, TcpListener, TcpStream},
+    io::{self, BufRead, BufReader, Write},
+    net::{IpAddr, SocketAddr, TcpListener, TcpStream},
     path::{Path, PathBuf},
     process::Command,
     sync::{
-        Mutex,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     thread,
@@ -17,7 +17,8 @@ use std::{
 };
 
 use pt_domain::ports::{
-    DownloadError, DownloadRequest, MediaDownloader, Monitor, PortError, Unmonitored,
+    DownloadError, DownloadRequest, MediaDownloader, Monitor, NameResolver, PhoneLimits, PortError,
+    Unmonitored,
 };
 use pt_media::{DownloadEvent, Ffmpeg, YtDlp};
 use tempfile::TempDir;
@@ -27,6 +28,20 @@ fn on_path(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?)
         .map(|folder| folder.join(&name))
         .find(|path| path.is_file())
+}
+
+/// Says that a host is public once, and from then on that it is in this network.
+#[derive(Default)]
+struct MovesInside(AtomicBool);
+
+impl NameResolver for MovesInside {
+    fn addresses(&self, _: &str) -> io::Result<Vec<IpAddr>> {
+        let address = match self.0.swap(true, Ordering::Relaxed) {
+            false => "8.8.8.8",    // hygiene: test-vector
+            true => "192.168.1.1", // hygiene: test-vector
+        };
+        Ok(vec![address.parse().unwrap()])
+    }
 }
 
 struct Bench {
@@ -133,6 +148,7 @@ impl Bench {
                 url: &format!("http://{}{page}", self.site),
                 audio_only: false,
                 directory,
+                limits: None,
             },
             monitor,
         )
@@ -149,6 +165,7 @@ fn a_video_is_downloaded_once_whatever_its_name_and_folder() {
         url: &format!("http://{}/ca%C3%B1%C3%B3n%20100%25.mp4", bench.site),
         audio_only: false,
         directory: &directory,
+        limits: None,
     };
     let download = || {
         bench
@@ -184,6 +201,7 @@ fn a_video_served_apart_from_its_audio_is_one_download_and_one_file() {
                 url: &format!("http://{}/apart.mpd", bench.site),
                 audio_only: false,
                 directory: bench.folder.path(),
+                limits: None,
             },
             &Unmonitored,
             &mut |event| events.push(event),
@@ -223,6 +241,49 @@ fn a_failure_carries_what_yt_dlp_said() {
     };
     let cause = std::error::Error::source(&error).unwrap().to_string();
     assert!(cause.contains("404"), "{cause}");
+}
+
+/// What a phone may ask for. Nothing leaves this computer: the address that was public when the
+/// link was checked no longer is when yt-dlp goes there.
+#[test]
+fn a_download_with_limits_only_goes_through_the_gate() {
+    let Some(bench) = bench() else { return };
+    let directory = bench.folder.path().join("phone");
+    let ask = |url: &str| {
+        let probe = Ffmpeg::new("ffmpeg", "ffprobe");
+        let names = Arc::<MovesInside>::default();
+        let tool = bench.yt_dlp.clone().with_guards(names.clone(), probe);
+        let request = DownloadRequest {
+            url,
+            audio_only: false,
+            directory: &directory,
+            limits: Some(PhoneLimits::default()),
+        };
+        let result = tool.download(&request, &Unmonitored);
+        assert!(names.0.load(Ordering::Relaxed));
+        assert_eq!(fs::read_dir(&directory).unwrap().count(), 0);
+        result.unwrap_err()
+    };
+    for url in [
+        "https://www.youtube.com/watch?v=jNQXAc9IVRw",
+        "https://x.com/someone/status/1234567890",
+        "https://vimeo.com/123456789",
+    ] {
+        let error = ask(url);
+        assert!(matches!(error, DownloadError::RefusedAddress), "{error:?}");
+    }
+    // Neither these, whose links may name any host, nor a file or a page of any place.
+    let id = "0123456789abcdef0123456789abcdef01";
+    for url in [
+        &format!("https://any.example/Mediasite/Play/{id}"),
+        &format!("https://any.example/Mediasite/Catalog/Full/{id}"),
+        "https://any.example/clip.mp4",
+        "https://any.example/",
+    ] {
+        let error = ask(url);
+        let is_unsupported = matches!(error, DownloadError::UnsupportedSite(_));
+        assert!(is_unsupported, "{url}: {error:?}");
+    }
 }
 
 #[test]

@@ -14,11 +14,14 @@ use serde_json::{Map, Value, json};
 
 use super::{
     Request,
-    job::{FailureCode, Source},
+    job::{FailureCode, KnownMedia, Source},
 };
 
 /// The folder, inside that of a job, of what it downloaded.
 pub(super) const MEDIA: &str = "media";
+
+/// `origin` of what a phone asked for. The Python application wrote it too.
+const PHONE: &str = "phone";
 
 /// The engine of the documents that do not name theirs.
 const FIRST_PHONE_ENGINE: &str = "espeak";
@@ -38,6 +41,11 @@ impl Record {
             Source::Link { url, audio_only } => {
                 record.set("source_url", url.as_str());
                 record.set("audio_only", *audio_only);
+            }
+            Source::Upload { bytes, sha256 } => {
+                record.set("upload_bytes", *bytes);
+                record.set("upload_sha256", sha256.as_deref());
+                record.set_from_phone();
             }
             Source::Folder(path) => record.set("result_dir_override", path.to_string_lossy()),
         }
@@ -86,8 +94,21 @@ impl Record {
                 url,
                 audio_only: self.get("audio_only").unwrap_or_default(),
             },
+            // A phone sends files and links, and cannot name a file of this computer.
+            None if self.says_phone() => Source::Upload {
+                bytes: self.get("upload_bytes"),
+                sha256: self.get("upload_sha256"),
+            },
             None => Source::File(self.get("media_path").unwrap_or_default()),
         }
+    }
+
+    fn says_phone(&self) -> bool {
+        self.get::<String>("origin").as_deref() == Some(PHONE)
+    }
+
+    pub(super) fn is_from_phone(&self) -> bool {
+        self.says_phone() || self.device_id().is_some()
     }
 
     /// The folder of an analysis that is not in the library's.
@@ -146,6 +167,10 @@ impl Record {
         self.get_within("meta", "rules_version")
     }
 
+    pub(super) fn phonotrainer_version(&self) -> Option<String> {
+        self.get_within("meta", "phonotrainer_version")
+    }
+
     pub(super) fn has_dialogue(&self) -> bool {
         let separation: Option<Value> = self.get_within("meta", "dialogue_separation");
         separation.is_some_and(|separation| separation["applied"] == true)
@@ -167,10 +192,20 @@ impl Record {
     /// job, `folder`, even if the record says another place: the library may have been moved.
     pub(super) fn media(&self, folder: &Path) -> Option<PathBuf> {
         let recorded: String = self.get("media_path")?;
-        let file_name = recorded.rsplit(['/', '\\']).next().unwrap_or_default();
-        [folder.join(&recorded), folder.join(MEDIA).join(file_name)]
+        let own = folder.join(MEDIA).join(self.media_name()?);
+        [folder.join(recorded), own]
             .into_iter()
             .find(|path| path.is_file())
+    }
+
+    pub(super) fn media_name(&self) -> Option<String> {
+        let recorded: String = self.get("media_path")?;
+        let name = recorded.rsplit(['/', '\\']).next().unwrap_or_default();
+        (!name.is_empty()).then(|| name.to_owned())
+    }
+
+    pub(super) fn media_facts(&self) -> Option<KnownMedia> {
+        self.get("media_facts")
     }
 
     pub(super) fn set_id(&mut self, id: &JobId) {
@@ -185,6 +220,10 @@ impl Record {
     /// A file inside the folder of the job.
     pub(super) fn set_own_media(&mut self, file_name: &str) {
         self.set("media_path", format!("{MEDIA}/{file_name}"));
+    }
+
+    pub(super) fn set_from_phone(&mut self) {
+        self.set("origin", PHONE);
     }
 
     pub(super) fn set_request(&mut self, request: &Request) {
@@ -306,6 +345,13 @@ mod tests {
         assert_eq!(record.phone_engine().as_deref(), Some("espeak"));
         assert_eq!(record.rules_version(), None);
         assert!(!record.has_dialogue());
+        assert!(record.is_from_phone());
+        let sent = Source::Upload {
+            bytes: None,
+            sha256: None,
+        };
+        assert_eq!(record.source(), sent);
+        assert_eq!(record.media_name().as_deref(), Some("clip.mp4"));
         let summary = record.summary().unwrap();
         assert_eq!((summary.segments, summary.words), (2, 5));
         assert_eq!(summary.phenomena_counts.len(), 2);

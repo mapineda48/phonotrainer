@@ -46,7 +46,8 @@ pub trait PhoneLibrary: Send + Sync {
     fn open(&self, id: &JobId, name: ArtifactName) -> Result<ArtifactFile, PhoneError>;
 
     /// Looks into the original of a finished job, which takes a moment the first time. From then
-    /// on it is [`PhoneJob::media`]. For whoever computes the checksums to call as well.
+    /// on it is [`PhoneJob::media`], unless nobody could look. For whoever computes the checksums
+    /// to call as well.
     fn examine(&self, id: &JobId) -> Result<MediaFacts, PhoneError>;
 
     /// What [`PhoneLibrary::add_file`] would answer, before the phone sends a byte: the job, when
@@ -170,6 +171,7 @@ pub struct RequestKey {
     pub id: RequestId,
 }
 
+/// What something may cost when whoever asks for it is not at this computer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PhoneLimits {
     /// Of a file that a phone sends, and of a video that it asks for.
@@ -178,6 +180,19 @@ pub struct PhoneLimits {
     pub max_link_duration: Duration,
     /// What must be left in the disk after either.
     pub min_free_bytes: u64,
+}
+
+const GIB: u64 = 1 << 30;
+
+impl Default for PhoneLimits {
+    /// Those of 4.7 of the contract.
+    fn default() -> Self {
+        Self {
+            max_bytes: 2 * GIB,
+            max_link_duration: Duration::from_secs(3600),
+            min_free_bytes: 2 * GIB,
+        }
+    }
 }
 
 /// A job, as one phone sees it.
@@ -351,7 +366,8 @@ pub enum MediaKind {
 pub struct Artifact {
     pub name: ArtifactName,
     pub media_type: &'static str,
-    /// `None` when it is no longer there, which only happens to the original.
+    /// `None` when it is no longer there. The library loses no file of its own: it is the original,
+    /// or an analysis made elsewhere.
     pub file: Option<FileStamp>,
 }
 
