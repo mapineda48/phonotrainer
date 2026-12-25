@@ -13,7 +13,9 @@ import com.mapineda48.phonotrainer.core.network.link.LinkParameters
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.channels.awaitClose
@@ -57,6 +59,7 @@ internal class LineJobChannel @Inject constructor(
     awaitClose { call.cancel() }
   }.buffer(Channel.RENDEZVOUS).flowOn(io)
 
+  @OptIn(DelicateCoroutinesApi::class) // Only closed is asked, and what is closed stays so.
   private suspend fun ProducerScope<ChannelEvent>.read(call: Call) = try {
     call.await().use { response ->
       if (!response.isSuccessful) throw ChannelLostException("The channel was refused with HTTP ${response.code}.")
@@ -66,8 +69,10 @@ internal class LineJobChannel @Inject constructor(
   } catch (e: ChannelLostException) {
     throw e
   } catch (e: IOException) {
-    // Nobody listens any more, and that is why the call was cancelled: it is not a failure.
+    // Nobody listens any more, and that is why the call was cancelled: it is not a failure. The channel closes, and
+    // with it the call, a moment before this coroutine is cancelled.
     currentCoroutineContext().ensureActive()
+    if (isClosedForSend) throw CancellationException("Nobody listens any more.")
     throw ChannelLostException("The channel was lost.", e)
   }
 

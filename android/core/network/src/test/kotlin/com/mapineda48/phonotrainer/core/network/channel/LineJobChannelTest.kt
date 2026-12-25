@@ -141,6 +141,18 @@ internal class LineJobChannelTest {
     assertThat(computer.requests.map { it.connectionIndex }.toSet()).containsExactly(0)
   }
 
+  /** It took luck to see it, once in some hundreds, so it is tried many times: the request ends a moment before its reader is cancelled. */
+  @Test
+  fun whoStopsListeningIsNotToldThatTheChannelWasLost() = runBlocking<Unit> {
+    connect()
+
+    repeat(TIMES) {
+      lines.send(DELETED)
+      withTimeout(5_000) { stack.channel.open().take(1).toList() }
+      withTimeout(5_000) { while (lines.listeners > 0) delay(1) }
+    }
+  }
+
   private suspend fun connect(timings: LinkTimings = LinkTimings()) {
     if (timings != LinkTimings()) {
       stack.close()
@@ -157,5 +169,6 @@ internal class LineJobChannelTest {
     const val DELETED = """{"type": "deleted", "id": "$JOB_ID"}"""
     const val HELLO = """{"type": "hello", "server_id": "srv_1", "library_id": "lib_1", "api_version": 8}"""
     const val CHUNK = 1_000_000
+    const val TIMES = 200
   }
 }
