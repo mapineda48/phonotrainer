@@ -7,7 +7,7 @@ mod common;
 use std::{
     fs,
     path::Path,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::OnceLock,
     time::{Duration, Instant},
 };
 
@@ -71,46 +71,49 @@ fn the_reference_script_agrees() {
     }
 }
 
-/// Cancels once it has been asked a number of times.
+/// Cancels some time after the call starts, or after it reports its first segment.
 struct Impatient {
-    questions: AtomicUsize,
-    patience: usize,
+    after: Duration,
+    first_segment: bool,
+    since: OnceLock<Instant>,
 }
 
 impl Monitor for Impatient {
-    fn progress(&self, _: f32) {}
+    fn progress(&self, _: f32) {
+        self.since.get_or_init(Instant::now);
+    }
 
     fn is_cancelled(&self) -> bool {
-        self.questions.fetch_add(1, Ordering::Relaxed) >= self.patience
+        if !self.first_segment {
+            self.since.get_or_init(Instant::now);
+        }
+        self.since
+            .get()
+            .is_some_and(|since| since.elapsed() >= self.after)
     }
 }
 
 #[test]
-fn a_cancelled_separation_stops_inside_a_segment() {
-    // Ten seconds of noise in stereo: two segments.
-    let noise: Vec<f32> = (0..882_000_u32)
+fn a_cancelled_separation_stops_at_once() {
+    // Twenty seconds of noise in stereo: four segments.
+    let noise: Vec<f32> = (0..1_764_000_u32)
         .map(|i| (i.wrapping_mul(2_654_435_761) >> 16) as f32 / 65_536.0 - 0.5)
         .collect();
     let Some(mut separator) = separator(&noise) else {
         return;
     };
-    // The decoder asks once per block; then the network is running.
-    let blocks = 2 * noise.len().div_ceil(16_384);
-    let monitor = Impatient {
-        questions: AtomicUsize::new(0),
-        patience: blocks + 3,
-    };
-    let whole = Instant::now();
-    separator
-        .separate(Path::new("noise"), &Unmonitored)
-        .unwrap();
-    let whole = whole.elapsed();
-    let started = Instant::now();
-    let result = separator.separate(Path::new("noise"), &monitor);
-    let elapsed = started.elapsed();
-    assert!(matches!(result, Err(PortError::Cancelled)), "{result:?}");
-    eprintln!("cancelled in {elapsed:.1?}, loading included, of the {whole:.1?} it takes");
-    assert!(elapsed < whole / 2 + Duration::from_millis(500));
+    for (during, first_segment) in [("loading", false), ("a segment", true)] {
+        let monitor = Impatient {
+            after: Duration::from_millis(400),
+            first_segment,
+            since: OnceLock::new(),
+        };
+        let result = separator.separate(Path::new("noise"), &monitor);
+        let late = monitor.since.get().unwrap().elapsed() - monitor.after;
+        assert!(matches!(result, Err(PortError::Cancelled)), "{result:?}");
+        eprintln!("cancelled during {during}: it ends {late:.1?} later");
+        assert!(late < Duration::from_secs(1), "{late:?} during {during}");
+    }
 }
 
 #[test]

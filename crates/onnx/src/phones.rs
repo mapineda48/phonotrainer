@@ -6,7 +6,7 @@ use ort::value::TensorRef;
 use pt_domain::{
     Emissions,
     audio::ANALYSIS_RATE,
-    ports::{PhoneRecognizer, PortError},
+    ports::{PhoneRecognizer, PortError, Unmonitored},
 };
 
 use crate::{
@@ -58,7 +58,7 @@ impl Wav2Vec2 {
     fn network(&mut self) -> Result<&mut Network, PortError> {
         let network = match self.network.take() {
             Some(network) => network,
-            None => Network::load(&MODEL, &self.weights)?,
+            None => Network::load(&MODEL, &self.weights, &Unmonitored)?,
         };
         Ok(self.network.insert(network))
     }
@@ -78,15 +78,18 @@ impl PhoneRecognizer for Wav2Vec2 {
     }
 
     fn emissions(&mut self, samples: &[f32]) -> Result<Emissions, PortError> {
-        let failed = |error| PortError::failed("the phone recognizer failed", error);
         let log_probs = if samples.len() < FRAME_SAMPLES {
             Vec::new()
         } else {
             let input = normalize(samples);
-            let input = TensorRef::from_array_view(([1, input.len()], input.as_slice()));
-            let outputs = self.network()?.run(ort::inputs![input.map_err(failed)?])?;
-            let (_, log_probs) = outputs[0].try_extract_tensor::<f32>().map_err(failed)?;
-            log_probs.to_vec()
+            let input = TensorRef::from_array_view(([1, input.len()], input.as_slice()))
+                .map_err(|e| PortError::failed("the phone recognizer failed", e))?;
+            // The port has no monitor: a phrase takes a second or two.
+            self.network()?
+                .run(&[input.into()], &Unmonitored, |outputs| {
+                    let (_, log_probs) = outputs[0].try_extract_tensor::<f32>()?;
+                    Ok(log_probs.to_vec())
+                })?
         };
         Emissions::new(log_probs, LABELS.len(), samples.len(), ANALYSIS_RATE)
             .map_err(|e| PortError::failed("the phone recognizer gave an unexpected result", e))

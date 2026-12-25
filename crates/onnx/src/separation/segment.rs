@@ -2,10 +2,7 @@
 
 use std::path::Path;
 
-use ort::{
-    session::{RunOptions, SessionOutputs},
-    value::TensorRef,
-};
+use ort::value::TensorRef;
 use pt_domain::ports::{Monitor, PortError};
 use pt_dsp::stft::{Complex32, Stft};
 
@@ -60,9 +57,9 @@ impl Demucs {
         MODEL.weights.check(weights, MODEL.what)
     }
 
-    pub(super) fn load(weights: &Path) -> Result<Self, PortError> {
+    pub(super) fn load(weights: &Path, monitor: &dyn Monitor) -> Result<Self, PortError> {
         Ok(Self {
-            network: Network::load(&MODEL, weights)?,
+            network: Network::load(&MODEL, weights, monitor)?,
             transform: Transform::new(),
             spectrogram: vec![0.0; 2 * CHANNEL_PLANES],
         })
@@ -71,27 +68,27 @@ impl Demucs {
 
 impl Vocals for Demucs {
     fn extract(&mut self, segment: &mut [f32], monitor: &dyn Monitor) -> Result<(), PortError> {
-        let failed = |error| PortError::failed("the dialogue separator failed", error);
         let (channels, _) = segment.as_chunks::<SEGMENT>();
         let (planes, _) = self.spectrogram.as_chunks_mut::<CHANNEL_PLANES>();
         for (channel, planes) in channels.iter().zip(planes) {
             self.transform.forward(channel, planes);
         }
-        let options = RunOptions::new().map_err(failed)?;
-        let mix = TensorRef::from_array_view(([1, 2, SEGMENT], &*segment)).map_err(failed)?;
-        let spectrogram =
-            TensorRef::from_array_view(([1, 4, BINS, FRAMES], self.spectrogram.as_slice()))
-                .map_err(failed)?;
-        let outputs =
+        let (planes, samples) = {
+            let failed = |error| PortError::failed("the dialogue separator failed", error);
+            let mix = TensorRef::from_array_view(([1, 2, SEGMENT], &*segment)).map_err(failed)?;
+            let spectrogram =
+                TensorRef::from_array_view(([1, 4, BINS, FRAMES], self.spectrogram.as_slice()))
+                    .map_err(failed)?;
             self.network
-                .run_until_cancelled(ort::inputs![mix, spectrogram], &options, monitor)?;
+                .run(&[mix.into(), spectrogram.into()], monitor, |outputs| {
+                    let (_, planes) = outputs["vocals_spec"].try_extract_tensor::<f32>()?;
+                    let (_, samples) = outputs["vocals_wave"].try_extract_tensor::<f32>()?;
+                    Ok((planes.to_vec(), samples.to_vec()))
+                })?
+        };
         // One branch of the network answers with a spectrogram and the other with samples. The
         // voice is their sum.
-        let (planes, samples) = (
-            output(&outputs, "vocals_spec", 2 * CHANNEL_PLANES)?,
-            output(&outputs, "vocals_wave", 2 * SEGMENT)?,
-        );
-        segment.copy_from_slice(samples);
+        segment.copy_from_slice(&samples);
         let (planes, _) = planes.as_chunks::<CHANNEL_PLANES>();
         let (channels, _) = segment.as_chunks_mut::<SEGMENT>();
         for (planes, channel) in planes.iter().zip(channels) {
@@ -99,22 +96,6 @@ impl Vocals for Demucs {
         }
         Ok(())
     }
-}
-
-fn output<'a>(
-    outputs: &'a SessionOutputs<'_>,
-    name: &str,
-    length: usize,
-) -> Result<&'a [f32], PortError> {
-    outputs
-        .get(name)
-        .and_then(|value| value.try_extract_tensor::<f32>().ok())
-        .map(|(_, values)| values)
-        .filter(|values| values.len() == length)
-        .ok_or_else(|| {
-            let reason = format!("no output {name} of {length} values");
-            PortError::failed("the dialogue separator failed", reason)
-        })
 }
 
 /// Between the samples of a channel and its planes.

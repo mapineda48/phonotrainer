@@ -1,4 +1,4 @@
-//! ONNX Runtime: loading a network, and stopping it halfway.
+//! ONNX Runtime: loading a network, running it, and stopping either halfway.
 
 use std::{
     path::Path,
@@ -12,13 +12,14 @@ use std::{
 
 use ort::{
     environment::Environment,
+    logging::LogLevel,
     session::{RunOptions, Session, SessionInputValue, SessionOutputs},
 };
 use pt_domain::ports::{Monitor, PortError};
 
 use crate::weights::Weights;
 
-/// How often a running network is checked against the user's cancellation.
+/// How often a working runtime is checked against the user's cancellation.
 const CANCEL_POLL: Duration = Duration::from_millis(50);
 
 /// Folder of the weights of a graph that was not read from a file.
@@ -43,7 +44,11 @@ pub(crate) struct Network {
 
 impl Network {
     /// `weights` is the file the model names.
-    pub(crate) fn load(model: &Model, weights: &Path) -> Result<Self, PortError> {
+    pub(crate) fn load(
+        model: &Model,
+        weights: &Path,
+        monitor: &dyn Monitor,
+    ) -> Result<Self, PortError> {
         model.weights.check(weights, model.what)?;
         // The runtime resolves the name in the graph against this folder.
         let folder = std::path::absolute(weights)
@@ -54,65 +59,82 @@ impl Network {
                 what: model.what.to_owned(),
                 reason: format!("the path {} is not valid text", weights.display()),
             })?;
-        let session = open(model, &folder)
-            .map_err(|e| PortError::failed(format!("{} could not be loaded", model.what), e))?;
+        let session = open(model, &folder, monitor).map_err(|error| {
+            cancelled_or(monitor, || {
+                PortError::failed(format!("{} could not be loaded", model.what), error)
+            })
+        })?;
         Ok(Self {
             what: model.what,
             session,
         })
     }
 
-    pub(crate) fn run<const N: usize>(
+    /// Runs the network and gives its outputs to `read`.
+    pub(crate) fn run<T>(
         &mut self,
-        inputs: [SessionInputValue<'_>; N],
-    ) -> Result<SessionOutputs<'_>, PortError> {
-        self.session
-            .run(inputs)
-            .map_err(|e| PortError::failed(format!("{} failed", self.what), e))
-    }
-
-    /// As [`Network::run`], but it ends as soon as the user cancels: the runtime looks between one
-    /// operator and the next.
-    pub(crate) fn run_until_cancelled<'a, const N: usize>(
-        &'a mut self,
-        inputs: [SessionInputValue<'_>; N],
-        options: &'a RunOptions,
+        inputs: &[SessionInputValue<'_>],
         monitor: &dyn Monitor,
-    ) -> Result<SessionOutputs<'a>, PortError> {
+        read: impl Fn(&SessionOutputs<'_>) -> ort::Result<T>,
+    ) -> Result<T, PortError> {
         monitor.checkpoint()?;
         let session = &mut self.session;
-        let outputs = thread::scope(|scope| {
-            // Dropped when the run ends, however it ends, and that ends the watch.
-            let (_running, ended) = mpsc::channel::<()>();
-            scope.spawn(move || {
-                while ended.recv_timeout(CANCEL_POLL) == Err(RecvTimeoutError::Timeout) {
-                    if monitor.is_cancelled() {
-                        if let Err(error) = options.terminate() {
-                            tracing::warn!(%error, "a cancelled run goes on to its end");
-                        }
-                        return;
-                    }
-                }
-            });
-            session.run_with_options(inputs, options)
+        let result = RunOptions::new().and_then(|options| {
+            // The runtime looks between one operator and the next.
+            let terminate = || options.terminate();
+            let outputs = stop_if_cancelled(monitor, terminate, || {
+                session.run_with_options(inputs, &options)
+            })?;
+            read(&outputs)
         });
-        outputs.map_err(|error| {
-            // A terminated run is an error like any other.
-            monitor
-                .checkpoint()
-                .err()
-                .unwrap_or_else(|| PortError::failed(format!("{} failed", self.what), error))
+        result.map_err(|error| {
+            cancelled_or(monitor, || {
+                PortError::failed(format!("{} failed", self.what), error)
+            })
         })
     }
 }
 
-fn open(model: &Model, folder: &str) -> ort::Result<Session> {
-    Session::builder(environment()?)?
+fn open(model: &Model, folder: &str, monitor: &dyn Monitor) -> ort::Result<Session> {
+    let mut builder = Session::builder(environment()?)?
         // With inputs of many lengths, a plan of the memory of each one made repeated runs take
         // five times longer.
         .with_memory_pattern(model.fixed_length)?
-        .with_config_entry(WEIGHTS_FOLDER, folder)?
-        .commit_from_memory(model.graph)
+        .with_config_entry(WEIGHTS_FOLDER, folder)?;
+    let canceler = builder.canceler();
+    stop_if_cancelled(
+        monitor,
+        || canceler.cancel(),
+        || builder.commit_from_memory(model.graph),
+    )
+}
+
+/// Does `work` and, as soon as the user cancels, calls `stop` from another thread.
+fn stop_if_cancelled<T>(
+    monitor: &dyn Monitor,
+    stop: impl Fn() -> ort::Result<()> + Send,
+    work: impl FnOnce() -> T,
+) -> T {
+    thread::scope(|scope| {
+        // Dropped when the work ends, however it ends, and that ends the watch.
+        let (_working, ended) = mpsc::channel::<()>();
+        scope.spawn(move || {
+            while ended.recv_timeout(CANCEL_POLL) == Err(RecvTimeoutError::Timeout) {
+                if monitor.is_cancelled() {
+                    if let Err(error) = stop() {
+                        tracing::warn!(%error, "what was cancelled goes on to its end");
+                    }
+                    return;
+                }
+            }
+        });
+        work()
+    })
+}
+
+/// What was stopped halfway ends with an error like any other.
+fn cancelled_or(monitor: &dyn Monitor, failure: impl FnOnce() -> PortError) -> PortError {
+    monitor.checkpoint().err().unwrap_or_else(failure)
 }
 
 /// The runtime allows one environment per process. It is never released: its threads must not
@@ -126,5 +148,7 @@ fn environment() -> ort::Result<&'static Environment> {
         .with_name("phonotrainer")
         .with_telemetry(false)
         .build()?;
+    // Otherwise it describes every operator to a subscriber that seldom listens.
+    environment.set_log_level(LogLevel::Warning);
     Ok(ENVIRONMENT.get_or_init(|| environment))
 }

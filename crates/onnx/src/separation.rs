@@ -79,7 +79,7 @@ impl DialogueSeparator for HtDemucs {
             PortError::BadInput(format!("{} has no usable audio", media.display()))
         })?;
 
-        let mut network = Demucs::load(&self.weights)?;
+        let mut network = Demucs::load(&self.weights, monitor)?;
         let mut track = Track::new(&mut network, level, monitor)?;
         self.media
             .decode_stereo(media, SAMPLE_RATE, &silent, &mut |block| track.push(block))?;
