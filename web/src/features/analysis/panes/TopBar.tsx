@@ -2,10 +2,11 @@
  *  apply to the whole analysis (search, which track to hear, video, follow, more). */
 
 import { ArrowLeft, ExternalLink, Keyboard, MoreHorizontal, Video } from "lucide-react";
+import { useState } from "react";
 import { MenuTrigger } from "react-aria-components";
 import { useLocation } from "wouter";
 
-import { api, type AudioTrack } from "../../../api";
+import { api, messageOf, type AudioTrack } from "../../../api";
 import { Explain } from "../../../didactic/Explain";
 import { fmtDuration, plural } from "../../../lib/format";
 import { paths } from "../../../paths";
@@ -16,6 +17,7 @@ import {
   LinkButton,
   Menu,
   MenuItem,
+  Notice,
   Popover,
   SearchField,
   Segmented,
@@ -66,8 +68,14 @@ export function TopBar({
   onShortcuts,
 }: Props) {
   const [, navigate] = useLocation();
+  const [reportProblem, setReportProblem] = useState<string | null>(null);
   const back = from ? BACK[from] : undefined;
   const words = analysis.segments.reduce((total, segment) => total + segment.words.length, 0);
+
+  const openReport = () => {
+    setReportProblem(null);
+    api.openReport(job.id).catch((error: unknown) => setReportProblem(messageOf(error)));
+  };
 
   return (
     <header className="flex flex-col gap-3 border-b border-line bg-page px-4 pb-3 pt-4">
@@ -147,15 +155,14 @@ export function TopBar({
             <Menu
               aria-label="More actions"
               onAction={(key) => {
+                if (key === "report") openReport();
                 if (key === "shortcuts") onShortcuts();
               }}
             >
-              {job.has_report && (
-                <MenuItem id="report" href={api.reportUrl(job.id)} target="_blank" rel="noreferrer" textValue="Open report.html">
-                  <ExternalLink size={16} aria-hidden="true" />
-                  Open report.html (new tab)
-                </MenuItem>
-              )}
+              <MenuItem id="report" textValue="Open the report in the browser">
+                <ExternalLink size={16} aria-hidden="true" />
+                Open the report in the browser
+              </MenuItem>
               <MenuItem id="shortcuts" textValue="Keyboard shortcuts">
                 <Keyboard size={16} aria-hidden="true" />
                 Keyboard shortcuts
@@ -164,6 +171,11 @@ export function TopBar({
           </Popover>
         </MenuTrigger>
       </div>
+      {reportProblem && (
+        <Notice tone="caution" title="The report did not open" live>
+          {reportProblem}
+        </Notice>
+      )}
     </header>
   );
 }

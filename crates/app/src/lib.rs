@@ -7,6 +7,7 @@
 //! - [`corpus`]: that index, and what it answers about every analysis together.
 //! - [`review`]: what a person who listens says of an analysis.
 //! - [`practice`]: a learner's recording next to a phrase of a clip.
+//! - [`report`]: an analysis as a page to read without the application.
 //! - [`reference`]: the texts and choices every interface shows.
 
 pub mod corpus;
@@ -15,6 +16,7 @@ pub mod library;
 pub mod pipeline;
 pub mod practice;
 pub mod reference;
+pub mod report;
 pub mod review;
 pub mod store;
 #[cfg(test)]

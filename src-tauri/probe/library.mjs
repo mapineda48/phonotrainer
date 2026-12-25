@@ -120,6 +120,13 @@ try {
   check("a word sounds", report.played.to > report.played.from && !report.played.error);
   await done("a word plays", true);
 
+  await app.click("More actions");
+  await app.click("Open the report in the browser");
+  const page = path.join(folderOf("music_mix.wav"), "report.html");
+  await app.waitUntil("the report", () => existsSync(page));
+  check("the report is of this analysis", readFileSync(page, "utf8").includes("<title>PhonoTrainer — music_mix.wav</title>"));
+  await done("the report is written");
+
   await app.open("/");
   await app.waitUntil("the queue to be empty", () => records()["es_numerals.wav"].status === "done", 60);
   await addFile("joined_speakers");

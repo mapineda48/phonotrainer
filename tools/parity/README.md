@@ -44,6 +44,9 @@ Three things differ from a plain run of the application; `manifest.json` lists t
 does: words with no citation form, phrases that do not align, silence. Run it by hand, from the
 same folder and with the same interpreter as `export.py`, after adding a case.
 
+`report.py` is apart for the same reason: it writes the page of the made-up document in
+`crates/app/tests/parity/report`, next to it. Run it after changing that document.
+
 ## Compare the whole application
 
 `compare.py` runs the Rust command line over the recorded clips and says which share of the words

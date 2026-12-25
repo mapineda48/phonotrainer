@@ -13,6 +13,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "delete_job",
     "rerun_job",
     "analysis",
+    "open_report",
     "library_info",
     "choose_library",
     "use_usual_library",

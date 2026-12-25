@@ -249,6 +249,7 @@ export function LibraryPage() {
                     job={job}
                     olderRules={(job.rules_version ?? newestRules) < newestRules}
                     onOpen={() => open(job.id)}
+                    onReport={() => act(() => api.openReport(job.id))}
                     onCancel={() => act(() => api.cancelJob(job.id))}
                     onRerun={() => void rerun(job)}
                     onDelete={() => setDeleting(job)}
@@ -283,12 +284,13 @@ interface RowProps {
   job: Job;
   olderRules: boolean;
   onOpen: () => void;
+  onReport: () => void;
   onCancel: () => void;
   onRerun: () => void;
   onDelete: () => void;
 }
 
-function JobRow({ job, olderRules, onOpen, onCancel, onRerun, onDelete }: RowProps) {
+function JobRow({ job, olderRules, onOpen, onReport, onCancel, onRerun, onDelete }: RowProps) {
   const status = STATUS[job.status];
   const StatusIcon = status.icon;
   const engine = engineLabel(jobEngine(job));
@@ -365,9 +367,9 @@ function JobRow({ job, olderRules, onOpen, onCancel, onRerun, onDelete }: RowPro
             <MenuItem onAction={onOpen}>
               <Play size={16} aria-hidden="true" /> Open
             </MenuItem>
-            {job.has_report && (
-              <MenuItem href={api.reportUrl(job.id)} target="_blank" rel="noreferrer">
-                <ExternalLink size={16} aria-hidden="true" /> Open the report (new tab)
+            {job.status === "done" && (
+              <MenuItem onAction={onReport}>
+                <ExternalLink size={16} aria-hidden="true" /> Open the report in the browser
               </MenuItem>
             )}
             {isActive(job) && !job.cancelling && (

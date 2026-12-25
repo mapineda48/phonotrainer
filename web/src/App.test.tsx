@@ -110,7 +110,8 @@ describe("App", () => {
   });
 
   it("opens an analysis from the library and shows the transcript", async () => {
-    mockBackend({});
+    const openReport = vi.fn(() => null);
+    mockBackend({}, reference, { open_report: openReport });
     renderApp([job]);
 
     // "/" lists the analyses and no longer opens the last one by itself
@@ -125,10 +126,8 @@ describe("App", () => {
 
     // the report is one menu away
     await userEvent.click(screen.getByRole("button", { name: "More actions" }));
-    expect(screen.getByRole("menuitem", { name: /Open report\.html/ })).toHaveAttribute(
-      "href",
-      `/api/jobs/${job.id}/report`,
-    );
+    await userEvent.click(screen.getByRole("menuitem", { name: "Open the report in the browser" }));
+    expect(openReport).toHaveBeenCalledWith({ id: job.id });
   });
 
   it("shows progress for an analysis in flight, then opens it when done", async () => {

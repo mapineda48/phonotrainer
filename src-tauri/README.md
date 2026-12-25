@@ -35,7 +35,10 @@ Two PhonoTrainers cannot have the same library open; the second one says so.
 
 The engines come from `crates/engines`, which the command line shares. `cargo run --release -p
 pt-cli -- analyze clip.mp4 -o out` makes the same analysis with the same components, without a
-window or a library; `-- install` downloads what is missing.
+window or a library, and its report; `-- install` downloads what is missing.
+
+The report (`report.html`, `crates/app/src/report`) is made from `analysis.json` each time it is
+asked for, in the folder of the analysis, and the browser opens it from there.
 
 ## The bridge
 

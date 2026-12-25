@@ -1,7 +1,9 @@
-//! A finished analysis in its folder: the document and the audio it describes.
+//! A finished analysis in its folder: the document, the audio it describes and what is made from
+//! them.
 
 use std::{
-    fs, io,
+    fs,
+    io::{self, Write},
     path::{Path, PathBuf},
 };
 
@@ -10,8 +12,11 @@ use pt_domain::{Analysis, Audio};
 use serde::Serialize;
 use tempfile::NamedTempFile;
 
+use crate::report;
+
 const DOCUMENT: &str = "analysis.json";
 const REVIEW: &str = "review.json";
+const REPORT: &str = "report.html";
 
 /// The recordings kept next to a document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -68,6 +73,11 @@ impl AnalysisFolder {
         self.0.join(REVIEW)
     }
 
+    /// The page of the analysis, as [`Self::write_report`] last left it.
+    pub fn report(&self) -> PathBuf {
+        self.0.join(REPORT)
+    }
+
     /// The document, whichever version wrote it.
     pub fn read(&self) -> Result<Analysis, StoreError> {
         let path = self.document();
@@ -96,6 +106,18 @@ impl AnalysisFolder {
         file.persist(self.review())
             .map(drop)
             .map_err(io::Error::from)
+    }
+
+    /// Makes the page of the document that is here now, in the place of an earlier one, and says
+    /// where it is.
+    pub fn write_report(&self) -> Result<PathBuf, StoreError> {
+        let page = report::render(&self.read()?);
+        let path = self.report();
+        self.partial(REPORT)
+            .and_then(|mut file| file.write_all(page.as_bytes()).map(|()| file))
+            .and_then(|file| file.persist(&path).map(drop).map_err(io::Error::from))
+            .map_err(writing(&path))?;
+        Ok(path)
     }
 
     fn partial(&self, file_name: &str) -> io::Result<NamedTempFile> {
@@ -238,6 +260,27 @@ mod tests {
         for stored in i16::MIN..=i16::MAX {
             assert_eq!(to_16_bits(f32::from(stored) / 32_768.0), stored);
         }
+    }
+
+    #[test]
+    fn the_report_is_always_of_the_document_that_is_there() {
+        let files = tempfile::tempdir().unwrap();
+        let folder = AnalysisFolder::new(files.path());
+        assert!(matches!(
+            folder.write_report(),
+            Err(StoreError::Read { .. })
+        ));
+        fs::write(folder.report(), "of an earlier version").unwrap();
+        let document = include_str!("../tests/pipeline/fixtures/oldest.json");
+        for source in ["first.mp4", "second.mp4"] {
+            let mut analysis: Analysis = serde_json::from_str(document).unwrap();
+            source.clone_into(&mut analysis.meta.source);
+            fs::write(folder.document(), serde_json::to_vec(&analysis).unwrap()).unwrap();
+            assert_eq!(folder.write_report().unwrap(), folder.report());
+            let page = fs::read_to_string(folder.report()).unwrap();
+            assert_eq!(page, report::render(&analysis));
+        }
+        assert_eq!(fs::read_dir(files.path()).unwrap().count(), 2);
     }
 
     #[test]

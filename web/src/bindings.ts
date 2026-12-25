@@ -1,7 +1,7 @@
 /** Generated from Rust by src-tauri/src/typescript.rs, which says how. Do not edit. */
 
 /** The commands `invoke` can call. */
-export type CommandName = "app_info" | "reference" | "watch_jobs" | "choose_media" | "choose_results" | "create_job" | "import_results" | "cancel_job" | "delete_job" | "rerun_job" | "analysis" | "library_info" | "choose_library" | "use_usual_library" | "reopen_library" | "components" | "install_components" | "cancel_component" | "show_logs";
+export type CommandName = "app_info" | "reference" | "watch_jobs" | "choose_media" | "choose_results" | "create_job" | "import_results" | "cancel_job" | "delete_job" | "rerun_job" | "analysis" | "open_report" | "library_info" | "choose_library" | "use_usual_library" | "reopen_library" | "components" | "install_components" | "cancel_component" | "show_logs";
 
 /** The event that carries JobsMessage. */
 export const JOBS_EVENT = "jobs";

@@ -285,9 +285,8 @@ export interface WordVariant {
   dict_ipa: string | null;
 }
 
-/** The report and the review of a job have no command yet, so nothing tells whether they are
- *  there. */
-export type Job = bindings.Job & { has_report?: boolean; has_review?: boolean };
+/** The review of a job has no command yet, so nothing tells whether it is there. */
+export type Job = bindings.Job & { has_review?: boolean };
 
 export interface Family {
   key: string;
