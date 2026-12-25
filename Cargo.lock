@@ -2632,6 +2632,7 @@ dependencies = [
  "pt-app",
  "pt-assets",
  "pt-domain",
+ "pt-dsp",
  "pt-media",
  "rfd",
  "serde",

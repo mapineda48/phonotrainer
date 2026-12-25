@@ -417,10 +417,19 @@ mod tests {
             ("has_audio", json!(true)),
             ("has_dialogue_audio", json!(true)),
             ("has_video", json!(false)),
+            ("has_review", json!(false)),
             ("can_rerun", json!(false)),
         ] {
             assert_eq!(job[key], value, "{key}");
         }
+
+        fs::write(library.analysis(&id).unwrap().review(), "{}").unwrap();
+        library.touch(&id);
+        let JobsMessage::Job { job } = next_jobs(&announced) else {
+            panic!("a review changes a job");
+        };
+        assert_eq!(serde_json::to_value(job).unwrap()["has_review"], true);
+
         library.delete(&id).unwrap();
         assert_eq!(next_jobs(&announced), JobsMessage::Deleted { id });
     }

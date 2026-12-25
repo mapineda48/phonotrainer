@@ -39,6 +39,8 @@ pub(crate) struct JobView {
     has_dialogue_audio: bool,
     /// The original has a picture to show.
     has_video: bool,
+    /// Someone has said how good the analysis is.
+    has_review: bool,
     phone_engine: Option<String>,
     /// Generation of the labeling rules. None is the first one.
     rules_version: Option<u32>,
@@ -106,6 +108,9 @@ impl JobView {
                 },
             has_audio: has(Track::Mix),
             has_dialogue_audio: job.has_dialogue && has(Track::Dialogue),
+            has_review: tracks
+                .as_ref()
+                .is_some_and(|folder| folder.review().is_file()),
             has_video: media.is_some_and(|media| media.is_video),
             source_url: match job.source {
                 Source::Link { url, .. } => Some(url),

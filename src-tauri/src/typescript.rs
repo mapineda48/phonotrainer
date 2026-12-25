@@ -8,12 +8,20 @@
 
 use std::{collections::BTreeMap, fmt::Write, path::Path};
 
+use pt_app::{
+    corpus::{CorpusAnalyses, CorpusReduction, OccurrenceQuery, Occurrences, WordVariants},
+    practice::{NativeContour, TakeComparison},
+    review::{Review, ReviewRequest, ReviewSample},
+};
 use pt_domain::Analysis;
 use ts_rs::{Config, TS, TypeVisitor};
 
 use crate::{
     command_names::COMMANDS,
-    commands::{AppInfo, MediaChoice},
+    commands::{
+        AppInfo, MediaChoice,
+        study::{self, CorpusSummary, TakeRequest},
+    },
     components::ComponentView,
     error::CommandError,
     events::{self, DropMessage, JobsMessage},
@@ -65,11 +73,23 @@ fn bindings() -> String {
     declarations.add::<AppInfo>();
     declarations.add::<CommandError>();
     declarations.add::<ComponentView>();
+    declarations.add::<CorpusAnalyses>();
+    declarations.add::<CorpusReduction>();
+    declarations.add::<CorpusSummary>();
     declarations.add::<DropMessage>();
     declarations.add::<JobsMessage>();
     declarations.add::<LibraryInfo>();
     declarations.add::<MediaChoice>();
+    declarations.add::<NativeContour>();
+    declarations.add::<OccurrenceQuery>();
+    declarations.add::<Occurrences>();
+    declarations.add::<Review>();
+    declarations.add::<ReviewRequest>();
+    declarations.add::<ReviewSample>();
+    declarations.add::<TakeComparison>();
+    declarations.add::<TakeRequest>();
     declarations.add::<Track>();
+    declarations.add::<WordVariants>();
 
     let mut file = HEADER.to_owned();
     let commands: Vec<_> = COMMANDS.iter().map(|name| format!("\"{name}\"")).collect();
@@ -86,6 +106,17 @@ fn bindings() -> String {
     }
     writeln!(file, "\n/** The scheme of `<job id>/<track>` URLs. */").unwrap();
     writeln!(file, "export const MEDIA_SCHEME = \"{}\";", media::SCHEME).unwrap();
+    writeln!(
+        file,
+        "\n/** The header with the TakeRequest of `compare_take`. */"
+    )
+    .unwrap();
+    writeln!(
+        file,
+        "export const TAKE_HEADER = \"{}\";",
+        study::TAKE_HEADER
+    )
+    .unwrap();
     for declaration in declarations.found.values() {
         file.push('\n');
         for line in declaration.lines() {
