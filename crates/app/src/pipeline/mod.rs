@@ -37,6 +37,7 @@ use pt_phonetics::{
 
 use crate::store::{AnalysisFolder, Draft, StoreError, Track};
 use describe::describe;
+pub(crate) use dialogue::is_for_the_document;
 use phrase::{Acoustics, Phrase};
 
 /// How the citation forms got their times, for the document.

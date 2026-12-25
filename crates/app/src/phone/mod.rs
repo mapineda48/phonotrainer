@@ -3,6 +3,7 @@
 //! What a phone may do is decided here and in no other place. [`Library`] does what it is told by
 //! whoever is at the computer; this asks first whose the job is and in what state.
 
+mod document;
 mod job;
 mod names;
 
@@ -174,10 +175,17 @@ impl PhoneLibrary for PhoneAccess {
             tracing::warn!(%id, %error, "a phone could not have a file");
             PhoneError::ArtifactNotReady
         })?;
+        let content = match name {
+            ArtifactName::Analysis => document::cleaned(file).map_err(|error| {
+                tracing::warn!(%id, %error, "a phone could not have an analysis");
+                PhoneError::ArtifactNotReady
+            })?,
+            _ => Box::new(file),
+        };
         Ok(ArtifactFile {
             media_type: job::media_type(name, &job),
             stamp: job::stamp(&metadata).ok_or(PhoneError::ArtifactNotReady)?,
-            content: Box::new(file),
+            content,
         })
     }
 

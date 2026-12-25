@@ -71,15 +71,25 @@ impl NotSeparated {
     fn for_the_document(&self) -> String {
         match self {
             Self::TooLong { .. } => self.to_string(),
-            Self::Engine(PortError::Unavailable { .. }) => {
-                "something it needs is not installed".to_owned()
-            }
-            Self::Engine(PortError::Blocked { .. }) => {
-                "Windows did not let one of the tools run".to_owned()
-            }
-            Self::Engine(_) => "the separator failed".to_owned(),
+            Self::Engine(PortError::Unavailable { .. }) => NOT_INSTALLED.to_owned(),
+            Self::Engine(PortError::Blocked { .. }) => BLOCKED.to_owned(),
+            Self::Engine(_) => FAILED.to_owned(),
         }
     }
+}
+
+const NOT_INSTALLED: &str = "something it needs is not installed";
+const BLOCKED: &str = "Windows did not let one of the tools run";
+const FAILED: &str = "the separator failed";
+
+/// Whether a document says this with our words. Older ones have those of what failed.
+pub(crate) fn is_for_the_document(reason: &str) -> bool {
+    let is_too_long = || {
+        let limit = format!(" min of audio is past the {MAX_HOURS} h limit");
+        let minutes = reason.strip_suffix(&*limit);
+        minutes.is_some_and(|minutes| minutes.bytes().all(|digit| digit.is_ascii_digit()))
+    };
+    [NOT_INSTALLED, BLOCKED, FAILED].contains(&reason) || is_too_long()
 }
 
 pub(super) fn not_asked_for() -> DialogueSeparation {
@@ -178,6 +188,7 @@ mod tests {
             report.error.as_deref(),
             Some("240 min of audio is past the 3 h limit")
         );
+        assert!(report.error.as_deref().is_some_and(is_for_the_document));
     }
 
     #[test]
@@ -186,5 +197,7 @@ mod tests {
         assert_eq!(with_causes(&error), "the model failed: no memory left");
         let told = NotSeparated::from(error).for_the_document();
         assert_eq!(told, "the separator failed");
+        assert!(is_for_the_document(&told));
+        assert!(!is_for_the_document("no memory left"));
     }
 }
