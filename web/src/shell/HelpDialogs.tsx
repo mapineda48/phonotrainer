@@ -42,14 +42,14 @@ export function ShortcutsDialog({ isOpen, onOpenChange }: DialogState) {
   );
 }
 
-const ENGINE_TITLES: Record<string, string> = {
-  timit61: "TIMIT-61 (default)",
-  espeak: "espeak",
-};
+const ENGINES = [
+  { id: "timit61", title: "TIMIT-61" },
+  { id: "espeak", title: "espeak (analyses made by earlier versions)" },
+] as const;
 
 export function AboutEnginesDialog({ isOpen, onOpenChange }: DialogState) {
   const reference = useReference();
-  const notes = reference.options.phone_engine_notes ?? {};
+  const notes = reference.options.phone_engine_notes;
   return (
     <AppDialog title="About the phone engines" isOpen={isOpen} onOpenChange={onOpenChange} size="md">
       <div className="flex flex-col gap-4">
@@ -57,10 +57,10 @@ export function AboutEnginesDialog({ isOpen, onOpenChange }: DialogState) {
           The phone engine listens to the audio and writes down the sounds it hears. Each analysis
           says which engine produced it, and the figures of different engines are never mixed.
         </p>
-        {reference.options.phone_engines.map((engine) => (
-          <section key={engine} className="flex flex-col gap-1">
-            <h3 className="text-base font-semibold text-ink">{ENGINE_TITLES[engine] ?? engine}</h3>
-            {notes[engine] && <p className="text-sm">{notes[engine]}</p>}
+        {ENGINES.map(({ id, title }) => (
+          <section key={id} className="flex flex-col gap-1">
+            <h3 className="text-base font-semibold text-ink">{title}</h3>
+            <p className="text-sm">{notes[id]}</p>
           </section>
         ))}
       </div>

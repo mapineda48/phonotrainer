@@ -1,14 +1,13 @@
 /** Live channel to the application: the analysis list is pushed (initial snapshot +
- *  events) instead of polled. In the desktop it travels as Tauri events
- *  (`jobs/desktop.ts`), elsewhere over the server's WebSocket.
+ *  events) instead of polled. It travels as Tauri events (`jobs/desktop.ts`).
  *
  *  It is an external store like `player/clock.ts`: the UI subscribes with
  *  useSyncExternalStore and only re-renders what changes. Every "job" event
- *  carries the COMPLETE, fresh state of the analysis (the server re-reads it
- *  when sending), so applying one is idempotent.
+ *  carries the COMPLETE, fresh state of the analysis (it is read again when
+ *  sending), so applying one is idempotent.
  *
- *  One connection per app, opened on the first subscriber; if it drops, it
- *  reconnects with exponential backoff. The socket is injectable for tests.
+ *  One connection per app, opened on the first subscriber; if it fails, it
+ *  tries again with exponential backoff. The socket is injectable for tests.
  */
 
 import type * as bindings from "../bindings";
@@ -16,7 +15,7 @@ import type { Job } from "../types";
 
 export interface JobsState {
   jobs: Job[];
-  /** true after the first snapshot: we now know what the server holds. */
+  /** true after the first snapshot: we now know what the library holds. */
   loaded: boolean;
   connected: boolean;
   error: string | null;
@@ -25,13 +24,12 @@ export interface JobsState {
 const INITIAL: JobsState = { jobs: [], loaded: false, connected: false, error: null };
 
 /** What arrives (src-tauri/src/events.rs). */
-export type JobsMessage = bindings.JobsMessage<Job>;
+export type JobsMessage = bindings.JobsMessage;
 
-/** The minimum the channel needs from its transport, in the shape of a WebSocket. */
+/** What the channel needs from its transport. */
 export interface JobsSocket {
   onopen: (() => void) | null;
-  /** `data` is JSON text from a WebSocket, the message itself from the desktop. */
-  onmessage: ((event: { data: string | JobsMessage }) => void) | null;
+  onmessage: ((event: { data: JobsMessage }) => void) | null;
   onclose: (() => void) | null;
   close(): void;
 }
@@ -47,11 +45,7 @@ export class JobsChannel {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private socket: JobsSocket | null = null;
 
-  constructor(
-    private readonly url: string,
-    private readonly openSocket: (url: string) => JobsSocket = (u) =>
-      new WebSocket(u) as unknown as JobsSocket,
-  ) {}
+  constructor(private readonly openSocket: () => JobsSocket) {}
 
   getSnapshot = (): JobsState => this.state;
 
@@ -66,29 +60,23 @@ export class JobsChannel {
     };
   };
 
-  /** Immediately apply a job we just created or touched over REST: without
-   *  this the view would flicker until the server event arrived. */
+  /** Immediately apply a job a command just answered with: without this the
+   *  view would flicker until the event arrived. */
   upsert(job: Job): void {
     this.apply({ type: "job", job });
   }
 
   private connect(): void {
-    const socket = this.openSocket(this.url);
+    const socket = this.openSocket();
     this.socket = socket;
     socket.onopen = () => {
       this.attempts = 0;
       this.patch({ connected: true, error: null });
     };
-    socket.onmessage = (event) => {
-      try {
-        this.apply(typeof event.data === "string" ? (JSON.parse(event.data) as JobsMessage) : event.data);
-      } catch {
-        /* a message that is not JSON from the server does not take us down */
-      }
-    };
+    socket.onmessage = (event) => this.apply(event.data);
     socket.onclose = () => {
       if (this.socket !== socket) return; // connection already replaced, or closed on purpose
-      this.patch({ connected: false, error: "No connection to the server; retrying…" });
+      this.patch({ connected: false, error: "The list may be out of date; trying again…" });
       const delay = Math.min(RETRY_BASE_MS * 2 ** this.attempts, RETRY_MAX_MS);
       this.attempts += 1;
       this.timer = setTimeout(() => this.connect(), delay);

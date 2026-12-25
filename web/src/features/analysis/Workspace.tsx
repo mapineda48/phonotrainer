@@ -112,7 +112,7 @@ function WorkspaceBody({
     setSteps(stepsFor(settings.guidance));
   }, [settings.guidance]);
 
-  const hasVideo = job.is_video && job.has_media;
+  const hasVideo = job.has_video;
   const canPlay = job.has_audio;
   const engine = engineOf(analysis);
   const flat = useMemo(() => flattenWords(analysis), [analysis]);
@@ -435,7 +435,7 @@ function WorkspaceBody({
   );
 
   const video = (className?: string) =>
-    showVideo && hasVideo && <VideoDock src={api.mediaUrl(job.id)} onClose={toggleVideo} className={className} />;
+    showVideo && hasVideo && <VideoDock src={api.videoUrl(job.id)} onClose={toggleVideo} className={className} />;
 
   const panels: ReactNode = (
     <>
@@ -481,11 +481,7 @@ function WorkspaceBody({
         <SummaryTab analysis={analysis} filter={filter} onToggle={toggleFilter} onSetFilter={setFilterAndGo} />
       </TabPanel>
       <TabPanel id="review" className="p-4">
-        {job.has_analysis ? (
-          <ReviewMode jobId={job.id} />
-        ) : (
-          <p className="text-sm text-ink-2">There is no analysis to review.</p>
-        )}
+        <ReviewMode jobId={job.id} />
       </TabPanel>
     </>
   );

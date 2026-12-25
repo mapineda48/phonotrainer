@@ -1,45 +1,30 @@
-/** New analysis: pick the material (a file on this computer, an upload, or a YouTube
- *  link), decide how to analyze it, start, and watch the pipeline's steps. Every option
- *  says in one line what it changes; the engine notes come from the backend, license
- *  included, so the choice is honest. */
+/** New analysis: pick the material (a file on this computer or a link), decide how to analyze
+ *  it, start, and watch the pipeline's steps. Every option says in one line what it changes. */
 
-import {
-  ArrowLeft,
-  CircleStop,
-  FolderInput,
-  FolderOpen,
-  HardDrive,
-  Link2,
-  Play,
-  RotateCcw,
-  Upload,
-} from "lucide-react";
+import { ArrowLeft, CircleStop, FileVideo, FolderInput, FolderOpen, HardDrive, Link2, Play } from "lucide-react";
 import { useState } from "react";
-import { DropZone, FileTrigger, type FileDropItem } from "react-aria-components";
 import { useLocation } from "wouter";
 
-import { api } from "../../api";
+import { api, messageOf } from "../../api";
+import type { MediaChoice } from "../../bindings";
+import { NotStarted } from "../../desktop/NotStarted";
+import { usePickedFile } from "../../desktop/PickedFile";
 import { Explain } from "../../didactic/Explain";
+import { useAppInfo } from "../../hooks/useDesktop";
 import { useJob } from "../../hooks/useJobs";
 import { useJobsChannel } from "../../jobs/JobsProvider";
-import { fmtBytes } from "../../lib/format";
 import { paths } from "../../paths";
 import { useReference } from "../../reference";
 import type { Job, JobOptions } from "../../types";
 import {
-  AppDialog,
   Button,
   ButtonRow,
   Card,
-  cn,
   Disclosure,
   JobStepper,
   LinkButton,
   Notice,
   PageHeader,
-  RadioCard,
-  RadioCardGroup,
-  Segmented,
   Select,
   Switch,
   Tab,
@@ -48,16 +33,10 @@ import {
   Tabs,
   TextField,
 } from "../../ui";
-import { engineLabel, rememberJob } from "./jobInfo";
-import { PathBrowser } from "./PathBrowser";
+import { JobFailureNotice, RunAgain } from "./JobFailure";
+import { isActive, rememberJob } from "./jobInfo";
 
-type Source = "path" | "upload" | "youtube";
-type Attraction = "auto" | "on" | "off";
-
-const ENGINE_TITLE: Record<string, string> = {
-  timit61: "TIMIT-61 · recommended",
-  espeak: "espeak",
-};
+type Source = "file" | "link";
 
 const MODEL_HINT: Record<string, string> = {
   tiny: "fastest, least accurate",
@@ -66,82 +45,88 @@ const MODEL_HINT: Record<string, string> = {
   medium: "most accurate, slowest",
 };
 
-const toAttraction = (value: boolean | null | undefined): Attraction =>
-  value == null ? "auto" : value ? "on" : "off";
-const fromAttraction = (value: Attraction): boolean | null =>
-  value === "on" ? true : value === "off" ? false : null;
-
-const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const isMedia = (file: File) => /^(video|audio)\//.test(file.type) || file.type === "";
-// Windows Explorer's "Copy as path" wraps the path in double quotes.
-const typedPath = (raw: string) => raw.trim().replace(/^"(.+)"$/, "$1");
-
 export function NewAnalysisPage() {
   const [started, setStarted] = useState<Job | null>(null);
-  if (started) return <Started initial={started} onAnother={() => setStarted(null)} />;
+  const { picked } = usePickedFile();
+  // a file dropped while the last analysis is on screen starts another
+  if (started && !picked) {
+    return <Started key={started.id} initial={started} onStarted={setStarted} onAnother={() => setStarted(null)} />;
+  }
   return <NewAnalysisForm onStarted={setStarted} />;
 }
 
 function NewAnalysisForm({ onStarted }: { onStarted: (job: Job) => void }) {
-  // Models, engines, notes and defaults are published by the backend: a new engine
-  // shows up here without touching the interface.
   const reference = useReference();
   const channel = useJobsChannel();
+  const info = useAppInfo();
+  const { picked, setPicked } = usePickedFile();
   const [, navigate] = useLocation();
   const [options, setOptions] = useState<JobOptions>(reference.options.defaults);
-  const [source, setSource] = useState<Source>("path");
-  const [path, setPath] = useState("");
-  const [file, setFile] = useState<File | null>(null);
+  const [source, setSource] = useState<Source>("file");
   const [url, setUrl] = useState("");
   const [audioOnly, setAudioOnly] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [browsing, setBrowsing] = useState<"media" | "dir" | null>(null);
+  const [error, setError] = useState<unknown>(null);
+
+  // a file that arrives, by the dialog or dropped, is what the learner wants now
+  const [shown, setShown] = useState(picked);
+  if (picked !== shown) {
+    setShown(picked);
+    if (picked) setSource("file");
+  }
 
   const set = <K extends keyof JobOptions>(key: K, value: JobOptions[K]) =>
     setOptions((current) => ({ ...current, [key]: value }));
 
-  const ready =
-    (source === "path" && typedPath(path) !== "") ||
-    (source === "upload" && file !== null) ||
-    (source === "youtube" && url.trim() !== "");
+  const link = url.trim();
+  const choice: MediaChoice | null =
+    source === "file"
+      ? picked && { from: "file", handle: picked.handle }
+      : link
+        ? { from: "link", url: link, audio_only: audioOnly }
+        : null;
+  // whoever cannot tell is not a version that cannot
+  const canAnalyze = info?.can_analyze ?? true;
 
-  const run = async (action: () => Promise<Job>, opensAnalysis = false) => {
+  const attempt = async (action: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     try {
-      const job = await action();
-      // the POST response is applied at once; the server event confirms it
-      channel.upsert(job);
-      rememberJob(job.id);
-      if (opensAnalysis) navigate(paths.analysis(job.id));
-      else onStarted(job);
+      await action();
     } catch (err) {
-      setError(message(err));
+      setError(err);
     } finally {
       setBusy(false);
     }
   };
 
+  const chooseFile = () =>
+    attempt(async () => {
+      const file = await api.chooseMedia();
+      if (file) setPicked(file);
+    });
+
+  const importResults = () =>
+    attempt(async () => {
+      const folder = await api.chooseResults();
+      if (!folder) return;
+      const job = await api.importResults(folder.handle);
+      channel.upsert(job);
+      rememberJob(job.id);
+      navigate(paths.analysis(job.id));
+    });
+
   const start = () => {
-    if (!ready || busy) return;
-    if (source === "path") void run(() => api.createJob(typedPath(path), options));
-    if (source === "upload" && file) void run(() => api.uploadJob(file, options));
-    if (source === "youtube") void run(() => api.createFromUrl(url.trim(), options, audioOnly));
+    if (!choice || busy) return;
+    void attempt(async () => {
+      const job = await api.createJob(choice, options);
+      // the answer is applied at once; the event confirms it
+      channel.upsert(job);
+      rememberJob(job.id);
+      setPicked(null);
+      onStarted(job);
+    });
   };
-
-  const chooseFile = (picked: File | undefined) => {
-    if (!picked) return;
-    if (!isMedia(picked)) {
-      setError(`“${picked.name}” does not look like a video or audio file.`);
-      return;
-    }
-    setError(null);
-    setFile(picked);
-  };
-
-  const engines = reference.options.phone_engines.filter((engine) => engine !== "wav2vec2");
-  const notes = reference.options.phone_engine_notes ?? {};
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
@@ -155,74 +140,44 @@ function NewAnalysisForm({ onStarted }: { onStarted: (job: Job) => void }) {
         lede="Pick a clip of native English speech. Short, clear dialogue (30–60 seconds) teaches the most."
       />
 
+      {!canAnalyze && (
+        <Notice tone="caution" title="This version cannot analyze clips yet">
+          The engines that listen to a clip are not part of it. You can import and study analyses that were made
+          elsewhere.
+        </Notice>
+      )}
+
       <Card title="1. Choose the clip" description="Where is the video or audio you want to study?">
         <Tabs selectedKey={source} onSelectionChange={(key) => setSource(key as Source)}>
           <TabList aria-label="Where the clip comes from">
-            <Tab id="path">
+            <Tab id="file">
               <HardDrive size={16} aria-hidden="true" /> On this computer
             </Tab>
-            <Tab id="upload">
-              <Upload size={16} aria-hidden="true" /> Upload a file
-            </Tab>
-            <Tab id="youtube">
+            <Tab id="link">
               <Link2 size={16} aria-hidden="true" /> YouTube link
             </Tab>
           </TabList>
 
-          <TabPanel id="path" className="pt-4">
-            <div className="flex flex-wrap items-end gap-2">
-              <TextField
-                label="File path"
-                value={path}
-                onChange={setPath}
-                placeholder="~/videos/episode.webm"
-                description="The file stays where it is: nothing is copied."
-                className="min-w-[min(16rem,100%)] flex-1"
-              />
-              <Button icon={FolderOpen} onPress={() => setBrowsing("media")} className="mb-6">
-                Browse…
+          <TabPanel id="file" className="pt-4">
+            <div className="flex flex-col items-center gap-3 rounded-card border-2 border-dashed border-line-strong bg-surface-2 px-6 py-8 text-center">
+              <FileVideo size={28} aria-hidden="true" className="text-ink-2" />
+              <p className="max-w-full break-words text-base text-ink" role="status">
+                {picked ? (
+                  <>
+                    Chosen: <strong>{picked.name}</strong>
+                  </>
+                ) : (
+                  "Drop a video or audio file on this window"
+                )}
+              </p>
+              <Button icon={FolderOpen} onPress={() => void chooseFile()} isDisabled={busy}>
+                {picked ? "Choose another file…" : "Choose a file…"}
               </Button>
+              <p className="text-xs text-ink-muted">The file stays where it is: nothing is copied.</p>
             </div>
           </TabPanel>
 
-          <TabPanel id="upload" className="pt-4">
-            <DropZone
-              aria-label="Drop a video or audio file"
-              onDrop={async (event) => {
-                const item = event.items.find((entry): entry is FileDropItem => entry.kind === "file");
-                if (item) chooseFile(await item.getFile());
-              }}
-              className={cn(
-                "flex flex-col items-center gap-3 rounded-card bg-surface-2 px-6 py-8 text-center outline-none",
-                "shadow-[inset_0_0_0_2px_var(--line-strong)] [border-style:dashed]",
-                "data-[drop-target]:bg-surface data-[drop-target]:shadow-[inset_0_0_0_3px_var(--ink)]",
-              )}
-            >
-              {({ isDropTarget }) => (
-                <>
-                  <Upload size={28} aria-hidden="true" className="text-ink-2" />
-                  <p className="text-base text-ink">
-                    {isDropTarget ? "Release to choose this file" : "Drop a video or audio file here"}
-                  </p>
-                  <FileTrigger
-                    acceptedFileTypes={["video/*", "audio/*"]}
-                    onSelect={(files) => chooseFile(files ? Array.from(files)[0] : undefined)}
-                  >
-                    <Button size="sm">or choose a file…</Button>
-                  </FileTrigger>
-                  {file && (
-                    <p className="text-sm text-ink" role="status">
-                      Chosen: <strong>{file.name}</strong>
-                      {file.size ? <span className="text-ink-2"> · {fmtBytes(file.size)}</span> : null}
-                    </p>
-                  )}
-                  <p className="text-xs text-ink-muted">The file is copied into PhonoTrainer's workspace.</p>
-                </>
-              )}
-            </DropZone>
-          </TabPanel>
-
-          <TabPanel id="youtube" className="flex flex-col gap-3 pt-4">
+          <TabPanel id="link" className="flex flex-col gap-3 pt-4">
             <TextField
               label="YouTube URL"
               type="url"
@@ -245,25 +200,8 @@ function NewAnalysisForm({ onStarted }: { onStarted: (job: Job) => void }) {
       <Card title="2. Choose how to analyze it" description="The defaults suit most clips.">
         <div className="flex flex-col gap-5">
           <div className="flex flex-col gap-1.5">
-            <RadioCardGroup
-              label="Phone engine"
-              value={options.phone_engine === "wav2vec2" ? "espeak" : options.phone_engine}
-              onChange={(value) => set("phone_engine", value as JobOptions["phone_engine"])}
-            >
-              {engines.map((engine) => (
-                <RadioCard key={engine} value={engine} title={ENGINE_TITLE[engine] ?? engineLabel(engine)}>
-                  {notes[engine] ?? ""}
-                </RadioCard>
-              ))}
-            </RadioCardGroup>
-            <Explain term="engine" className="text-sm text-ink-2">
-              What does the phone engine do?
-            </Explain>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
             <Switch
-              isSelected={options.separate_dialogue ?? false}
+              isSelected={options.separate_dialogue}
               onChange={(value) => set("separate_dialogue", value)}
               description="Slower (about 0.7× the clip's length), but much better on films and series with music. You can still listen to the original mix."
             >
@@ -271,26 +209,6 @@ function NewAnalysisForm({ onStarted }: { onStarted: (job: Job) => void }) {
             </Switch>
             <Explain term="separation" className="pl-14 text-sm text-ink-2">
               Why separate?
-            </Explain>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <Segmented<Attraction>
-              label="Phonetic attraction"
-              options={[
-                { id: "auto", label: "Auto" },
-                { id: "on", label: "On" },
-                { id: "off", label: "Off" },
-              ]}
-              value={toAttraction(options.attraction)}
-              onChange={(value) => set("attraction", fromAttraction(value))}
-            />
-            <p className="text-xs text-ink-muted">
-              It undoes the recognizer's acoustic confusions. Auto follows the engine: on for espeak, off for
-              TIMIT-61.
-            </p>
-            <Explain term="attraction" className="text-sm text-ink-2">
-              What is attraction?
             </Explain>
           </div>
 
@@ -319,15 +237,11 @@ function NewAnalysisForm({ onStarted }: { onStarted: (job: Job) => void }) {
         </div>
       </Card>
 
-      {error && (
-        <Notice tone="caution" title="The analysis could not start" live>
-          {error}
-        </Notice>
-      )}
+      {error !== null && <NotStarted title="That did not work" error={error} />}
 
       <ButtonRow className="justify-end">
-        <Button variant="primary" size="lg" icon={Play} isDisabled={!ready || busy} onPress={start}>
-          {busy ? "Starting…" : "Start analysis"}
+        <Button variant="primary" size="lg" icon={Play} isDisabled={!choice || !canAnalyze || busy} onPress={start}>
+          Start analysis
         </Button>
       </ButtonRow>
 
@@ -335,57 +249,34 @@ function NewAnalysisForm({ onStarted }: { onStarted: (job: Job) => void }) {
         title="Already have results?"
         description={
           <>
-            Import a folder that contains <code>analysis.json</code> (for instance the <code>out/</code> that{" "}
-            <code>phonotrainer analyze</code> left behind) and study it here without analyzing again.
+            Import a folder that contains <code>analysis.json</code> and study it here without analyzing again. The
+            folder stays where it is.
           </>
         }
       >
-        <Button icon={FolderInput} onPress={() => setBrowsing("dir")}>
+        <Button icon={FolderInput} onPress={() => void importResults()} isDisabled={busy}>
           Import results…
         </Button>
       </Card>
-
-      <AppDialog
-        title={browsing === "dir" ? "Import existing results" : "Choose a video or audio file"}
-        isOpen={browsing !== null}
-        onOpenChange={(open) => !open && setBrowsing(null)}
-        size="lg"
-      >
-        {(close) =>
-          browsing && (
-            <PathBrowser
-              mode={browsing}
-              onPick={(picked) => {
-                close();
-                if (browsing === "dir") void run(() => api.importJob(picked), true);
-                else {
-                  setPath(picked);
-                  setSource("path");
-                }
-              }}
-            />
-          )
-        }
-      </AppDialog>
     </div>
   );
 }
 
-/** After "Start analysis": the steps, live, and what to do next. */
-function Started({ initial, onAnother }: { initial: Job; onAnother: () => void }) {
-  const job = useJob(initial.id) ?? initial;
-  const [retryError, setRetryError] = useState<string | null>(null);
-  const active = job.status === "queued" || job.status === "running";
+interface StartedProps {
+  initial: Job;
+  onStarted: (job: Job) => void;
+  onAnother: () => void;
+}
 
-  const retry = async () => {
-    if (!job.source_url) return;
-    setRetryError(null);
-    try {
-      await api.createFromUrl(job.source_url, job.options, false);
-      await api.deleteJob(job.id).catch(() => undefined);
-    } catch (err) {
-      setRetryError(message(err));
-    }
+/** After "Start analysis": the steps, live, and what to do next. */
+function Started({ initial, onStarted, onAnother }: StartedProps) {
+  const job = useJob(initial.id) ?? initial;
+  const [problem, setProblem] = useState<string | null>(null);
+  const active = isActive(job);
+
+  const cancel = () => {
+    setProblem(null);
+    api.cancelJob(job.id).catch((error: unknown) => setProblem(messageOf(error)));
   };
 
   const title =
@@ -403,22 +294,18 @@ function Started({ initial, onAnother }: { initial: Job; onAnother: () => void }
         title={title}
         lede={
           active
-            ? "You can leave this page: the analysis keeps running and the library shows its progress. The first run loads about 2 GB of models, so it starts slowly."
+            ? "You can leave this page: the analysis keeps running and the library shows its progress. The first one starts slowly, because the models have to be loaded."
             : undefined
         }
       />
-      <Card title={job.source} description={`Engine: ${engineLabel(job.options.phone_engine) || "default"}`}>
+      <Card title={job.source}>
         <JobStepper job={job} />
       </Card>
 
-      {job.status === "error" && (
-        <Notice tone="caution" title="What went wrong">
-          {job.error ?? "Unknown error."}
-        </Notice>
-      )}
-      {retryError && (
-        <Notice tone="caution" title="The retry failed" live>
-          {retryError}
+      <JobFailureNotice job={job} />
+      {problem && (
+        <Notice tone="caution" title="That did not work" live>
+          {problem}
         </Notice>
       )}
 
@@ -433,15 +320,11 @@ function Started({ initial, onAnother }: { initial: Job; onAnother: () => void }
           </LinkButton>
         )}
         {active && (
-          <Button icon={CircleStop} onPress={() => void api.cancelJob(job.id)}>
-            Cancel
+          <Button icon={CircleStop} onPress={cancel} isDisabled={job.cancelling}>
+            {job.cancelling ? "Cancelling…" : "Cancel"}
           </Button>
         )}
-        {job.status === "error" && job.source_url && (
-          <Button icon={RotateCcw} onPress={() => void retry()}>
-            Retry the download
-          </Button>
-        )}
+        <RunAgain job={job} onStarted={onStarted} />
         <Button variant="quiet" onPress={onAnother}>
           Analyze another clip
         </Button>

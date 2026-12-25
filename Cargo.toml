@@ -23,6 +23,8 @@ pt-app = { path = "crates/app" }
 
 clap = { version = "4", features = ["derive"] }
 hound = "3.5"
+dirs = "7"
+getrandom = "0.4"
 http = "1"
 indexmap = { version = "2", features = ["serde"] }
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz", "optimization"] }
@@ -33,6 +35,7 @@ process-wrap = { version = "11", default-features = false, features = ["std", "c
 rand_mt = { version = "6.1", default-features = false }
 rayon = "1"
 realfft = "3.5"
+rfd = "0.18"
 rubato = "5"
 # `ureq` has a feature for this provider, but it brings certificates of its own.
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
@@ -45,8 +48,10 @@ tauri-build = "2.8"
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
 thiserror = "2"
+time = "0.3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 tracing = "0.1"
+tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ts-rs = { version = "12", features = ["no-serde-warnings"] }
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }

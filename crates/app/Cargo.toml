@@ -18,6 +18,7 @@ typescript = [
 ]
 
 [dependencies]
+getrandom = { workspace = true, features = ["std"] }
 hound.workspace = true
 indexmap.workspace = true
 pt-domain.workspace = true
@@ -29,6 +30,7 @@ serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
+time.workspace = true
 tracing.workspace = true
 ts-rs = { workspace = true, optional = true }
 

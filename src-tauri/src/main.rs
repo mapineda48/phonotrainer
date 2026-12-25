@@ -6,46 +6,96 @@
 #[cfg(test)]
 mod command_names;
 mod commands;
+mod components;
+mod dialogs;
+mod engines;
+mod equipment;
 mod error;
 mod events;
+mod jobs;
+mod library_info;
+mod log;
 mod media;
+mod picked;
 #[cfg(feature = "probe")]
 mod probe;
+mod settings;
+mod state;
 #[cfg(test)]
 mod typescript;
 mod window;
 
-use std::process::ExitCode;
+use std::{process::ExitCode, sync::Arc};
 
-use tracing_subscriber::EnvFilter;
+use pt_assets::Store;
+use tauri::Emitter;
+
+use crate::{settings::Folders, state::AppState};
 
 fn main() -> ExitCode {
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
-        .init();
+    let context = tauri::generate_context!();
+    // Where Tauri puts the profile of the web view.
+    #[cfg(not(feature = "probe"))]
+    let data = dirs::data_local_dir().map(|folder| folder.join(&context.config().identifier));
+    #[cfg(feature = "probe")]
+    let data = probe::data();
+    let Some(data) = data else {
+        return ExitCode::FAILURE;
+    };
+    let folders = Folders::new(data);
+    log::start(&folders.logs());
+
+    let store = Store::new(folders.components());
+    #[cfg(not(feature = "probe"))]
+    let equipment = Arc::new(equipment::Installed(store.clone()));
+    #[cfg(feature = "probe")]
+    let equipment = probe::equipment(store.clone());
+    let state = Arc::new(AppState::new(folders, store, equipment));
 
     #[cfg(not(feature = "probe"))]
-    let media = media::MediaProtocol::new(media::NoJobs);
+    let media = media::MediaProtocol::new(Arc::clone(&state));
     #[cfg(feature = "probe")]
-    let media = probe::media();
+    let media = probe::media(Arc::clone(&state));
 
     let outcome = tauri::Builder::default()
+        .manage(Arc::clone(&state))
         .register_asynchronous_uri_scheme_protocol(media::SCHEME, media.into_handler())
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            commands::reference,
             commands::watch_jobs,
+            commands::choose_media,
+            commands::choose_results,
+            commands::create_job,
+            commands::import_results,
+            commands::cancel_job,
+            commands::delete_job,
+            commands::rerun_job,
+            commands::analysis,
+            commands::library_info,
+            commands::choose_library,
+            commands::use_usual_library,
+            commands::reopen_library,
+            commands::components,
+            commands::install_components,
+            commands::cancel_component,
+            commands::show_logs,
             #[cfg(feature = "probe")]
-            probe::probe_jobs,
+            probe::probe_drop,
         ])
-        .setup(|app| {
+        .setup(move |app| {
             #[cfg(feature = "probe")]
             probe::allow(app)?;
-            window::open(app)?;
+            let handle = app.handle().clone();
+            state.start(Box::new(move |news| {
+                if let Err(error) = handle.emit(news.event(), &news) {
+                    tracing::error!(%error, "the interface did not hear about a change");
+                }
+            }));
+            window::open(app, &state)?;
             Ok(())
         })
-        .run(tauri::generate_context!());
+        .run(context);
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

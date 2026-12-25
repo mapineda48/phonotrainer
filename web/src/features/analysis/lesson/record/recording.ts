@@ -2,16 +2,7 @@
  *  level, the copy for every problem, the privacy line and how the server's observations
  *  are grouped. Nothing here touches the microphone; useRecorder does. */
 
-import type { PitchContour, RecordingLimits, TakeObservation, TakePitchContour } from "../../../../types";
-
-/** What the server allows when it does not say (servers before API 5 cannot compare). */
-export const DEFAULT_LIMITS: RecordingLimits = {
-  max_seconds: 30,
-  min_seconds: 0.25,
-  max_bytes: 8 * 1024 * 1024,
-  max_span_seconds: 30,
-  accepted_types: ["audio/webm", "audio/ogg", "audio/mp4", "audio/wav"],
-};
+import type { PitchContour, TakeObservation, TakePitchContour } from "../../../../types";
 
 /* ---- support ------------------------------------------------------------------------ */
 

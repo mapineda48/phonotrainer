@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../../api";
 import { expectNoAxeViolations } from "../../test/axe";
-import { analysis, job, wordButton } from "../../test/fixtures";
+import { analysis, job, jobAt, wordButton } from "../../test/fixtures";
 import { phoneScreen, setScreen } from "../../test/media";
 import { renderPage } from "../../test/render";
 import type { Job } from "../../types";
@@ -19,7 +19,7 @@ vi.mock("../../api", async (importOriginal) => {
   return { ...original, api: { ...original.api, analysis: vi.fn(), review: vi.fn(), reviewSample: vi.fn() } };
 });
 
-const videoJob: Job = { ...job, is_video: true, has_media: true };
+const videoJob: Job = { ...job, has_video: true };
 const audioEl = () => screen.getByTestId("player-audio") as HTMLAudioElement;
 
 function open(
@@ -132,7 +132,7 @@ describe("AnalysisPage", () => {
   });
 
   it("an analysis in flight shows its progress instead", async () => {
-    const running: Job = { ...job, status: "running", percent: 40, last_message: "Segment 3/10: phones + alignment…" };
+    const running = jobAt("recognize_phones", 0.3);
     open({ jobs: [running] });
     expect(await screen.findByText("Analyzing…")).toBeInTheDocument();
     expect(api.analysis).not.toHaveBeenCalled();
@@ -263,9 +263,9 @@ describe("AnalysisPage — preferences", () => {
   it("offers the isolated dialogue when the job has it, and remembers the choice", async () => {
     open({ jobs: [{ ...job, has_dialogue_audio: true }] });
     await screen.findByRole("button", { name: /^does,/ });
-    expect(audioEl().getAttribute("src")).toBe(`/api/jobs/${job.id}/audio`);
+    expect(audioEl().getAttribute("src")).toBe(`/media/${job.id}/mix`);
     await userEvent.click(within(screen.getByRole("radiogroup", { name: "Listen to" })).getByRole("radio", { name: "Dialogue only" }));
-    expect(audioEl().getAttribute("src")).toBe(`/api/jobs/${job.id}/audio?track=dialogue`);
+    expect(audioEl().getAttribute("src")).toBe(`/media/${job.id}/dialogue`);
     expect(window.localStorage.getItem("phonotrainer:dialogue-track")).toBe("1");
   });
 

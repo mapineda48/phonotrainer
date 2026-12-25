@@ -12,6 +12,7 @@ import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 
 import { AriaRouterBridge } from "../App";
+import { PickedFileProvider } from "../desktop/PickedFile";
 import { JobsProvider } from "../jobs/JobsProvider";
 import { PlayerContextProvider, type PlayerApi } from "../player/PlayerProvider";
 import { ReferenceProvider } from "../reference";
@@ -21,16 +22,16 @@ import type { Job, Reference } from "../types";
 import { fakeJobsChannel, reference as basicReference } from "./fixtures";
 import fullReferenceJson from "./reference.full.json";
 
-/** The real /api/reference of the current backend (every label, family, practice
- *  advice, metric reference and engine note), exported from the server. Use it when a
- *  test needs the complete taxonomy; `reference` from fixtures.tsx is a small subset. */
+/** The real vocabulary of the application (every label, family, practice advice, metric
+ *  reference and engine note), written by a test of src-tauri. Use it when a test needs
+ *  the complete taxonomy; `reference` from fixtures.tsx is a small subset. */
 export const fullReference = fullReferenceJson as unknown as Reference;
 
 export interface RenderPageOptions extends Omit<RenderOptions, "wrapper"> {
   /** Initial URL, with query if needed ("/insights?phenomenon=flapping"). Default "/". */
   path?: string;
   reference?: Reference;
-  /** Jobs delivered by the fake WebSocket snapshot. */
+  /** Jobs delivered by the snapshot of the fake channel. */
   jobs?: Job[];
   /** Start from these display settings instead of the defaults. */
   settings?: Partial<Settings>;
@@ -50,7 +51,9 @@ export function renderPage(ui: ReactElement, options: RenderPageOptions = {}) {
         <Router hook={location.hook} searchHook={location.searchHook}>
           <AriaRouterBridge>
             <ReferenceProvider value={reference}>
-              <JobsProvider channel={jobsTools.channel}>{inner}</JobsProvider>
+              <JobsProvider channel={jobsTools.channel}>
+                <PickedFileProvider>{inner}</PickedFileProvider>
+              </JobsProvider>
             </ReferenceProvider>
           </AriaRouterBridge>
         </Router>

@@ -44,18 +44,6 @@ pub(crate) trait MediaLibrary: Send + Sync + 'static {
     fn locate(&self, job: &JobId, track: Track) -> Option<PathBuf>;
 }
 
-/// The library until `pt-app` stores jobs: there are none.
-#[cfg(not(feature = "probe"))]
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct NoJobs;
-
-#[cfg(not(feature = "probe"))]
-impl MediaLibrary for NoJobs {
-    fn locate(&self, _job: &JobId, _track: Track) -> Option<PathBuf> {
-        None
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -72,7 +72,7 @@ describe("AppShell", () => {
     await userEvent.click(screen.getByRole("button", { name: "Help" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "About the engines" }));
     const dialog = await screen.findByRole("dialog", { name: "About the phone engines" });
-    expect(within(dialog).getByText(fullReference.options.phone_engine_notes!.timit61)).toBeInTheDocument();
+    expect(within(dialog).getByText(fullReference.options.phone_engine_notes.timit61)).toBeInTheDocument();
   });
 
   it("says so when a page does not exist", () => {

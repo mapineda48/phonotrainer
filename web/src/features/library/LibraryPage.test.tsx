@@ -2,9 +2,9 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api } from "../../api";
+import { api, ApiError } from "../../api";
 import { expectNoAxeViolations } from "../../test/axe";
-import { job } from "../../test/fixtures";
+import { job, jobAt, queued } from "../../test/fixtures";
 import { renderPage } from "../../test/render";
 import type { Job } from "../../types";
 import { startTour } from "../tour";
@@ -19,9 +19,9 @@ vi.mock("../../api", async (importOriginal) => {
       ...original.api,
       deleteJob: vi.fn(),
       cancelJob: vi.fn(),
-      createFromUrl: vi.fn(),
-      importJob: vi.fn(),
-      browse: vi.fn(),
+      rerunJob: vi.fn(),
+      chooseResults: vi.fn(),
+      importResults: vi.fn(),
     },
   };
 });
@@ -29,45 +29,29 @@ vi.mock("../../api", async (importOriginal) => {
 vi.mock("../tour", () => ({ startTour: vi.fn(), TourOffer: () => null }));
 
 const ready: Job = { ...job, id: "a", source: "Caroline breaks up.webm", created: "2026-07-26T12:00:00+00:00" };
-const running: Job = {
-  ...job,
+const running = jobAt("recognize_phones", 0.3, {
   id: "b",
   source: "Randy toilets.webm",
   created: "2026-07-27T12:00:00+00:00",
-  status: "running",
-  percent: 40,
-  has_analysis: false,
-  has_report: false,
-  summary: null,
-  meta: null,
-  options: { phone_engine: "timit61", separate_dialogue: true },
-  progress: [
-    { at: "2026-07-27T12:00:01+00:00", message: "Extracting audio…" },
-    { at: "2026-07-27T12:00:02+00:00", message: "Transcribing with faster-whisper small…" },
-    { at: "2026-07-27T12:00:03+00:00", message: "Segment 3/10: phones + alignment…" },
-  ],
-  last_message: "Segment 3/10: phones + alignment…",
-};
-const failed: Job = {
-  ...job,
+});
+const failed = jobAt("download", null, {
   id: "c",
   source: "Cut Off.mp4",
   created: "2026-07-25T12:00:00+00:00",
   status: "error",
-  error: "HTTP Error 403: Forbidden",
+  error: { code: "download_failed", message: "The video could not be downloaded." },
   source_url: "https://youtu.be/abc",
-  has_analysis: false,
-  summary: null,
-};
+  can_rerun: true,
+});
 
 const row = (name: string | RegExp) => screen.getByRole("row", { name });
 
 beforeEach(() => {
   vi.mocked(api.deleteJob).mockReset().mockResolvedValue(undefined);
   vi.mocked(api.cancelJob).mockReset().mockResolvedValue(running);
-  vi.mocked(api.createFromUrl).mockReset().mockResolvedValue({ ...failed, id: "d", status: "queued" });
-  vi.mocked(api.importJob).mockReset();
-  vi.mocked(api.browse).mockReset();
+  vi.mocked(api.rerunJob).mockReset();
+  vi.mocked(api.chooseResults).mockReset();
+  vi.mocked(api.importResults).mockReset();
   vi.mocked(startTour).mockReset();
 });
 
@@ -101,9 +85,9 @@ describe("LibraryPage", () => {
 
     expect(within(row(/Caroline/)).getByText("Ready")).toBeInTheDocument();
     expect(within(row(/Randy/)).getByText("Analyzing")).toBeInTheDocument();
-    expect(within(row(/Randy/)).getByText("40 % · Hear the phones · phrase 3 of 10")).toBeInTheDocument();
+    expect(within(row(/Randy/)).getByText("40 % · Hear the phones · 30 %")).toBeInTheDocument();
     expect(within(row(/Cut Off/)).getByText("Error")).toBeInTheDocument();
-    expect(within(row(/Cut Off/)).getByText(/403: Forbidden/)).toBeInTheDocument();
+    expect(within(row(/Cut Off/)).getByText(/could not be downloaded/)).toBeInTheDocument();
     expect(screen.getByText("3 analyses")).toBeInTheDocument();
     await expectNoAxeViolations(container);
   });
@@ -154,7 +138,7 @@ describe("LibraryPage", () => {
     expect(history.at(-1)).toBe("/analysis/a");
   });
 
-  it("updates live as the server pushes changes", async () => {
+  it("updates live as changes are pushed", async () => {
     const { jobs } = renderPage(<LibraryPage />, { jobs: [running] });
     await screen.findByText("Analyzing");
 
@@ -199,34 +183,41 @@ describe("LibraryPage", () => {
     await waitFor(() => expect(api.cancelJob).toHaveBeenCalledWith("b"));
   });
 
-  it("retrying a failed download starts it again and drops the failed row", async () => {
+  it("a failed analysis runs again, in a new job that takes its place", async () => {
+    vi.mocked(api.rerunJob).mockResolvedValue({ ...queued, id: "d", source: failed.source });
+    const { jobs } = renderPage(<LibraryPage />, { jobs: [failed] });
+    await screen.findByRole("grid");
+    await userEvent.click(within(row(/Cut Off/)).getByRole("button", { name: "Run again" }));
+    await waitFor(() => expect(api.rerunJob).toHaveBeenCalledWith("c"));
+    act(() => jobs.socket.push({ type: "deleted", id: "c" }));
+    expect(await within(row(/Cut Off/)).findByText("Queued")).toBeInTheDocument();
+  });
+
+  it("says why it cannot run again", async () => {
+    vi.mocked(api.rerunJob).mockRejectedValue(new ApiError("This version cannot analyze.", 0, "no_engines"));
     renderPage(<LibraryPage />, { jobs: [failed] });
     await screen.findByRole("grid");
-    await userEvent.click(within(row(/Cut Off/)).getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(api.createFromUrl).toHaveBeenCalledWith(failed.source_url, failed.options, false));
-    await waitFor(() => expect(api.deleteJob).toHaveBeenCalledWith("c"));
+    await userEvent.click(screen.getByRole("button", { name: "Run again" }));
+    expect(await screen.findByText("This version cannot analyze.")).toBeInTheDocument();
   });
 
   it("imports existing results from a folder and opens them", async () => {
-    vi.mocked(api.browse).mockResolvedValue({
-      path: "/home/me",
-      parent: null,
-      home: "/home/me",
-      dirs: [
-        { name: "out", path: "/home/me/out", has_analysis: true },
-        { name: "videos", path: "/home/me/videos", has_analysis: false },
-      ],
-      files: [],
-    });
-    vi.mocked(api.importJob).mockResolvedValue({ ...ready, id: "imp", imported: true });
+    vi.mocked(api.chooseResults).mockResolvedValue({ handle: "picked-1", name: "out", kind: "folder" });
+    vi.mocked(api.importResults).mockResolvedValue({ ...ready, id: "imp", imported: true });
     const { history } = renderPage(<LibraryPage />, { jobs: [ready] });
     await screen.findByRole("grid");
 
     await userEvent.click(screen.getByRole("button", { name: "Import results…" }));
-    const tree = await screen.findByRole("treegrid", { name: "Folders with results" });
-    await userEvent.click(within(tree).getByText("out"));
-
-    await waitFor(() => expect(api.importJob).toHaveBeenCalledWith("/home/me/out"));
+    await waitFor(() => expect(api.importResults).toHaveBeenCalledWith("picked-1"));
     await waitFor(() => expect(history.at(-1)).toBe("/analysis/imp"));
+  });
+
+  it("closing the dialog without choosing changes nothing", async () => {
+    vi.mocked(api.chooseResults).mockResolvedValue(null);
+    const { history } = renderPage(<LibraryPage />, { jobs: [ready] });
+    await screen.findByRole("grid");
+    await userEvent.click(screen.getByRole("button", { name: "Import results…" }));
+    expect(api.importResults).not.toHaveBeenCalled();
+    expect(history).toEqual(["/"]);
   });
 });
