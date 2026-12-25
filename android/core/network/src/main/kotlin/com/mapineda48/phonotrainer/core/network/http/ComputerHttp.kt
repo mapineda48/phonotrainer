@@ -59,7 +59,29 @@ internal data class NetworkTimeouts(
   val uploadWrite: Duration = Duration.ofSeconds(60),
   val channelPing: Duration = Duration.ofSeconds(7),
   val idleConnection: Duration = Duration.ofSeconds(4),
-)
+) {
+  /** The seconds after which a call of [profile] gives up waiting: what `ProbeOutcome.NoAnswer` reports. */
+  fun noAnswerAfterS(profile: Profile): Int = when (profile) {
+    Profile.PROBE -> probe
+    Profile.PROBE_SLOW -> probeWhileAnalyzing
+    Profile.API -> apiCall
+    Profile.DOWNLOAD -> downloadRead
+    Profile.UPLOAD -> uploadRead
+    Profile.CHANNEL -> connect
+  }.seconds.toInt().coerceAtLeast(1)
+
+  /** Gives [client] the timeouts of a request of [profile]. The channel's are its client's own. */
+  fun applyTo(client: OkHttpClient.Builder, profile: Profile): OkHttpClient.Builder = when (profile) {
+    Profile.PROBE, Profile.PROBE_SLOW -> {
+      val limit = if (profile == Profile.PROBE) probe else probeWhileAnalyzing
+      client.connectTimeout(minOf(limit, probe)).readTimeout(limit).writeTimeout(limit).callTimeout(limit)
+    }
+    Profile.API -> client.readTimeout(apiRead).writeTimeout(apiWrite).callTimeout(apiCall)
+    Profile.DOWNLOAD -> client.readTimeout(downloadRead).writeTimeout(apiWrite).callTimeout(Duration.ZERO)
+    Profile.UPLOAD -> client.readTimeout(uploadRead).writeTimeout(uploadWrite).callTimeout(Duration.ZERO)
+    Profile.CHANNEL -> client
+  }
+}
 
 /**
  * The one OkHttp client of architecture 5.1 and the clients derived from it per [Profile]: they share the connection
@@ -81,27 +103,12 @@ internal class ComputerHttp(
     clients.getOrPut(profile) { derive(profile) }
   }
 
-  /** The seconds after which a call of [profile] gives up waiting: what `ProbeOutcome.NoAnswer` reports. */
-  fun noAnswerAfterS(profile: Profile): Int = when (profile) {
-    Profile.PROBE -> timeouts.probe
-    Profile.PROBE_SLOW -> timeouts.probeWhileAnalyzing
-    Profile.API -> timeouts.apiCall
-    Profile.DOWNLOAD -> timeouts.downloadRead
-    Profile.UPLOAD -> timeouts.uploadRead
-    Profile.CHANNEL -> timeouts.connect
-  }.seconds.toInt().coerceAtLeast(1)
+  fun noAnswerAfterS(profile: Profile): Int = timeouts.noAnswerAfterS(profile)
 
   private fun derive(profile: Profile): OkHttpClient {
-    val builder = base.newBuilder().connectTimeout(timeouts.connect)
-    when (profile) {
-      Profile.PROBE, Profile.PROBE_SLOW -> {
-        val limit = if (profile == Profile.PROBE) timeouts.probe else timeouts.probeWhileAnalyzing
-        builder.connectTimeout(minOf(limit, timeouts.probe)).readTimeout(limit).writeTimeout(limit).callTimeout(limit)
-      }
-      Profile.API -> builder.readTimeout(timeouts.apiRead).writeTimeout(timeouts.apiWrite).callTimeout(timeouts.apiCall)
-      Profile.DOWNLOAD -> builder.readTimeout(timeouts.downloadRead).writeTimeout(timeouts.apiWrite).callTimeout(Duration.ZERO)
-      Profile.UPLOAD -> builder.readTimeout(timeouts.uploadRead).writeTimeout(timeouts.uploadWrite).callTimeout(Duration.ZERO)
-      Profile.CHANNEL -> builder.readTimeout(Duration.ZERO).callTimeout(Duration.ZERO).pingInterval(timeouts.channelPing)
+    val builder = timeouts.applyTo(base.newBuilder().connectTimeout(timeouts.connect), profile)
+    if (profile == Profile.CHANNEL) {
+      builder.readTimeout(Duration.ZERO).callTimeout(Duration.ZERO).pingInterval(timeouts.channelPing)
         // The upgrade is signed once, by the application interceptor: it is never resent on another connection,
         // and it always opens a fresh socket, bound to the network current at that moment.
         .retryOnConnectionFailure(false)

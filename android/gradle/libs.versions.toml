@@ -30,6 +30,9 @@ androidxTestRunner = "1.7.0"
 androidxTestUiautomator = "2.4.0"
 androidxWork = "2.12.0"
 coil = "3.6.3"
+# Tests only (Apache-2.0): the TLS library that Android ships, so that JVM tests of the link run on it as well as on the
+# JDK's. Keep it equal to the one Robolectric brings to the same classpaths.
+conscrypt = "2.6.2"
 coroutines = "1.11.0"
 hilt = "2.60.1"
 javaxInject = "1"
@@ -116,6 +119,7 @@ androidx-test-espresso-core = { module = "androidx.test.espresso:espresso-core",
 androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "androidxTestExtJunit" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
 androidx-test-uiautomator = { module = "androidx.test.uiautomator:uiautomator", version.ref = "androidxTestUiautomator" }
+conscrypt-openjdk-uber = { module = "org.conscrypt:conscrypt-openjdk-uber", version.ref = "conscrypt" }
 junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 truth = { module = "com.google.truth:truth", version.ref = "truth" }
