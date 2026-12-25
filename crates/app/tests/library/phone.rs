@@ -31,13 +31,15 @@ use pt_domain::{
     },
 };
 
+use serde_json::Value;
+
 use crate::fakes::{Place, a_link, at_work, finished, until};
 
 const LINK: &str = "https://youtu.be/abc";
 
 /// Every host is public but the ones that say otherwise. Nothing asks the network.
 #[derive(Default)]
-struct Names(Mutex<HashMap<String, &'static str>>);
+pub(crate) struct Names(Mutex<HashMap<String, &'static str>>);
 
 impl NameResolver for Names {
     fn addresses(&self, host: &str) -> io::Result<Vec<IpAddr>> {
@@ -54,7 +56,7 @@ impl NameResolver for Names {
 
 /// Finds a video in anything, unless its name has `odd`.
 #[derive(Default)]
-struct Inspector(AtomicUsize);
+pub(crate) struct Inspector(AtomicUsize);
 
 fn a_video() -> MediaFacts {
     MediaFacts {
@@ -580,6 +582,40 @@ fn an_open_file_can_be_read_to_its_end_after_its_job_is_deleted() {
     }
     let folder = place.root().join(id.as_str());
     until("its folder goes", || !folder.exists());
+}
+
+/// Until version 0.2.0 a document said why the dialogue was not separated with the words of
+/// whatever had failed.
+#[test]
+fn an_old_document_does_not_say_where_things_are() {
+    let place = Place::new();
+    let link = open(&place);
+    let id = link.library.library_job(&place);
+    let path = place.root().join(id.as_str()).join("analysis.json");
+    let mut document: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let model = place.path("model.onnx");
+    let error = format!("RuntimeError: {} is not there", model.display());
+    document["meta"]["dialogue_separation"]["error"] = error.into();
+    let old = document.to_string();
+    fs::write(&path, &old).unwrap();
+
+    let mut file = link.open(&id, ArtifactName::Analysis).unwrap();
+    file.content.seek(SeekFrom::Start(1)).unwrap();
+    let mut sent = "{".to_owned();
+    file.content.read_to_string(&mut sent).unwrap();
+    assert_eq!(sent.len() as u64, file.stamp.bytes);
+    assert_eq!(sent.len(), old.len());
+    let sent: Value = serde_json::from_str(&sent).unwrap();
+    let error = &mut document["meta"]["dialogue_separation"]["error"];
+    let instead = sent["meta"]["dialogue_separation"]["error"].as_str();
+    assert_eq!(instead.unwrap().trim_end(), "the separator failed");
+    *error = instead.into();
+    assert_eq!(sent, document);
+    assert_eq!(fs::read_to_string(&path).unwrap(), old);
+
+    fs::write(&path, "nothing that is known").unwrap();
+    let refused = link.open(&id, ArtifactName::Analysis).unwrap_err();
+    assert_eq!(refused, PhoneError::ArtifactNotReady);
 }
 
 #[test]

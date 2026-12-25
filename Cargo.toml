@@ -33,6 +33,7 @@ dirs = "7"
 # Only for the free space of a disk, which the standard library does not know.
 fs4 = { version = "1.1", default-features = false }
 getrandom = "0.4"
+h2 = "0.4"
 http = "1"
 http-body-util = "0.1"
 hyper = { version = "1.13", default-features = false }

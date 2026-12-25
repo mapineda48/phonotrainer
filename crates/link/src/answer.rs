@@ -17,7 +17,7 @@ pub type Body = UnsyncBoxBody<Bytes, Box<dyn std::error::Error + Send + Sync>>;
 pub type Answer = Response<Body>;
 
 /// The limits of the contract, 4.7, for a request in JSON.
-const JSON_LIMIT: usize = 16 * 1024;
+pub(crate) const JSON_LIMIT: usize = 16 * 1024;
 const JSON_TIME: Duration = Duration::from_secs(10);
 
 /// Why a request is refused. The phone acts on the code; the sentence is for whoever reads it.
@@ -38,14 +38,35 @@ pub enum Refusal {
     CodeUsed,
     /// Pairing: the person said no on the computer, or nothing in time.
     NotConfirmed,
+    RateLimited,
+    LengthRequired,
+    /// Something to delete was named for another computer.
+    DifferentComputer,
+    /// Of the contract, this one has the status and no code.
+    RangeNotSatisfiable,
+    /// Uploads, from here on: there is no such upload.
+    UnknownUpload,
+    /// Another one is arriving, or there are too many without an end.
+    UploadBusy,
+    LengthMismatch,
+    ChecksumMismatch,
+    OffsetMismatch,
+    ChunkTooLarge,
 }
 
 impl Refusal {
-    fn status(self) -> StatusCode {
+    pub(crate) fn status(self) -> StatusCode {
         match self {
-            Self::InvalidRequest => StatusCode::BAD_REQUEST,
-            Self::UnknownRoute => StatusCode::NOT_FOUND,
-            Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            Self::InvalidRequest | Self::LengthMismatch => StatusCode::BAD_REQUEST,
+            Self::UnknownRoute | Self::UnknownUpload => StatusCode::NOT_FOUND,
+            Self::DifferentComputer | Self::UploadBusy | Self::OffsetMismatch => {
+                StatusCode::CONFLICT
+            }
+            Self::LengthRequired => StatusCode::LENGTH_REQUIRED,
+            Self::TooLarge | Self::ChunkTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            Self::RangeNotSatisfiable => StatusCode::RANGE_NOT_SATISFIABLE,
+            Self::ChecksumMismatch => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             Self::ServerError => StatusCode::INTERNAL_SERVER_ERROR,
             Self::DeviceRevoked
             | Self::CodeInvalid
@@ -56,7 +77,7 @@ impl Refusal {
         }
     }
 
-    fn detail(self) -> &'static str {
+    pub(crate) fn detail(self) -> &'static str {
         match self {
             Self::DeviceRevoked => "This phone was removed on the computer.",
             Self::InvalidRequest => "The request is not valid.",
@@ -68,6 +89,16 @@ impl Refusal {
             Self::CodeLocked => "The code was tried too many times.",
             Self::CodeUsed => "This code was already used.",
             Self::NotConfirmed => "It was not confirmed on the computer.",
+            Self::RateLimited => "That was asked too many times. Try again later.",
+            Self::LengthRequired => "The request does not say how long it is.",
+            Self::DifferentComputer => "That was meant for another computer.",
+            Self::RangeNotSatisfiable => "The file has nothing from there on.",
+            Self::UnknownUpload => "There is no such upload.",
+            Self::UploadBusy => "Another file of this phone is arriving.",
+            Self::LengthMismatch => "The file did not have the length that was declared.",
+            Self::ChecksumMismatch => "The file did not arrive as it was sent.",
+            Self::OffsetMismatch => "The upload goes on from another point.",
+            Self::ChunkTooLarge => "The piece is larger than this computer accepts.",
         }
     }
 }

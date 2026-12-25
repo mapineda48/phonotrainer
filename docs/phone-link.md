@@ -133,7 +133,8 @@ Computer (TLS server, HTTP server)                       Phone (TLS client, HTTP
                                                   <----  GET /api/phone/hello
   200 { protocol, api_version, computer_id,
         library_id, device_id, name,
-        transport, capabilities }  ---->
+        transport, capabilities,
+        remote (7.2) }  ---->
                                                          computer_id = the paired one?
                                                          over USB: confirmed for this computer? (5.4)
                                                   <----  GET /api/phone/events   (stays open)
@@ -164,6 +165,10 @@ The routes, shapes, error codes and limits of `android/docs/server-contract.md` 
 | Discovery: the phone asks, the computer answers | The other way round (6.1) | |
 | Host and address rules (4.4), approved senders | Removed, except the approved networks | The computer no longer listens |
 | `api_version` 6 and 7 | 8 | |
+| A refused body: the connection is closed | What is left of a body is read and thrown away after the answer, up to 8 MiB and for 2 minutes. Of a larger one, the answer goes out whole and then the stream is reset with `NO_ERROR` | For OkHttp a reset ends the session for new requests. That costs less than receiving 2 GiB for nothing, and more than a piece of 8 MiB |
+| `416` with no code (6.4.4) | `range_not_satisfiable`, with `Content-Range: bytes */<size>` | Every refusal has a code |
+| One event channel too many: the upgrade is refused | `429 rate_limited` with `Retry-After` | There is no upgrade |
+| `<job>/phone/checksums.json`, `<workspace>/.phone-uploads/` | One `checksums.json` and one `uploads/` in a folder of the link inside the library | The link does not know the folders of the jobs |
 
 ### 3.5 One session at a time, and changing transport
 
@@ -552,7 +557,9 @@ HTTPS endpoint [34].
    token goes to the credential store.
 2. The computer dials out to ngrok, from inside our process, with the `ngrok` crate. **No port is
    opened on the computer**: the crate delivers each connection as a stream.
-3. `hello` gives the phone the domain, inside a session over USB or Wi-Fi. It is never typed on the phone.
+3. `hello` gives the phone the domain, inside a session over USB or Wi-Fi: `"remote": {"host":
+   "example.ngrok.app"}`, which is not there while the transport is off. It is never typed on the
+   phone.
 4. Away from home, after 15 s without a session and with the application on screen, the phone opens
    `wss://<domain>/link`. Header `X-Link`: base64url of a probe as in 6.1, but with `0x03` in place
    of `0x01`, so that one heard on a Wi-Fi network does not serve here. The rules of 6.1 apply to it:
@@ -761,8 +768,8 @@ By itself it gives developers a phone or an emulator that pairs and synchronizes
 | **D1** | The crate, the computer's identity, the credential store, the list of phones | `Cargo.toml`, `crates/link/{Cargo.toml,src/lib.rs,identity.rs,secrets.rs,devices.rs}`, `CLAUDE.md` (the table) | The identity survives a restart; a removed phone stays 90 days; a fake store in the tests, no secret in any file |
 | **D2** | The session over any stream: TLS, HTTP/2, `hello`, limits, one session per phone | `crates/link/src/{session.rs,table.rs}`, `crates/link/tests/session.rs` | Over an in-memory pipe: the refusals of 3.1, TLS 1.2, no `h2`, a fifth handshake, a removed phone; the four rules of 3.5 |
 | **D3** | Pairing | `crates/link/src/pairing.rs`, `crates/link/tests/{pairing.rs,vectors.json}` | Fixed vectors for the code, the proofs, the digits; a machine in the middle fails in both modes, and with a known `S` the digits differ; expiry, second use, a sixth start; **reviewed by someone else** |
-| **D4** | Reading: `PhoneLibrary`, listing, jobs, artifacts with ranges, events | `crates/domain/src/ports.rs`, `crates/link/src/{wire.rs,checksums.rs,routes/read.rs,routes/events.rs}`, `crates/app/src/phone/` | The contract's examples, byte by byte; a download cut at any point and continued is identical; no path in any answer |
-| **D5** | Writing: links, uploads in pieces, cancel, delete, run again | `crates/link/src/{uploads.rs,routes/write.rs}`, `crates/app/src/phone/` | The same id twice makes one job; an upload cut and continued; every limit of 4.7; private links refused |
+| **D4** | Reading: `PhoneLibrary`, listing, jobs, artifacts with ranges, events | `crates/domain/src/ports.rs`, `crates/link/src/routes.rs` and `routes/{shape,checksums,files,events}.rs`, `crates/app/src/phone/` | The contract's examples, byte by byte; a download cut at any point and continued is identical; no path in any answer |
+| **D5** | Writing: links, uploads in pieces, cancel, delete, run again | `crates/link/src/routes/{orders,uploads,rest}.rs`, `crates/app/src/phone/` | The same id twice makes one job; an upload cut and continued; every limit of 4.7; private links refused |
 | **D6** | The page, the switches and the pairing window | `src-tauri/src/{main.rs,commands.rs,events.rs,phone.rs}`, `web/src/features/phone/*` | With no phone paired the process opens no socket (checked by a test); the desktop's tests unchanged |
 | **A1** | The session on the phone | `core/network-api/*`, `core/network/{http,link}/*`; removes `signing`, `guard`, `binding` | On the JVM with Conscrypt, the same cases as D2; on the emulator, with a key from the Keystore |
 | **A2** | Pairing | `core/connectivity/pairing/*`, `core/datastore/pairing/*`, the computer's screens, `AndroidManifest.xml` | `vectors.json` gives the same results as in D3; both codes; an old pairing is explained and replaced |

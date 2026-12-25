@@ -23,6 +23,7 @@ use crate::{
     door::{Door, Guests},
     identity::{Identity, IdentityError},
     pairing::{self, Codes, Pairing},
+    routes::leave,
     secrets::{CryptoFailed, SecretStore},
     session::{self, Order, SessionError, Transport},
     table::Table,
@@ -30,7 +31,7 @@ use crate::{
 
 /// Of this document, and of the routes.
 pub(crate) const PROTOCOL: u32 = 2;
-const API_VERSION: u32 = 8;
+pub(crate) const API_VERSION: u32 = 8;
 const REQUESTS_AT_ONCE: u32 = 32;
 
 /// What `hello` says of this computer besides who it is.
@@ -39,8 +40,33 @@ pub struct Computer {
     /// What the person calls it.
     pub name: String,
     pub library_id: String,
-    /// `android/docs/server-contract.md`, 3.4.
+    /// `android/docs/server-contract.md`, 3.4: those that the [`Routes`] do not know. For the
+    /// library they are `link_downloads`, `downloader` and `dialogue_separation`.
     pub capabilities: Map<String, Value>,
+    /// Where a phone finds this computer when it is away. Nothing while that is off.
+    pub remote: Option<Remote>,
+}
+
+/// `docs/phone-link.md`, 7.2.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Remote {
+    /// A name of the web, without scheme or port.
+    pub host: String,
+}
+
+impl Computer {
+    pub(crate) fn capabilities_with(&self, others: Map<String, Value>) -> Map<String, Value> {
+        let mut capabilities = self.capabilities.clone();
+        capabilities.extend(others);
+        capabilities
+    }
+}
+
+/// Who answers. It goes with each request, for the routes that say it.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Host {
+    pub(crate) computer_id: String,
+    pub(crate) computer: Computer,
 }
 
 /// Who makes a request. The session proved it, so there is nothing else to check.
@@ -59,6 +85,11 @@ pub trait Routes: Send + Sync {
         caller: Caller,
         request: Request<Incoming>,
     ) -> Pin<Box<dyn Future<Output = Answer> + Send + '_>>;
+
+    /// What they can do, for `hello`. It goes over what [`Computer::capabilities`] says.
+    fn capabilities(&self) -> Pin<Box<dyn Future<Output = Map<String, Value>> + Send + '_>> {
+        Box::pin(async { Map::new() })
+    }
 }
 
 /// Why the link is off.
@@ -217,19 +248,26 @@ impl Shared {
             .clone()
     }
 
-    async fn answer(self: Arc<Self>, caller: Caller, request: Request<Incoming>) -> Answer {
+    async fn answer(self: Arc<Self>, caller: Caller, mut request: Request<Incoming>) -> Answer {
         // Asked each time: it can be removed while it is connected.
         if self.devices.standing(&caller.device_id) != Some(Standing::Paired) {
+            leave(request.into_body());
             return Refusal::DeviceRevoked.into();
         }
         match (request.method(), request.uri().path()) {
-            (&Method::GET, "/api/phone/hello") => self.hello(&caller),
+            (&Method::GET, "/api/phone/hello") => self.hello(&caller).await,
             (&Method::DELETE, "/api/phone/devices/self") => self.forget(caller.device_id).await,
-            _ => self.routes.answer(caller, request).await,
+            _ => {
+                request.extensions_mut().insert(Host {
+                    computer_id: self.identity.computer_id(),
+                    computer: self.computer(),
+                });
+                self.routes.answer(caller, request).await
+            }
         }
     }
 
-    fn hello(&self, caller: &Caller) -> Answer {
+    async fn hello(&self, caller: &Caller) -> Answer {
         #[derive(Serialize)]
         struct Hello<'a> {
             protocol: u32,
@@ -239,8 +277,11 @@ impl Shared {
             device_id: &'a DeviceId,
             name: &'a str,
             transport: Transport,
-            capabilities: &'a Map<String, Value>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            remote: Option<&'a Remote>,
+            capabilities: Map<String, Value>,
         }
+        let of_the_routes = self.routes.capabilities().await;
         let computer = self.computer();
         json(
             StatusCode::OK,
@@ -252,7 +293,8 @@ impl Shared {
                 device_id: &caller.device_id,
                 name: &computer.name,
                 transport: caller.transport,
-                capabilities: &computer.capabilities,
+                remote: computer.remote.as_ref(),
+                capabilities: computer.capabilities_with(of_the_routes),
             },
         )
     }

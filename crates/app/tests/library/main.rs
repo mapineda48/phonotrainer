@@ -13,6 +13,7 @@ mod delete;
 mod fakes;
 mod import;
 mod index;
+mod link;
 mod old_workspace;
 mod phone;
 mod processes;
