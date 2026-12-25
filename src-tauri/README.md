@@ -85,6 +85,10 @@ cd web && npm run tauri build -- --no-bundle --features probe && cd ..
 # It needs the recordings of tools/parity.
 node src-tauri/probe/library.mjs --parity .local/parity --clips .local/clips --out .local/library
 
+# A first analysis with the real engines, after `phonotrainer --components <folder> install`.
+node src-tauri/probe/engines.mjs --components .local/components --clip .local/clips/music_mix.wav \
+  --word newspaper --out .local/first
+
 node src-tauri/probe/make-media.mjs .local/shell/media     # once: an hour of each format
 node src-tauri/probe/media.mjs --media .local/shell/media --out .local/shell   # playback and seeking
 node src-tauri/probe/pages.mjs --media .local/shell/media --out .local/shell   # every page, with screenshots

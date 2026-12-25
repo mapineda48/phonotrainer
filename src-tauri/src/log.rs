@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use pt_engines::QUIET_ENGINES;
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use tracing_subscriber::{EnvFilter, Layer, fmt, layer::SubscriberExt, util::SubscriberInitExt};
 
@@ -10,7 +11,8 @@ const DAYS_KEPT: usize = 7;
 /// To a file per day in `folder`, and to the console when there is one. The files may name paths
 /// of this computer: nothing sends them anywhere.
 pub(crate) fn start(folder: &Path) {
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new(format!("info,{QUIET_ENGINES}")));
     // It looks for old files before it makes the folder, and complains on the console. If the folder
     // cannot be made, neither can the file, which is told below.
     let _ = std::fs::create_dir_all(folder);
