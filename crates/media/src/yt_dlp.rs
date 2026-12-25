@@ -2,6 +2,8 @@
 //!
 //! Only what the user explicitly asks for is downloaded, and it is processed locally.
 
+mod confined;
+
 use std::{
     collections::VecDeque,
     ffi::{OsStr, OsString},
@@ -10,13 +12,20 @@ use std::{
     path::{Path, PathBuf, absolute},
     process::Command,
     slice,
+    sync::Arc,
 };
 
-use pt_domain::ports::{DownloadError, DownloadRequest, MediaDownloader, Monitor, PortError};
+use confined::{Confinement, Guards};
+use pt_domain::ports::{
+    DownloadError, DownloadRequest, MediaDownloader, Monitor, NameResolver, PortError,
+};
 use serde::{Deserialize, de::DeserializeOwned};
 use tempfile::TempDir;
 
-use crate::process::{self, ToolError};
+use crate::{
+    Ffmpeg,
+    process::{self, ToolError},
+};
 
 const YT_DLP: &str = "yt-dlp";
 
@@ -67,6 +76,7 @@ pub struct YtDlp {
     js_runtimes: Vec<JsRuntime>,
     cache: Option<PathBuf>,
     proxy: Option<String>,
+    guards: Option<Guards>,
 }
 
 impl YtDlp {
@@ -78,6 +88,7 @@ impl YtDlp {
             js_runtimes: Vec::new(),
             cache: None,
             proxy: None,
+            guards: None,
         }
     }
 
@@ -98,7 +109,15 @@ impl YtDlp {
         self
     }
 
-    /// Every request goes through this proxy.
+    /// What a download with limits needs: who says where a host is, and who measures what came.
+    /// Without them there is no such download.
+    #[must_use]
+    pub fn with_guards(mut self, names: Arc<dyn NameResolver>, probe: Ffmpeg) -> Self {
+        self.guards = Some(Guards { names, probe });
+        self
+    }
+
+    /// Every request goes through this proxy, but those of a download with limits.
     #[must_use]
     pub fn with_proxy(mut self, url: impl Into<String>) -> Self {
         self.proxy = Some(url.into());
@@ -121,7 +140,31 @@ impl YtDlp {
         monitor: &dyn Monitor,
         on_event: &mut dyn FnMut(DownloadEvent),
     ) -> Result<PathBuf, DownloadError> {
-        let url = web_link(request.url)?;
+        match (request.limits, &self.guards) {
+            (None, _) => {
+                let url = web_link(request.url)?;
+                let file = self.run(url, request, None, monitor, on_event);
+                file.map_err(DownloadError::from)
+            }
+            (Some(limits), Some(guards)) => {
+                confined::download(self, guards, request, limits, monitor, on_event)
+            }
+            (Some(_), None) => Err(PortError::Unavailable {
+                what: YT_DLP.to_owned(),
+                reason: "nothing here can keep a download within limits".to_owned(),
+            }
+            .into()),
+        }
+    }
+
+    fn run(
+        &self,
+        url: &str,
+        request: &DownloadRequest<'_>,
+        confinement: Option<&Confinement<'_>>,
+        monitor: &dyn Monitor,
+        on_event: &mut dyn FnMut(DownloadEvent),
+    ) -> Result<PathBuf, Ended> {
         let directory = absolute_or_same(request.directory.to_owned());
         fs::create_dir_all(&directory)
             .map_err(|error| PortError::failed("the download folder cannot be created", error))?;
@@ -130,10 +173,13 @@ impl YtDlp {
         // Running in the folder keeps its name out of the file name template, where `%` means
         // something else.
         command
-            .args(self.arguments(url, request.audio_only))
+            .args(self.arguments(url, request.audio_only, confinement))
             .current_dir(&directory);
+        if let Some(confinement) = confinement {
+            confinement.environment(&mut command, &unpacked);
+        }
         let printed = process::run(YT_DLP, command, monitor, |stdout| {
-            follow(stdout, monitor, on_event)
+            follow(stdout, monitor, on_event, confinement).map_err(Ended::from)
         })?;
         let file = directory.join(printed.ok_or_else(|| no_file(&directory))?);
         if file.is_file() {
@@ -153,8 +199,13 @@ impl YtDlp {
         command
     }
 
-    /// Every argument of a download. Whatever a confined download needs goes here too.
-    fn arguments(&self, url: &str, audio_only: bool) -> Vec<OsString> {
+    /// Every argument of a download.
+    fn arguments(
+        &self,
+        url: &str,
+        audio_only: bool,
+        confinement: Option<&Confinement<'_>>,
+    ) -> Vec<OsString> {
         let mut arguments: Vec<OsString> = Vec::new();
         let mut add = |parts: &[&OsStr]| arguments.extend(parts.iter().map(OsString::from));
         let option = |name: &'static str| OsStr::new(name);
@@ -178,20 +229,31 @@ impl YtDlp {
             Some(directory) => add(&[option("--cache-dir"), directory.as_os_str()]),
             None => add(&[option("--no-cache-dir")]),
         }
-        if let Some(proxy) = &self.proxy {
-            add(&[option("--proxy"), OsStr::new(proxy)]);
+        match (confinement, &self.proxy) {
+            (Some(confinement), _) => {
+                let confined = confinement.arguments();
+                add(&confined.each_ref().map(OsString::as_os_str));
+            }
+            (None, Some(proxy)) => add(&[option("--proxy"), OsStr::new(proxy)]),
+            (None, None) => {}
         }
 
         add(&[option("--no-playlist")]);
         add(&[option("--playlist-items"), option("1")]);
-        add(&[option("--match-filters"), option(SINGLE_FINISHED_VIDEO)]);
+        let filter = confinement.map(|its| its.filter(SINGLE_FINISHED_VIDEO));
+        let filter = filter.as_deref().unwrap_or(SINGLE_FINISHED_VIDEO);
+        add(&[option("--match-filters"), OsStr::new(filter)]);
 
         let format = if audio_only {
             AUDIO_FORMAT
         } else {
             VIDEO_FORMAT
         };
-        add(&[option("--format"), option(format)]);
+        let confined = confinement.map(|its| its.format(format));
+        add(&[
+            option("--format"),
+            OsStr::new(confined.as_deref().unwrap_or(format)),
+        ]);
         if !audio_only {
             add(&[option("--merge-output-format"), option("mp4")]);
         }
@@ -236,6 +298,40 @@ impl MediaDownloader for YtDlp {
         monitor: &dyn Monitor,
     ) -> Result<PathBuf, DownloadError> {
         self.download_with_events(request, monitor, &mut |_| ())
+    }
+}
+
+/// How a run of yt-dlp failed: by itself, or because of what it said.
+#[derive(Debug)]
+enum Ended {
+    Tool(ToolError),
+    Download(DownloadError),
+}
+
+impl From<ToolError> for Ended {
+    fn from(error: ToolError) -> Self {
+        Self::Tool(error)
+    }
+}
+
+impl From<DownloadError> for Ended {
+    fn from(error: DownloadError) -> Self {
+        Self::Download(error)
+    }
+}
+
+impl From<PortError> for Ended {
+    fn from(error: PortError) -> Self {
+        Self::Download(error.into())
+    }
+}
+
+impl From<Ended> for DownloadError {
+    fn from(ended: Ended) -> Self {
+        match ended {
+            Ended::Tool(error) => error.into(),
+            Ended::Download(error) => error,
+        }
     }
 }
 
@@ -315,6 +411,7 @@ fn follow(
     stdout: &mut impl Read,
     monitor: &dyn Monitor,
     on_event: &mut dyn FnMut(DownloadEvent),
+    confinement: Option<&Confinement<'_>>,
 ) -> Result<Option<PathBuf>, DownloadError> {
     let mut stdout = BufReader::new(stdout);
     let mut line = Vec::new();
@@ -331,13 +428,21 @@ fn follow(
         match message {
             Message::Page(page) => {
                 page.refuse_live()?;
+                if let Some(confinement) = confinement {
+                    confinement.allow_page(&page)?;
+                }
                 on_event(DownloadEvent::Found {
                     title: page.title.unwrap_or_default(),
                     duration: page.duration,
                 });
             }
             Message::Playlist => return Err(DownloadError::Playlist),
-            Message::Plan(plan) => parts = Parts::new(&plan),
+            Message::Plan(plan) => {
+                if let Some(confinement) = confinement {
+                    confinement.allow_plan(&plan)?;
+                }
+                parts = Parts::new(&plan);
+            }
             Message::Part(part) => {
                 let event = parts.advance(&part);
                 if let Some(fraction) = parts.fraction {
@@ -412,6 +517,15 @@ impl Message {
     }
 }
 
+impl Plan {
+    fn formats(&self) -> &[Size] {
+        match &self.parts[..] {
+            [] => slice::from_ref(&self.whole),
+            parts => parts,
+        }
+    }
+}
+
 impl Page {
     fn refuse_live(&self) -> Result<(), DownloadError> {
         let status = self.live_status.as_deref();
@@ -448,12 +562,9 @@ impl Default for Parts {
 
 impl Parts {
     fn new(plan: &Plan) -> Self {
-        let parts = match &plan.parts[..] {
-            [] => slice::from_ref(&plan.whole),
-            parts => parts,
-        };
         Self {
-            pending: parts
+            pending: plan
+                .formats()
                 .iter()
                 .map(|part| bytes(part.filesize).or(bytes(part.filesize_approx)))
                 .collect(),
@@ -511,7 +622,7 @@ mod tests {
     }
 
     fn arguments(tool: &YtDlp, audio_only: bool) -> Vec<String> {
-        tool.arguments("https://youtu.be/abc", audio_only)
+        tool.arguments("https://youtu.be/abc", audio_only, None)
             .iter()
             .map(|argument| argument.to_string_lossy().into_owned())
             .collect()
@@ -542,9 +653,8 @@ mod tests {
         }
         let monitor = Fractions::default();
         let events = RefCell::new(Vec::new());
-        let result = follow(&mut lines.as_bytes(), &monitor, &mut |event| {
-            events.borrow_mut().push(event);
-        });
+        let mut on_event = |event| events.borrow_mut().push(event);
+        let result = follow(&mut lines.as_bytes(), &monitor, &mut on_event, None);
         (result, events.into_inner(), monitor.0.into_inner().unwrap())
     }
 
@@ -625,6 +735,7 @@ mod tests {
                 url,
                 audio_only: false,
                 directory: folder.path(),
+                limits: None,
             };
             assert!(
                 matches!(

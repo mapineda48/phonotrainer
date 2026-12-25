@@ -15,6 +15,14 @@ const HELP: Partial<Record<FailureCode, string>> = {
     "Check the link and your connection. Private, paid or age-restricted videos cannot be downloaded.",
   site_changed:
     "Sites change often, and yt-dlp follows them with new versions. Look for a newer one, then run the analysis again. If there is none yet, try in a few days, or get the video some other way and add the file.",
+  refused_address:
+    "A phone asked for it. Phones can only ask for videos of the internet, and this link leads to your own network or to this computer.",
+  too_long: "A phone asked for it. Add the link here to analyze it whatever its length.",
+  no_space: "Free some space and run it again.",
+  unsupported_site:
+    "A phone asked for it, and phones can only ask for videos of the sites that yt-dlp knows by name. Add the link here to try it anyway.",
+  video_unavailable: "Open the link in a browser without your accounts: only what plays there can be downloaded.",
+  network: "Check the connection of this computer and run it again.",
   storage: "Free some space and run it again.",
   analysis_failed: "Settings opens the folder of the log, which says more.",
   internal: "Settings opens the folder of the log, which says more.",

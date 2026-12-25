@@ -102,7 +102,7 @@ impl JobView {
             imported: matches!(job.source, Source::Folder(_)),
             can_rerun: stopped
                 && match job.source {
-                    Source::File(_) => media.is_some(),
+                    Source::File(_) | Source::Upload { .. } => media.is_some(),
                     Source::Link { .. } => true,
                     Source::Folder(_) => false,
                 },

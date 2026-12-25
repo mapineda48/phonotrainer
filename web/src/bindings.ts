@@ -221,7 +221,7 @@ final_slope_st: number | null, f0_floor: number | null, f0_ceiling: number | nul
 /**
  * Why a job failed. The names are kept in the records: add, never rename.
  */
-export type FailureCode = "interrupted" | "source_missing" | "bad_media" | "unavailable" | "blocked" | "playlist" | "live_stream" | "download_failed" | "site_changed" | "storage" | "analysis_failed" | "internal" | "unknown";
+export type FailureCode = "interrupted" | "source_missing" | "bad_media" | "unavailable" | "blocked" | "playlist" | "live_stream" | "download_failed" | "site_changed" | "refused_address" | "too_long" | "no_space" | "unsupported_site" | "video_unavailable" | "network" | "storage" | "analysis_failed" | "internal" | "unknown";
 
 /**
  * What became of a word-final /t/ before a vowel.

@@ -30,6 +30,8 @@ ctrlc = "3"
 data-encoding = "2.11"
 hound = "3.5"
 dirs = "7"
+# Only for the free space of a disk, which the standard library does not know.
+fs4 = { version = "1.1", default-features = false }
 getrandom = "0.4"
 http = "1"
 http-body-util = "0.1"
@@ -67,6 +69,7 @@ tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ts-rs = { version = "12", features = ["no-serde-warnings"] }
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+url = "2.5"
 whisper-rs = "0.16"
 windows-native-keyring-store = { version = "1.1", default-features = false }
 # Version 2 differs in its `zbus`, of which Tauri already brings the one that this uses.

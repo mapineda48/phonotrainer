@@ -3,7 +3,10 @@
 //! The one place that knows which crates the engines come from. The window and the command line
 //! share it, so that both make the same analysis.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use pt_app::{
     library::{Analyze, Component, Equipment, Needs, NotReady},
@@ -16,8 +19,11 @@ use pt_assets::{
         self, DENO, DIALOGUE_SEPARATOR, FFMPEG, GPU_PROVIDER, PHONE_RECOGNIZER, WHISPER_VAD, YT_DLP,
     },
 };
-use pt_domain::ports::{DialogueSeparator, MediaDownloader, Monitor, PortError};
-use pt_media::{Ffmpeg, JsRuntime, YtDlp};
+use pt_domain::ports::{
+    DialogueSeparator, MediaDownloader, MediaInspector, Monitor, NameResolver, PortError,
+    phone_library::MediaFacts,
+};
+use pt_media::{Ffmpeg, JsRuntime, SystemNames, YtDlp};
 use pt_onnx::{GPU_PROVIDER_FILE, HtDemucs, Wav2Vec2};
 
 /// For the filter of a log: the engines tell every step of their work, and ONNX Runtime warns of
@@ -110,6 +116,12 @@ impl Installed {
         })
     }
 
+    /// Where the hosts of the links are. The same for checking a link of a phone and for
+    /// downloading it.
+    pub fn names() -> Arc<dyn NameResolver> {
+        Arc::new(SystemNames)
+    }
+
     fn ffmpeg(&self) -> Result<Ffmpeg, PortError> {
         Ok(Ffmpeg::new(
             self.tool(Tool::Ffmpeg, FFMPEG)?,
@@ -167,11 +179,19 @@ impl Equipment for Installed {
         let downloader = YtDlp::new(
             self.tool(Tool::YtDlp, YT_DLP)?,
             self.tool(Tool::Ffmpeg, FFMPEG)?,
-        );
+        )
+        .with_guards(Self::names(), self.ffmpeg()?);
         Ok(Box::new(match self.js_runtime() {
             Some(runtime) => downloader.with_js_runtime(runtime),
             None => downloader,
         }))
+    }
+}
+
+/// With the ffprobe there is when it is asked: it may have been installed a moment ago.
+impl MediaInspector for Installed {
+    fn inspect(&self, media: &Path) -> Result<MediaFacts, PortError> {
+        self.ffmpeg()?.inspect(media)
     }
 }
 

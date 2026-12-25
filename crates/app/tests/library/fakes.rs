@@ -5,6 +5,8 @@
 //! | `slow` | goes on until [`Fake::release`], or until it is cancelled |
 //! | `broken` | fails |
 //! | `panics` | panics |
+//!
+//! A link may also have the reason why its download is refused, as [`Fake::download`] reads it.
 
 use std::{
     collections::BTreeSet,
@@ -30,7 +32,7 @@ use pt_app::{
 use pt_domain::{
     Analysis,
     job::{AnalysisOptions, JobId, JobStatus, Progress, Stage},
-    ports::{DownloadError, DownloadRequest, MediaDownloader, Monitor, PortError},
+    ports::{DownloadError, DownloadRequest, MediaDownloader, Monitor, PhoneLimits, PortError},
 };
 use serde_json::json;
 use tempfile::TempDir;
@@ -48,6 +50,8 @@ struct Inner {
     downloads: AtomicUsize,
     /// The names of what was analyzed, in order.
     analyzed: Mutex<Vec<String>>,
+    /// Of each download, in order.
+    limits: Mutex<Vec<Option<PhoneLimits>>>,
 }
 
 impl Fake {
@@ -67,6 +71,12 @@ impl Fake {
 
     pub(crate) fn downloads(&self) -> usize {
         self.0.downloads.load(Ordering::Relaxed)
+    }
+
+    /// Whether each download had limits, in order.
+    pub(crate) fn limited(&self) -> Vec<bool> {
+        let limits = self.0.limits.lock().unwrap();
+        limits.iter().map(Option::is_some).collect()
     }
 
     pub(crate) fn analyzed(&self) -> Vec<String> {
@@ -153,7 +163,22 @@ impl MediaDownloader for Fake {
         monitor: &dyn Monitor,
     ) -> Result<PathBuf, DownloadError> {
         fs::create_dir_all(request.directory).unwrap();
+        self.0.limits.lock().unwrap().push(request.limits);
         monitor.progress(0.25);
+        let reason = || PortError::failed("yt-dlp did not finish", "C:\\Users\\somebody"); // hygiene: test-vector
+        for (sign, error) in [
+            ("refused", DownloadError::RefusedAddress),
+            ("too-long", DownloadError::TooLong),
+            ("no-space", DownloadError::NoSpace),
+            ("unsupported", DownloadError::UnsupportedSite(reason())),
+            ("private", DownloadError::VideoUnavailable(reason())),
+            ("unreachable", DownloadError::Network(reason())),
+            ("live", DownloadError::LiveStream),
+        ] {
+            if request.url.contains(sign) {
+                return Err(error);
+            }
+        }
         if request.url.contains("playlist") {
             return Err(DownloadError::Playlist);
         }

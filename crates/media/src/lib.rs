@@ -4,10 +4,13 @@
 //! with libraries whose licenses exclude the GPL, and a process boundary keeps the two works apart.
 
 mod ffmpeg;
+mod gate;
+mod names;
 mod process;
 pub mod wav;
 mod yt_dlp;
 
 pub use ffmpeg::{Ffmpeg, MediaError, MediaInfo};
+pub use names::SystemNames;
 pub use process::ToolError;
 pub use yt_dlp::{DownloadEvent, JsRuntime, YtDlp};

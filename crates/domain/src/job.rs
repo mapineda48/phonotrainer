@@ -2,6 +2,7 @@
 
 use std::{fmt, str::FromStr};
 
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 /// `YYYYMMDD-HHMMSS-xxxx`. It names a directory, so nothing else is accepted.
@@ -166,6 +167,26 @@ impl Progress {
         let within = f32::from(to - from) * self.fraction.unwrap_or(0.0).clamp(0.0, 1.0);
         from + within as u8
     }
+}
+
+/// What a list shows of an analysis without opening it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+pub struct JobSummary {
+    pub segments: u32,
+    pub words: u32,
+    pub duration: Option<f64>,
+    /// By the key of the phenomenon, which may be one that only earlier versions had.
+    #[cfg_attr(feature = "typescript", ts(type = "Record<string, number>"))]
+    pub phenomena_counts: IndexMap<String, u32>,
+}
+
+/// Something that happened to a job of the library.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum JobEvent {
+    /// Created, or anything in it is different.
+    Changed(JobId),
+    Deleted(JobId),
 }
 
 #[cfg(test)]

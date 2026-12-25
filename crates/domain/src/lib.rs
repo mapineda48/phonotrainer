@@ -12,6 +12,7 @@ pub mod phenomenon;
 pub mod phone;
 pub mod ports;
 pub mod transcript;
+pub mod web;
 
 pub use analysis::Analysis;
 pub use audio::Audio;

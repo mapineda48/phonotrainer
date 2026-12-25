@@ -5,7 +5,7 @@
 //! .library.lock             held by the process that has it open
 //! 20261224-101500-4be1/     one job
 //!     job.json              its record
-//!     media/                what it downloaded
+//!     media/                what it downloaded, or a phone sent
 //!     analysis.json, audio.wav, audio_dialogue.wav
 //! .20261224-101500-4be1.deleted   a job deleted while something still used its files
 //! ```
@@ -193,6 +193,25 @@ impl Workspace {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
             moved => moved.map(|()| true),
         }
+    }
+
+    /// Brings a file from anywhere into the folder of a job. False when it is in another disk: then
+    /// it was copied, and is also where it was.
+    pub(super) fn adopt(&self, file: &Path, id: &JobId, name: &str) -> io::Result<bool> {
+        let folder = self.folder(id).join(MEDIA);
+        fs::create_dir_all(&folder)?;
+        let target = folder.join(name);
+        match fs::rename(file, &target) {
+            Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
+                fs::copy(file, target).map(|_| false)
+            }
+            moved => moved.map(|()| true),
+        }
+    }
+
+    /// Undoes [`Workspace::adopt`] when it moved the file.
+    pub(super) fn give_back(&self, file: &Path, id: &JobId, name: &str) -> io::Result<()> {
+        fs::rename(self.folder(id).join(MEDIA).join(name), file)
     }
 
     /// From here on the job does not exist, even if the process ends now.

@@ -30,10 +30,11 @@ use time::OffsetDateTime;
 
 use crate::{index::LibraryIndex, store::AnalysisFolder};
 pub use equipment::{Analyze, Component, Equipment, Needs, NotReady};
-pub use job::{FailureCode, Job, JobState, JobSummary, Source};
+pub use job::{FailureCode, Job, JobState, KnownMedia, Source};
+pub use pt_domain::job::{JobEvent, JobSummary};
 use record::Record;
 use shared::{Entry, Shared, State};
-pub use subscribers::{JobEvent, Subscription};
+pub use subscribers::Subscription;
 pub use workspace::{OpenError, accepts};
 use workspace::{Workspace, timestamp};
 
@@ -56,7 +57,18 @@ pub struct NewJob {
 #[derive(Clone, Debug)]
 pub enum NewMedia {
     File(PathBuf),
-    Link { url: String, audio_only: bool },
+    Link {
+        url: String,
+        audio_only: bool,
+    },
+    /// A file that a phone sent. The job keeps it, and it is no longer where it was.
+    Received {
+        path: PathBuf,
+        /// What it is called in the library.
+        name: String,
+        bytes: u64,
+        sha256: String,
+    },
 }
 
 /// Who asks, when it is a phone. Asking again with the same `client_request_id` gives the job
@@ -65,6 +77,17 @@ pub enum NewMedia {
 pub struct Request {
     pub device_id: Option<String>,
     pub client_request_id: Option<String>,
+}
+
+/// Where a new job gets media that is already here.
+enum Bring<'a> {
+    Nothing,
+    /// What another job had downloaded or received.
+    Of(&'a JobId),
+    File {
+        path: &'a Path,
+        name: &'a str,
+    },
 }
 
 /// The media a job analyzed or will analyze.
@@ -245,7 +268,22 @@ impl Library {
         if let Some(job) = self.made_by(&new.request) {
             return Ok(job);
         }
+        let mut received = None;
         let (name, source) = match new.media {
+            NewMedia::Received {
+                path,
+                name,
+                bytes,
+                sha256,
+            } => {
+                if !path.is_file() {
+                    return Err(LibraryError::SourceMissing);
+                }
+                received = Some(path);
+                let sha256 = Some(sha256);
+                let bytes = Some(bytes);
+                (name, Source::Upload { bytes, sha256 })
+            }
             NewMedia::File(path) => {
                 let path = std::path::absolute(path)?;
                 if !path.is_file() {
@@ -264,47 +302,89 @@ impl Library {
                 (url.clone(), Source::Link { url, audio_only })
             }
         };
-        self.shared.equipment.check(&Needs {
-            options: &new.options,
-            download: matches!(source, Source::Link { .. }),
-        })?;
+        let from_phone = new.request.device_id.is_some();
+        // A phone cannot install what is missing. Its job waits its turn, and fails if whoever is
+        // at the computer has not done it by then.
+        if !from_phone {
+            self.shared.equipment.check(&Needs {
+                options: &new.options,
+                download: matches!(source, Source::Link { .. }),
+            })?;
+        }
         let now = clock.tick();
         let mut record = Record::new(&name, &source, json!(new.options), &timestamp(now));
         record.set_request(&new.request);
-        self.add(now, record, None)
+        let bring = match &received {
+            Some(path) => {
+                record.set_own_media(&name);
+                Bring::File { path, name: &name }
+            }
+            None => {
+                if from_phone && matches!(source, Source::Link { .. }) {
+                    record.set_from_phone();
+                }
+                Bring::Nothing
+            }
+        };
+        self.add(now, record, &bring)
     }
 
     /// Puts a failed or cancelled job at the end of the queue, as a new job that takes its place
     /// and what it had downloaded.
     pub fn rerun(&self, id: &JobId, request: &Request) -> Result<Job, LibraryError> {
+        self.rerun_with(id, request, None)
+    }
+
+    /// [`Library::rerun`], and perhaps with only the sound of the link, or with its picture again.
+    pub(crate) fn rerun_with(
+        &self,
+        id: &JobId,
+        request: &Request,
+        change: Option<bool>,
+    ) -> Result<Job, LibraryError> {
         let mut clock = lock(&self.shared.creating);
         if let Some(job) = self.made_by(request) {
             return Ok(job);
         }
-        let old = self.get(id).ok_or(LibraryError::NotFound)?;
+        let mut old = self.get(id).ok_or(LibraryError::NotFound)?;
         if !matches!(old.status(), JobStatus::Error | JobStatus::Cancelled) {
             return Err(LibraryError::NotRerunnable);
         }
-        let media = self.media(id).map(|media| media.path);
-        let is_link = match &old.source {
+        let mut media = self.media(id).map(|media| media.path);
+        let is_link = match &mut old.source {
             Source::Folder(_) => return Err(LibraryError::NotRerunnable),
-            Source::File(_) if media.is_none() => return Err(LibraryError::SourceGone),
-            Source::File(_) => false,
-            Source::Link { .. } => true,
+            Source::File(_) | Source::Upload { .. } if media.is_none() => {
+                return Err(LibraryError::SourceGone);
+            }
+            Source::File(_) | Source::Upload { .. } => false,
+            Source::Link { audio_only, .. } => {
+                let had_only_audio = *audio_only;
+                *audio_only = change.unwrap_or(had_only_audio);
+                // The picture is not in what was downloaded.
+                if had_only_audio && !*audio_only {
+                    media = None;
+                }
+                true
+            }
         };
-        self.shared.equipment.check(&Needs {
-            options: &old.options,
-            download: is_link && media.is_none(),
-        })?;
+        if request.device_id.is_none() {
+            self.shared.equipment.check(&Needs {
+                options: &old.options,
+                download: is_link && media.is_none(),
+            })?;
+        }
         let now = clock.tick();
         let mut record = Record::new(&old.name, &old.source, json!(old.options), &timestamp(now));
         record.set_request(request);
         record.set_rerun_of(id);
+        if old.from_phone && is_link {
+            record.set_from_phone();
+        }
         let own_media = media.filter(|path| path.starts_with(self.shared.workspace.folder(id)));
         if let Some(path) = own_media {
             record.set_own_media(&file_name(&path));
         }
-        let job = self.add(now, record, Some(id))?;
+        let job = self.add(now, record, &Bring::Of(id))?;
         // Its place is taken. If it cannot be removed, there are two, which harms nobody.
         if let Err(error) = self.shared.remove(id) {
             tracing::warn!(%id, %error, "the job that ran again is still there");
@@ -340,7 +420,7 @@ impl Library {
         });
         let mut record = Record::new(&name, &Source::Folder(folder), options, &date);
         record.finish(&analysis, &date);
-        let job = self.add(now, record, None)?;
+        let job = self.add(now, record, &Bring::Nothing)?;
         self.shared
             .index_analysis(&job.id, &analysis_folder, &analysis);
         Ok(job)
@@ -400,7 +480,17 @@ impl Library {
         self.shared.work.notify_one();
     }
 
-    fn made_by(&self, request: &Request) -> Option<Job> {
+    /// Keeps what is inside the media of a job with its record.
+    pub(crate) fn keep_facts(&self, id: &JobId, known: &KnownMedia) {
+        if let Some(entry) = lock(&self.shared.state).jobs.get_mut(id) {
+            entry.record.set_media_facts(known);
+        }
+        self.shared.save(id);
+        self.touch(id);
+    }
+
+    /// The job that a request made.
+    pub(crate) fn made_by(&self, request: &Request) -> Option<Job> {
         let key = request.client_request_id.as_deref()?;
         let state = lock(&self.shared.state);
         let id = state.jobs.iter().find_map(|(id, entry)| {
@@ -428,28 +518,42 @@ impl Library {
         Ok(self.list().into_iter().find(holds).map(|job| job.id))
     }
 
-    /// Writes the record of a new job, with the media of `heir_of`, and then shows the job.
+    /// Writes the record of a new job, with its media, and then shows the job. If it fails, the
+    /// media is where it was.
     fn add(
         &self,
         now: OffsetDateTime,
         mut record: Record,
-        heir_of: Option<&JobId>,
+        bring: &Bring<'_>,
     ) -> Result<Job, LibraryError> {
         let workspace = &self.shared.workspace;
         let id = workspace.create(now)?;
         record.set_id(&id);
-        let written = heir_of
-            .map_or(Ok(false), |old| workspace.move_media(old, &id))
-            .and_then(|_| workspace.save(&id, &record));
-        if let Err(error) = written {
-            if let Some(old) = heir_of
-                && let Err(error) = workspace.move_media(&id, old)
-            {
-                tracing::error!(%id, %error, "the download of a job stays in another");
+        let moved = match bring {
+            Bring::Nothing => Ok(false),
+            Bring::Of(old) => workspace.move_media(old, &id),
+            Bring::File { path, name } => workspace.adopt(path, &id, name),
+        };
+        let was_moved = matches!(moved, Ok(true));
+        if let Err(error) = moved.and_then(|_| workspace.save(&id, &record)) {
+            let returned = match bring {
+                _ if !was_moved => Ok(()),
+                Bring::Nothing => Ok(()),
+                Bring::Of(old) => workspace.move_media(&id, old).map(drop),
+                Bring::File { path, name } => workspace.give_back(path, &id, name),
+            };
+            if let Err(error) = returned {
+                tracing::error!(%id, %error, "the media of a job stays in another");
                 return Err(error.into());
             }
             workspace.bury(&id);
             return Err(error.into());
+        }
+        if let Bring::File { path, .. } = bring
+            && !was_moved
+            && let Err(error) = std::fs::remove_file(path)
+        {
+            tracing::warn!(%id, %error, "a file that was copied is also where it was");
         }
         self.shared.add(&id, record);
         self.get(&id).ok_or(LibraryError::NotFound)
