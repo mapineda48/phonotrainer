@@ -4889,11 +4889,11 @@
     },
     {
       "path": "web/src/didactic/glossary/metrics.ts",
-      "sha256": "fc0a433eae155a9353ade0b60285665c1a5e70f846b6c3afb5df088bc9475e29"
+      "sha256": "db06fcb7f93bb956b599c7f0958642668adf8c692057312097b6f3de461d6006"
     },
     {
       "path": "web/src/didactic/glossary/terms.ts",
-      "sha256": "9742a4e4ac56ade574abceebc034b4dade74a4411a2f4a3c1f32d805b9089048"
+      "sha256": "08692f3119c6d9458ef123c93482bfba0f9c062955f023f298f3b63c05e563c1"
     },
     {
       "path": "web/src/didactic/glossary/types.ts",
@@ -4901,7 +4901,7 @@
     },
     {
       "path": "web/src/features/learn/content.ts",
-      "sha256": "e5bdd74f77a463d8336aff9011ff1ad7fb57d3ce912ce873e32888551c87171b"
+      "sha256": "76755108c3707ff824d143f47313ea16cdcc61ecaefcafc39c6eb824f9ad6ebf"
     },
     {
       "path": "web/src/features/learn/ipaLayout.ts",
