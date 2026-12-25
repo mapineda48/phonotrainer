@@ -517,9 +517,12 @@ chose the same.
 
 - It listens only while it has a paired computer, that transport is on, and either the application is
   on screen or one of its synchronization tasks is running. A background task listens for 20 s.
-- It listens **on the addresses of Wi-Fi and of the USB network, never on mobile data**. The UDP
-  socket has to be bound to all of them to receive broadcasts, so it drops what does not come from
-  one of those two networks.
+- It listens **on the addresses of Wi-Fi and of the USB network, never on mobile data**. On Wi-Fi one
+  socket hears the probes on the broadcast address, and another, on the phone's address and the same
+  port, answers: Android sends nothing from the first. Both are bound to that network, because mobile
+  data may be the default one. On USB one socket does both and is bound to no network, because the
+  routes of tethering serve no other. The TCP port is opened when a probe is answered, for that key
+  and that address, and closes when the answer expires.
 - While it listens it holds a `MulticastLock`, because the Wi-Fi chip otherwise filters packets not
   addressed to the phone [20]. This needs the ordinary permission `CHANGE_WIFI_MULTICAST_STATE`.
 - **Android 17**: an application that targets it needs `ACCESS_LOCAL_NETWORK`, which the person
