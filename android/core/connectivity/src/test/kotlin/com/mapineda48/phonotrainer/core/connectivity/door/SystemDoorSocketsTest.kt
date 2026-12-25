@@ -22,6 +22,7 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -233,10 +234,10 @@ class SystemDoorSocketsTest {
     val goOn = CountDownLatch(1)
     ways.opening = {
       reached.countDown()
-      goOn.await()
+      goOn.await(5, TimeUnit.SECONDS)
     }
     val door = launch(Dispatchers.Default) { sockets.hear(network).use { awaitCancellation() } }
-    withContext(Dispatchers.IO) { reached.await() }
+    assertThat(withContext(Dispatchers.IO) { reached.await(5, TimeUnit.SECONDS) }).isTrue()
 
     door.cancel()
     goOn.countDown()
