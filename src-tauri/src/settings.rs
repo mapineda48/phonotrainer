@@ -30,6 +30,13 @@ impl Folders {
         self.0.join("components")
     }
 
+    /// The index of a library, which can be deleted at any time. It is here and not in the folder
+    /// of the library because that may be on a network, where SQLite is not to be trusted, or
+    /// belong to the previous application. The id of a library stays when its folder moves.
+    pub(crate) fn corpus(&self, library_id: &str) -> PathBuf {
+        self.0.join("corpus").join(format!("{library_id}.sqlite"))
+    }
+
     pub(crate) fn logs(&self) -> PathBuf {
         self.0.join("logs")
     }
