@@ -70,6 +70,17 @@ impl CommandError {
     }
 }
 
+/// The text of an error of the library, which begins and ends as part of a longer one, as the
+/// sentence that the page shows.
+fn sentence(error: &impl std::error::Error) -> String {
+    let text = error.to_string();
+    let mut letters = text.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).chain(['.']).collect(),
+        None => text,
+    }
+}
+
 impl From<PortError> for CommandError {
     fn from(error: PortError) -> Self {
         let code = match error {
@@ -95,7 +106,7 @@ impl From<LibraryError> for CommandError {
             LibraryError::NotReady(NotReady::Missing(components)) => {
                 return Self {
                     components: components.iter().map(|c| c.id.clone()).collect(),
-                    ..Self::new(ErrorCode::MissingComponents, error.to_string())
+                    ..Self::new(ErrorCode::MissingComponents, sentence(&error))
                 };
             }
             LibraryError::NotRerunnable => ErrorCode::NotRerunnable,
@@ -105,7 +116,7 @@ impl From<LibraryError> for CommandError {
                 ErrorCode::Storage
             }
         };
-        Self::new(code, error.to_string())
+        Self::new(code, sentence(&error))
     }
 }
 
@@ -118,7 +129,7 @@ impl From<OpenError> for CommandError {
                 ErrorCode::Storage
             }
         };
-        Self::new(code, error.to_string())
+        Self::new(code, sentence(&error))
     }
 }
 
@@ -161,5 +172,9 @@ mod tests {
         let error = CommandError::from(LibraryError::NotReady(missing));
         assert_eq!(error.code, ErrorCode::MissingComponents);
         assert_eq!(error.components, ["yt-dlp"]);
+        assert_eq!(
+            error.message,
+            "Some components have to be installed first: yt-dlp."
+        );
     }
 }
