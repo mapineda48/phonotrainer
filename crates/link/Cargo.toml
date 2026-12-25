@@ -19,6 +19,7 @@ hyper = { workspace = true, features = ["http2", "server"] }
 hyper-util = { workspace = true, features = ["tokio"] }
 indexmap.workspace = true
 keyring-core.workspace = true
+netdev.workspace = true
 pt-domain.workspace = true
 rcgen.workspace = true
 rustls.workspace = true
@@ -27,12 +28,20 @@ serde_json.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 time.workspace = true
-tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
 tokio-rustls.workspace = true
-tokio-util = { workspace = true, features = ["io"] }
+tokio-util = { workspace = true, features = ["io", "rt"] }
 tracing.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_NetworkListManager",
+    "Win32_System_Com",
+    "Win32_System_Registry",
+] }
 windows-native-keyring-store.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -42,5 +51,5 @@ zbus-secret-service-keyring-store.workspace = true
 h2.workspace = true
 http-body-util = { workspace = true, features = ["channel"] }
 hyper = { workspace = true, features = ["client"] }
-tokio = { workspace = true, features = ["io-util", "test-util"] }
+tokio = { workspace = true, features = ["io-std", "io-util", "rt-multi-thread", "test-util"] }
 tracing-subscriber.workspace = true

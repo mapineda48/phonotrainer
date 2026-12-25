@@ -13,6 +13,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
+    sync::watch,
     task::spawn_blocking,
     time::Instant,
 };
@@ -166,6 +167,15 @@ impl Link {
     /// Whether to look for a phone over this transport: not while it has a session as good.
     pub fn wants(&self, id: &DeviceId, transport: Transport) -> bool {
         self.shared.table.wants(id, transport)
+    }
+
+    /// Told whenever [`Link::transport`] may be another one.
+    pub(crate) fn changes(&self) -> watch::Receiver<()> {
+        self.shared.table.changes()
+    }
+
+    pub(crate) fn devices(&self) -> &Arc<Devices> {
+        &self.shared.devices
     }
 
     /// Its session closes at once, and from now on it only hears that it was removed. It waits

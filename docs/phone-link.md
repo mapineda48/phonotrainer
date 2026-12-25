@@ -393,7 +393,16 @@ rule; it is not worth having two USB paths for that alone.
    It sends the probe of 6.1 to that adapter's **gateway**, which is the phone, once a second for
    30 s and then every 5 s.
 3. A USB network card that is not a phone does not answer. Asking costs nothing and reveals nothing.
+   A phone that refuses the call, or leaves within 10 s, is called again after 2 s, 4 s and so on, up
+   to a minute, until something changes.
 4. From the phone's answer on, everything is as over Wi-Fi: the computer dials, the phone accepts.
+
+**When the adapter does not appear.** The first time that a real phone was connected to Windows 11, the
+driver was installed and the device worked, the phone said that it was sharing its network, and the
+adapter stayed "Not Present". Turning tethering off and on fixed it. Windows tells any program that a
+USB network device is started and that it has no adapter, so after 10 s the window asks the person to
+do that. Only a device that declares one of the network protocols of USB itself (RNDIS, or CDC with
+Ethernet or NCM) counts. On Linux this is not looked for.
 
 Why the computer dials: a new adapter is an unknown network to Windows, whose firewall blocks what
 comes in and lets out what goes out [4]. Dialing needs no rule, no prompt and no administrator.
@@ -509,8 +518,18 @@ chose the same.
 
 ### 6.3 Which networks
 
-- Only **approved** ones. A network that Windows considers private is approved when the first phone is
-  paired on it. On any other, the application asks once: "Look for your phone on this network?"
+- Only **approved** ones. A network that Windows considers private is approved without asking:
+  somebody already told Windows that they trust it. On any other, the application asks once: "Look
+  for your phone on this network?" The person's answer always wins, and nothing is sent anywhere until
+  a phone is paired.
+- **How a network is recognized** another day: Windows gives a number to each one; on Linux it is the
+  router's hardware address. What is written is an HMAC of it, with a key drawn for that file, so the
+  file does not say which network it is. On Linux nobody is asked whether a network is private, so the
+  person always is.
+- **Only hardware counts**, with a gateway: not the adapters of virtual machines nor of VPN. A network
+  that a phone shares over USB is not asked about either: it is a cable. The few USB network cards
+  that declare the same protocols as a phone are used for this only where Windows says that the
+  network is private.
 - **Guest networks** often keep devices apart. Nothing is found, and the screen says that the network
   may be the reason and that USB works.
 - **Public networks**: safe, since the session does not trust the network, but the broadcast would
@@ -676,8 +695,9 @@ src-tauri  joins them, holds the switches, shows the page
 - Transports share one internal trait: *give me streams* (`AsyncRead + AsyncWrite`) *with this rank*.
   Adding one touches one file and the list.
 - The ngrok crate sits behind a cargo feature, `remote`. Without it the rest compiles and works.
-- No `unsafe` is expected: `netdev` 0.48.1 (MIT) lists the adapters and gateways. If it does not say
-  which adapter is USB, one module asks Windows and explains why, as the rules require.
+- `netdev` 0.48.1 (MIT) lists the adapters and gateways. It does not say which adapter is USB, which is
+  hardware, nor what Windows thinks of the network, so one module asks Windows, the only one with
+  `unsafe`, and another reads `/sys` on Linux.
 - The link runs on its own Tokio runtime. Whatever it does, the window never waits for it, and it
   starts only if a phone is paired and a switch is on.
 
@@ -842,7 +862,6 @@ It gives access from anywhere.
 - What an EV certificate costs.
 - How ngrok counts WebSocket messages, and which plans include TLS endpoints: its pages disagree.
 - iroh on Android was not studied beyond its documentation.
-- Whether `netdev` can tell which adapter is USB.
 - Android's key attestation, which could show the computer that the phone's key belongs to our signed
   application, was not studied. The desktop has nothing equivalent.
 
