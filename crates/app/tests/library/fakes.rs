@@ -219,6 +219,10 @@ impl FakeIndex {
         self.0.panics.store(true, Ordering::Relaxed);
     }
 
+    pub(crate) fn loses_everything(&self) {
+        self.0.jobs.lock().unwrap().clear();
+    }
+
     pub(crate) fn holds(&self) -> Vec<JobId> {
         self.0.jobs.lock().unwrap().iter().cloned().collect()
     }
@@ -302,7 +306,9 @@ impl Place {
 }
 
 pub(crate) fn open(root: &Path, fake: &Fake, index: &FakeIndex) -> Library {
-    Library::open(root, Arc::new(fake.clone()), Some(Arc::new(index.clone()))).unwrap()
+    let library = Library::open(root, Arc::new(fake.clone())).unwrap();
+    library.set_index(Arc::new(index.clone()));
+    library
 }
 
 pub(crate) fn a_file(path: &Path) -> NewJob {

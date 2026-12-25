@@ -256,7 +256,7 @@ fn open(
         None => folders.library(),
     };
     // The index of the corpus goes here once there is one.
-    let library = Library::open(&folder, Arc::clone(equipment), None)?;
+    let library = Library::open(&folder, Arc::clone(equipment))?;
     Ok(Arc::new(library))
 }
 
@@ -437,7 +437,7 @@ mod tests {
         );
         assert_eq!(state.library().unwrap().root(), other);
         // Nobody holds the first one: another process could open it.
-        assert!(Library::open(&state.folders.library(), Arc::new(Nothing), None).is_ok());
+        assert!(Library::open(&state.folders.library(), Arc::new(Nothing)).is_ok());
 
         // Another PhonoTrainer has it.
         drop(announced);

@@ -244,7 +244,7 @@ fn identify(root: &Path) -> io::Result<String> {
         Ok(json) => {
             let identity: Value = serde_json::from_slice(&json).unwrap_or_default();
             if let Some(id) = identity["library_id"].as_str()
-                && id.starts_with("lib_")
+                && is_identity(id)
             {
                 return Ok(id.to_owned());
             }
@@ -262,6 +262,12 @@ fn identify(root: &Path) -> io::Result<String> {
     });
     write(&path, &serde_json::to_vec_pretty(&identity)?)?;
     Ok(id)
+}
+
+/// It goes into the names of files, and a library may come from someone else.
+fn is_identity(id: &str) -> bool {
+    let is_plain = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    id.starts_with("lib_") && id.len() <= 64 && id.bytes().all(is_plain)
 }
 
 /// 26 characters: the 128 bits, five at a time.
@@ -363,9 +369,12 @@ mod tests {
     #[test]
     fn a_damaged_identity_is_replaced() {
         let folder = tempfile::tempdir().unwrap();
-        fs::write(folder.path().join(IDENTITY), "{\"library").unwrap();
-        let id = identify(folder.path()).unwrap();
-        assert_eq!(identify(folder.path()).unwrap(), id);
+        for damaged in ["{\"library", r#"{"library_id": "lib_/../../elsewhere"}"#] {
+            fs::write(folder.path().join(IDENTITY), damaged).unwrap();
+            let id = identify(folder.path()).unwrap();
+            assert!(is_identity(&id), "{id}");
+            assert_eq!(identify(folder.path()).unwrap(), id);
+        }
     }
 
     #[test]

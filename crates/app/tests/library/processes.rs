@@ -22,7 +22,7 @@ const VICTIM: &str = "PT_LIBRARY_VICTIM";
 fn a_second_library_on_the_same_folder_is_refused() {
     let place = Place::new();
     let library = place.open();
-    let again = || Library::open(&place.root(), Arc::new(Fake::default()), None);
+    let again = || Library::open(&place.root(), Arc::new(Fake::default()));
     assert!(matches!(again(), Err(OpenError::InUse)));
     let id = library.id().to_owned();
     drop(library);
@@ -86,7 +86,7 @@ fn a_process_that_ends_in_the_middle_loses_only_what_it_was_doing() {
         .join("audio.wav.x1.partial");
     assert!(partial.exists());
     // From another process this time.
-    let refused = Library::open(&place.root(), Arc::new(Fake::default()), None);
+    let refused = Library::open(&place.root(), Arc::new(Fake::default()));
     assert!(matches!(refused, Err(OpenError::InUse)));
     victim.kill().unwrap();
     victim.wait().unwrap();
