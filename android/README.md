@@ -50,7 +50,7 @@ Every Gradle command runs from `android/` (`.\gradlew.bat` in place of `./gradle
 | `./gradlew lintDebug` | lint with warnings as errors and no baseline (`config/lint/lint.xml` lists the few ignored checks and why) |
 | `./gradlew assembleDebug assembleRelease` | the debug APK and the R8-minified release APK, which `verifyReleaseApk` then measures and checks for 16 KB pages ("Release checks") |
 | `./gradlew :core:content:verifyDidacticContent` | the bundled didactic content still matches the web client's sources |
-| `./gradlew pixel9Api36DebugAndroidTest` | every managed-device suite on a headless managed emulator (no phone needed): the end-to-end suite of `:app` and the device tests of `:core:network`, `:core:player`, `:core:requests` and `:core:sync` |
+| `./gradlew pixel9Api36DebugAndroidTest` | every managed-device suite on a headless managed emulator (no phone needed): the end-to-end suite of `:app` and the device tests of `:core:connectivity`, `:core:network`, `:core:player`, `:core:requests` and `:core:sync` |
 | `./gradlew :app:pixel9Api36DebugAndroidTest` | the end-to-end suite of `:app` alone, the task to filter to an area |
 | `./gradlew :qasmoke:pixel9Api36QaAndroidTest` | the black-box smoke of the release-like `qa` APK on the managed emulator |
 | `./gradlew :app:generateBaselineProfile` | records the Baseline Profile on the managed emulator against the host-side fake computer, which its device task starts (`baselineprofile/README.md`) |
@@ -62,7 +62,7 @@ which no other task compiles, and the repository hygiene check).
 
 Filter the end-to-end suite to one area by giving `./gradlew :app:pixel9Api36DebugAndroidTest` the property
 `-Pandroid.testInstrumentationRunnerArguments.package=com.mapineda48.phonotrainer.e2e.<area>`. Without `:app:`, the
-device tasks of `:core:network`, `:core:player`, `:core:requests` and `:core:sync` also run, with the same filter. One Gradle run tests
+device tasks of `:core:connectivity`, `:core:network`, `:core:player`, `:core:requests` and `:core:sync` also run, with the same filter. One Gradle run tests
 one package: the Android Gradle Plugin's test engine keeps only the first item of a `package=<a>,<b>` list, so give a
 list to `gmd_lock.py`, which runs it one package at a time. Without `--rerun`, Gradle skips test tasks whose inputs did
 not change. On a computer where several copies of the project build at once, run managed-device tasks one at a time

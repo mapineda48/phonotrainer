@@ -9,9 +9,9 @@ import org.gradle.kotlin.dsl.dependencies
 
 /**
  * `phonotrainer.android.library.instrumented` (architecture 2.3, delivery review D-11): adds the managed device and the
- * instrumented test stack to a library. Applied only by `:core:network`, `:core:player`, `:core:requests` and
- * `:core:sync`, whose keys in the Android Keystore, real codecs, `MediaMuxer` and WorkManager scheduling cannot run on
- * Robolectric:
+ * instrumented test stack to a library. Applied only by `:core:connectivity`, `:core:network`, `:core:player`,
+ * `:core:requests` and `:core:sync`, whose routes between networks, keys in the Android Keystore, real codecs,
+ * `MediaMuxer` and WorkManager scheduling cannot run on Robolectric:
  * `./gradlew :core:<module>:pixel9Api36DebugAndroidTest`, always under the GMD lock.
  */
 class AndroidLibraryInstrumentedConventionPlugin : Plugin<Project> {

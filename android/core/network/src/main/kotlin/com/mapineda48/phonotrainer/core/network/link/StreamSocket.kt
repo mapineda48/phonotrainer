@@ -124,11 +124,3 @@ internal class StreamSocket(private val stream: LinkStream, stuckAfter: Duration
     override fun close() = this@StreamSocket.close()
   }
 }
-
-/** The stream of a TCP connection, which is what USB and Wi-Fi give. Closing a socket wakes who waits on it. */
-internal class TcpStream(private val socket: Socket) : LinkStream {
-  override val input: InputStream = socket.getInputStream()
-  override val output: OutputStream = socket.getOutputStream()
-
-  override fun close() = socket.close()
-}

@@ -3126,9 +3126,10 @@ never queued, never backed up.
     job);
   - the permissions the background-work library adds to the merged manifest by itself (for example `WAKE_LOCK`,
     `RECEIVE_BOOT_COMPLETED`), listed in `android/SECURITY.md`.
-  - Not requested: `ACCESS_LOCAL_NETWORK` (the app targets API 36, 7.1), `CHANGE_WIFI_MULTICAST_STATE` (discovery
-    never receives broadcast or multicast, 7.3), location, contacts, camera, storage-wide access (system picker
-    only).
+  - `CHANGE_WIFI_MULTICAST_STATE` (install-time): the computer finds the phone with a broadcast (`docs/phone-link.md`
+    6.4);
+  - Not requested: `ACCESS_LOCAL_NETWORK` (the app targets API 36, 7.1), location, contacts, camera, storage-wide access
+    (system picker only).
 
 ### 11.5 What the computer must restrict for LAN clients (functional; S-05 to S-08)
 
