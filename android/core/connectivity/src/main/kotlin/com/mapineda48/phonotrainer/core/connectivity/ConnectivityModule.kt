@@ -4,6 +4,7 @@ import com.mapineda48.phonotrainer.core.connectivity.discovery.DatagramBinder
 import com.mapineda48.phonotrainer.core.connectivity.pairing.DefaultPairingRepository
 import com.mapineda48.phonotrainer.core.connectivity.pairing.ForgetCleanup
 import com.mapineda48.phonotrainer.core.connectivity.pairing.RoomForgetCleanup
+import com.mapineda48.phonotrainer.core.connectivity.pairing.UsbConsent
 import com.mapineda48.phonotrainer.core.connectivity.platform.AndroidBackgroundRestrictionSource
 import com.mapineda48.phonotrainer.core.connectivity.platform.AppForeground
 import com.mapineda48.phonotrainer.core.connectivity.platform.AppVersion
@@ -20,6 +21,7 @@ import com.mapineda48.phonotrainer.core.connectivity.status.StatusWords
 import com.mapineda48.phonotrainer.core.domain.api.ChannelLiveness
 import com.mapineda48.phonotrainer.core.domain.api.ComputerStatusRepository
 import com.mapineda48.phonotrainer.core.domain.api.PairingRepository
+import com.mapineda48.phonotrainer.core.network.api.UsableLink
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -34,6 +36,9 @@ internal interface ConnectivityModule {
 
   @Binds
   fun pairing(impl: DefaultPairingRepository): PairingRepository
+
+  @Binds
+  fun usableLink(impl: UsbConsent): UsableLink
 
   @Binds
   fun liveness(impl: MachineChannelLiveness): ChannelLiveness

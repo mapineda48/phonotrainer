@@ -1243,6 +1243,11 @@ effect runner. Rules:
 
 ### 6.3 Pairing (spec 7.4, S-04)
 
+> **Replaced** by the ceremony of `docs/phone-link.md` 4.2: `PairingCeremony` runs it over an `IncomingCalls` and a
+> `PairingLinks`, `DefaultPairingRepository` holds the key and the used codes, and `LinkStore` keeps the result. What
+> follows is how the old application paired. `PairingStore` and the probes of 6.2 still serve a pairing made that way
+> (`PairedComputer.outdated`) until synchronization moves to the link.
+
 Flow in `PairingRepository.pair()`: `hello` at the candidate (identity, `phone_access`, API version, `server_time`)
 → `POST /api/phone/pair {code, device_name, app_version}` → on 201 store server id, name, address, device id, library
 id, the clock offset and the encrypted token in one `PairingStore` write → a first `hello` with a challenge must verify

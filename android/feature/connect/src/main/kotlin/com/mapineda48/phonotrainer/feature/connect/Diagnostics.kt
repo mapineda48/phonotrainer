@@ -94,6 +94,7 @@ internal object DiagnosticsText {
     ComputerStatus.Looking -> R.string.diag_status_looking
     ComputerStatus.Checking -> R.string.diag_status_checking
     is ComputerStatus.Connected -> R.string.diag_status_connected
+    is ComputerStatus.Waiting -> R.string.diag_status_waiting
     is ComputerStatus.NotReachable -> R.string.diag_status_not_reachable
     is ComputerStatus.DifferentComputer -> R.string.diag_status_different
     ComputerStatus.ConnectAgain -> R.string.diag_status_connect_again

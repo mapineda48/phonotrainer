@@ -3,25 +3,29 @@ package com.mapineda48.phonotrainer.core.testing.fake.connectivity
 import com.mapineda48.phonotrainer.core.domain.api.ChannelLiveness
 import com.mapineda48.phonotrainer.core.domain.api.ComputerStatusRepository
 import com.mapineda48.phonotrainer.core.domain.api.PairingRepository
-import com.mapineda48.phonotrainer.core.domain.model.CheckResult
 import com.mapineda48.phonotrainer.core.domain.model.ComputerStatus
 import com.mapineda48.phonotrainer.core.domain.model.ConnectionDiagnostics
 import com.mapineda48.phonotrainer.core.domain.model.Datagram
 import com.mapineda48.phonotrainer.core.domain.model.ForgetResult
-import com.mapineda48.phonotrainer.core.domain.model.HostPort
 import com.mapineda48.phonotrainer.core.domain.model.NetworkKind
 import com.mapineda48.phonotrainer.core.domain.model.NetworkSnapshot
-import com.mapineda48.phonotrainer.core.domain.model.PairResult
 import com.mapineda48.phonotrainer.core.domain.model.PairedComputer
-import com.mapineda48.phonotrainer.core.domain.model.PairingTarget
-import com.mapineda48.phonotrainer.core.domain.model.SearchState
+import com.mapineda48.phonotrainer.core.domain.model.PairingStep
+import com.mapineda48.phonotrainer.core.domain.model.UsbAnswer
+import com.mapineda48.phonotrainer.core.domain.model.UsbQuestion
 import com.mapineda48.phonotrainer.core.domain.spi.DiscoveryTransport
 import com.mapineda48.phonotrainer.core.domain.spi.NetworkMonitor
 import java.time.Duration
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onSubscription
+import kotlinx.coroutines.flow.transformWhile
 
 // Settable fakes of the :core:connectivity interfaces (work-plan 4.6; WP-07 owns this folder after B1). The real
 // implementations live in :core:connectivity; these stand in for them in other modules' unit and screen tests.
@@ -48,43 +52,54 @@ class FakeComputerStatusRepository(status: ComputerStatus = ComputerStatus.NotCo
 }
 
 /**
- * Settable [PairingRepository]: [searchStates] is what every search emits, in order; the results are functions of
- * their arguments; [paired], [checked], [newAddresses] and [forgets] record the calls.
+ * Settable [PairingRepository]. A pairing that is asked for ([pairings]) says the [steps] at once and then whatever the
+ * test gives to [say], until its last step; [answers], [usbAnswers], [usbSettings] and [forgets] record the rest.
  */
 class FakePairingRepository : PairingRepository {
-  var searchStates: List<SearchState> = listOf(SearchState.Searching, SearchState.NothingFound)
-  var checkResult: (HostPort) -> CheckResult = { CheckResult.NoAnswer }
+  /** A pairing that was asked for: what was read or typed, and the phone's name. */
+  data class Pairing(val code: String, val phoneName: String)
 
-  /** The answer of [useNewAddress]; the same as [checkResult] unless set. */
-  var useNewAddressResult: ((HostPort) -> CheckResult)? = null
-  var pairResult: (PairingTarget, String) -> PairResult = { _, _ -> PairResult.CodeInvalid }
-  var forgetResult: ForgetResult = ForgetResult.Forgotten
-  val paired = mutableListOf<Triple<PairingTarget, String, String>>()
-  val checked = mutableListOf<HostPort>()
-  val newAddresses = mutableListOf<HostPort>()
-  var searches = 0
+  private val later = MutableSharedFlow<PairingStep>(extraBufferCapacity = 8)
+
+  var steps: List<PairingStep> = listOf(PairingStep.Listening)
+  val pairings = mutableListOf<Pairing>()
+
+  /** Pairings that nobody collects any more, whether they ended or were left. */
+  var ended = 0
     private set
+  val answers = mutableListOf<Pair<String, Boolean>>()
+
+  override val usbQuestion = MutableStateFlow<UsbQuestion?>(null)
+  val usbAnswers = mutableListOf<Pair<Boolean, Boolean>>()
+  val usbSettings = mutableListOf<UsbAnswer>()
+
+  var forgetResult: ForgetResult = ForgetResult.Forgotten
   var forgets = 0
     private set
 
-  override fun search(): Flow<SearchState> {
-    searches++
-    return searchStates.asFlow()
+  fun say(step: PairingStep) {
+    check(later.tryEmit(step)) { "nobody is taking the steps" }
   }
 
-  override suspend fun check(address: HostPort): CheckResult {
-    checked += address
-    return checkResult(address)
+  override fun pair(code: String, phoneName: String): Flow<PairingStep> = flow {
+    pairings += Pairing(code, phoneName)
+    emitAll(later.onSubscription { steps.forEach { emit(it) } })
+  }.transformWhile { step ->
+    emit(step)
+    step !is PairingStep.Paired && step !is PairingStep.Failed
+  }.onCompletion { ended++ }
+
+  override fun answerDigits(digits: String, same: Boolean) {
+    answers += digits to same
   }
 
-  override suspend fun pair(target: PairingTarget, code: String, deviceName: String): PairResult {
-    paired += Triple(target, code, deviceName)
-    return pairResult(target, code)
+  override suspend fun answerUsb(synchronize: Boolean, askEveryTime: Boolean) {
+    usbAnswers += synchronize to askEveryTime
+    usbQuestion.value = null
   }
 
-  override suspend fun useNewAddress(address: HostPort): CheckResult {
-    newAddresses += address
-    return (useNewAddressResult ?: checkResult)(address)
+  override suspend fun setUsbAnswer(answer: UsbAnswer) {
+    usbSettings += answer
   }
 
   override suspend fun forget(): ForgetResult {

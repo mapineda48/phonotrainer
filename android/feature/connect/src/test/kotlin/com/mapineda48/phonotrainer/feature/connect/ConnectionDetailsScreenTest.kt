@@ -87,6 +87,20 @@ class ConnectionDetailsScreenTest {
       .contains("Android is limiting PhonoTrainer in the background: clips arrive when you open the app.")
   }
 
+  /** The computer is the one that calls (docs/phone-link.md 6.1): no address, no last check, nothing to ask it. */
+  @Test
+  fun aPhoneThatWaitsForItsComputerSaysWhatToCheckAndNoAddress() = check(ConnectSamples.detailsWaiting) {
+    assertThat(compose.textsOf(ConnectionTags.STATUS)).contains("Waiting for Study desk")
+    val why = compose.textsOf(ConnectTags.DETAILS_WHY)
+    assertThat(why).contains("Is your computer awake?")
+    assertThat(why).contains("Is PhonoTrainer open there?")
+    assertThat(why).contains("on the same Wi-Fi? Or connect them with the USB cable")
+    assertThat(why).doesNotContain("phonotrainer phone on")
+    assertThat(has(ConnectTags.DETAILS_LAST_PROBE)).isFalse()
+    assertThat(has(ConnectTags.DETAILS_CHECK_NOW)).isFalse()
+    assertThat(has(ConnectTags.DETAILS_ADDRESS)).isFalse()
+  }
+
   @Test
   fun aVpnThatBlocksTheComputerIsSaidInWords() = check(
     ConnectSamples.detailsNoAnswer.let {

@@ -24,12 +24,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import com.mapineda48.phonotrainer.core.designsystem.icons.PhonoIcons
@@ -42,7 +45,8 @@ import com.mapineda48.phonotrainer.core.designsystem.theme.PhonoTheme
 /**
  * A text field (design 9.1): 56 dp, sheet fill, a 1.5 dp outline ring, a leading icon and an inkMuted placeholder.
  * Focused: a 2.5 dp ink ring. Invalid: a 2 dp critical ring with a critical icon and the [error] message in ink below
- * ("That doesn't look like a link."); never red text. [label] is the accessible name.
+ * ("That doesn't look like a link."); never red text. [label] is the accessible name. No autofill service sees a
+ * [secret] field.
  */
 @Composable
 fun PhonoTextField(
@@ -57,6 +61,8 @@ fun PhonoTextField(
   singleLine: Boolean = true,
   keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
   keyboardActions: KeyboardActions = KeyboardActions.Default,
+  visualTransformation: VisualTransformation = VisualTransformation.None,
+  secret: Boolean = false,
 ) {
   val colors = PhonoTheme.colors
   val interaction = remember { MutableInteractionSource() }
@@ -78,12 +84,14 @@ fun PhonoTextField(
       cursorBrush = SolidColor(colors.ink),
       keyboardOptions = keyboardOptions,
       keyboardActions = keyboardActions,
+      visualTransformation = visualTransformation,
       interactionSource = interaction,
       modifier = Modifier
         .fillMaxWidth()
         .semantics {
           contentDescription = label
           if (error != null) error(error)
+          if (secret) contentDataType = ContentDataType.None
         },
       decorationBox = { inner ->
         Row(

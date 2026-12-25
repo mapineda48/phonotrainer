@@ -6,6 +6,7 @@ import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import com.mapineda48.phonotrainer.core.designsystem.icons.PhonoIcons
 import com.mapineda48.phonotrainer.core.domain.model.ComputerStatus
+import com.mapineda48.phonotrainer.core.domain.model.LinkWay
 import com.mapineda48.phonotrainer.core.domain.model.PauseReason
 import com.mapineda48.phonotrainer.core.domain.model.ProbeOutcome
 import com.mapineda48.phonotrainer.core.domain.model.RequestAction
@@ -49,6 +50,7 @@ class ConnectionStatusCardCopyTest {
       ComputerStatus.Looking to Row("Looking for your computer…", PhonoIcons.ConnChecking, emptyList()),
       ComputerStatus.Checking to Row("Checking your computer…", PhonoIcons.ConnChecking, emptyList()),
       connected to Row("Connected to Desk PC", PhonoIcons.ConnConnected, listOf(ConnectionAction.SYNC_NOW)),
+      ComputerStatus.Waiting("Desk PC", null) to Row("Waiting for Desk PC", PhonoIcons.ConnUnreachable, listOf(ConnectionAction.WHY)),
       ComputerStatus.NotReachable("Desk PC", null, addressMayHaveChanged = false, ProbeOutcome.NoAnswer(3)) to
         Row("Your computer isn't reachable", PhonoIcons.ConnUnreachable, listOf(ConnectionAction.WHY)),
       ComputerStatus.DifferentComputer("Other PC") to Row("A different computer answered", PhonoIcons.ConnDifferent, listOf(ConnectionAction.DETAILS)),
@@ -58,7 +60,7 @@ class ConnectionStatusCardCopyTest {
       ComputerStatus.AppTooOld to Row("Update this app", PhonoIcons.ConnUpdate, listOf(ConnectionAction.WHY)),
     )
     // One row per subtype of spec 7.5's table.
-    assertThat(expected.keys.map { it::class }.toSet()).hasSize(11)
+    assertThat(expected.keys.map { it::class }.toSet()).hasSize(12)
     expected.forEach { (status, row) ->
       val words = words(status)
       assertWithMessage("$status").that(words.title).isEqualTo(row.title)
@@ -82,6 +84,25 @@ class ConnectionStatusCardCopyTest {
     assertThat(words.sentence).isEqualTo("Connected to Desk PC; Checked 10 s ago, analyzing 1, 2 in line.")
   }
 
+  /** docs/phone-link.md 8: the state in words, and when the way changes only the word does. */
+  @Test
+  fun aComputerThatCalledSaysHow() {
+    val ways = mapOf(LinkWay.USB to "Over USB", LinkWay.WIFI to "Over Wi-Fi", LinkWay.AWAY to "Away from home")
+    assertThat(ways.keys).containsExactlyElementsIn(LinkWay.entries)
+    for ((way, words) in ways) {
+      val connected = ComputerStatus.Connected("Desk PC", analyzing = 1, inLine = 0, lowOnSpace = false, over = way)
+      assertThat(words(connected).title).isEqualTo("Connected to Desk PC")
+      assertThat(words(connected).subtitle).isEqualTo("$words · analyzing 1")
+    }
+  }
+
+  @Test
+  fun waitingSaysWhenTheComputerWasLastSeenAndThatClipsWorkOffline() {
+    val words = words(ComputerStatus.Waiting("Desk PC", now.minusSeconds(3 * 3_600)))
+    assertThat(words.subtitle).isEqualTo("last seen 3 h ago · your clips work offline")
+    assertThat(words(ComputerStatus.Waiting("Desk PC", null)).subtitle).isEqualTo("your clips work offline")
+  }
+
   @Test
   fun checkingClaimsNothingAndOffersNothing() {
     // F-03-AC3: "Checking your computer…" at once, with no action that claims to run now.
@@ -96,7 +117,7 @@ class ConnectionStatusCardCopyTest {
     val words = words(ComputerStatus.NotReachable("Desk PC", now.minusSeconds(3 * 3_600), addressMayHaveChanged = true, ProbeOutcome.Refused))
     assertThat(words.title).isEqualTo("Your computer isn't reachable")
     assertThat(words.subtitle).isEqualTo("last seen 3 h ago · your clips work offline")
-    assertThat(words.actions).containsExactly(ConnectionAction.WHY, ConnectionAction.NEW_ADDRESS).inOrder()
+    assertThat(words.actions).containsExactly(ConnectionAction.WHY)
     assertThat(words(ComputerStatus.NotReachable("Desk PC", null, false, ProbeOutcome.Reset)).subtitle).isEqualTo("your clips work offline")
   }
 

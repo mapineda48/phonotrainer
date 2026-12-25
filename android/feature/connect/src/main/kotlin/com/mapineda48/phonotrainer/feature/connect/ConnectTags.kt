@@ -5,60 +5,38 @@ object ConnectTags {
   /** The Connect page's list (P-06). */
   const val PAGE = "connect.connect.page"
 
-  /** The instruction card for the computer side and its two commands' "Copy" buttons. */
+  /** What to do on the computer. */
   const val STEPS = "connect.connect.steps"
-  const val COPY_START = "connect.connect.copyStart"
-  const val COPY_PAIR = "connect.connect.copyPair"
 
-  /** "Looking for your computer…". */
-  const val LOOKING = "connect.connect.looking"
+  /** The computer this phone is connected to already, or was with the old application. */
+  const val PAIRED = "connect.connect.paired"
 
-  /** The D-39 note above the list when two answers share a name or an identity (F-02-AC10). */
-  const val CONFLICT = "connect.connect.conflict"
-
-  /** "Enter the address instead" inside the conflict note. */
-  const val CONFLICT_ADDRESS = "connect.connect.conflictAddress"
-
-  /** The list of computers that answered. */
-  const val LIST = "connect.connect.list"
-
-  /** The row of the computer with [key] (`FoundComputer` server id and address, see `ComputerRow.key`). */
-  fun row(key: String): String = "connect.connect.row.$key"
-
-  /** Every row carries this tag on its words too, so a test can count rows without knowing their keys. */
-  const val ROW = "connect.connect.row"
-
-  /** "Search again". */
-  const val SEARCH_AGAIN = "connect.connect.searchAgain"
-
-  /** "Enter the address instead" under the list or in the nothing-found block. */
-  const val ENTER_ADDRESS = "connect.connect.enterAddress"
-
-  /** "No computer answered." with its checklist. */
-  const val NOTHING_FOUND = "connect.connect.nothingFound"
-
-  /** The checklist (numbered) of the nothing-found block and of Connection details. */
-  const val CHECKLIST = "connect.connect.checklist"
-
-  /** "Connect to your home Wi-Fi first." and "Open Wi-Fi settings". */
-  const val NOT_ON_WIFI = "connect.connect.notOnWifi"
-  const val OPEN_WIFI = "connect.connect.openWifi"
-
-  /** The address field, "Check" and the answer under it. */
-  const val ADDRESS = "connect.connect.address"
-  const val CHECK = "connect.connect.check"
-  const val ADDRESS_RESULT = "connect.connect.addressResult"
-
-  /** The code: the six cells (one field), the error line, the phone's name and "Connect". */
+  /** The code, the phone's name and "Connect". */
   const val CODE = "connect.connect.code"
-  const val CODE_SECTION = "connect.connect.codeSection"
-  const val CODE_ERROR = "connect.connect.codeError"
   const val DEVICE_NAME = "connect.connect.deviceName"
   const val CONNECT = "connect.connect.connect"
 
-  /** Success: "Connected to {name}" and its button ("Go to Home", or "Done" for a new address). */
+  /** Waiting for the computer to call, with what to check; "Cancel" here and while the computer has to confirm. */
+  const val LISTENING = "connect.connect.listening"
+  const val CHECKLIST = "connect.connect.checklist"
+  const val CHECKING = "connect.connect.checking"
+  const val CANCEL = "connect.connect.cancel"
+
+  /** The six digits, "Yes, it's the same" and "No", and the note about USB. */
+  const val COMPARING = "connect.connect.comparing"
+  const val DIGITS = "connect.connect.digits"
+  const val SAME = "connect.connect.same"
+  const val DIFFERENT = "connect.connect.different"
+  const val OVER_USB = "connect.connect.overUsb"
+
+  /** Success: "Connected to {name}" and "Go to Home". */
   const val SUCCESS = "connect.connect.success"
   const val SUCCESS_ACTION = "connect.connect.successAction"
+
+  /** Nothing was connected: why, "Try again" with the same code, and the way to type another. */
+  const val FAILED = "connect.connect.failed"
+  const val TRY_AGAIN = "connect.connect.tryAgain"
+  const val NEW_CODE = "connect.connect.newCode"
 
   /** First run: "Not now" and its sentence. */
   const val NOT_NOW = "connect.connect.notNow"

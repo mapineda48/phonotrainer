@@ -73,7 +73,7 @@ enum class BridgeLook {
   /** `Connected`: the solid trace, the nib travelling toward the computer, the computer node with a check. */
   CONNECTED,
 
-  /** `NotReachable`, `Offline`, `NotOnWifi`: dotted, the request parked on the phone, the computer node muted. */
+  /** `Waiting`, `NotReachable`, `Offline`, `NotOnWifi`: dotted, the request parked on the phone, the computer node muted. */
   UNREACHABLE,
 
   /** `NotConnected`: dotted, the computer node outlined with a question mark. */
@@ -115,7 +115,8 @@ data class ShareBridgeState(
     fun lookOf(status: ComputerStatus): BridgeLook = when (status) {
       ComputerStatus.Looking, ComputerStatus.Checking -> BridgeLook.CHECKING
       is ComputerStatus.Connected -> BridgeLook.CONNECTED
-      is ComputerStatus.NotReachable, ComputerStatus.Offline, ComputerStatus.NotOnWifi -> BridgeLook.UNREACHABLE
+      is ComputerStatus.Waiting, is ComputerStatus.NotReachable, ComputerStatus.Offline, ComputerStatus.NotOnWifi,
+      -> BridgeLook.UNREACHABLE
       ComputerStatus.NotConnected -> BridgeLook.NOT_PAIRED
       is ComputerStatus.DifferentComputer, ComputerStatus.ConnectAgain, ComputerStatus.ComputerTooOld,
       ComputerStatus.AppTooOld,

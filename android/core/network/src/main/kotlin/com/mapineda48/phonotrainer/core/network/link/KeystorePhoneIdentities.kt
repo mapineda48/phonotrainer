@@ -71,6 +71,11 @@ internal class KeystorePhoneIdentities @Inject constructor(
     if (alias.startsWith(PREFIX)) keyStore().deleteEntry(alias)
   }
 
+  override suspend fun deleteAllBut(alias: String?) = withContext(io) {
+    val store = keyStore()
+    store.aliases().toList().filter { it.startsWith(PREFIX) && it != alias }.forEach(store::deleteEntry)
+  }
+
   private fun read(alias: String): PhoneIdentity? {
     if (!alias.startsWith(PREFIX)) return null
     val store = keyStore()

@@ -113,6 +113,31 @@ internal class PairingLinkTest(library: TlsLibrary) {
     }
   }
 
+  /** The computer of the tests, as the real one (4.2): with a code on screen it lets strangers in, to pair and no more. */
+  @Test
+  fun aCodeOnTheScreenLetsAStrangerPairAndNothingElse() = runBlocking<Unit> {
+    computer.knownPhones.clear()
+    val paired = LinkedComputer(ServerId(computer.computerId), computer.identity.pin, stack.phone)
+    val code = computer.showCode()
+    assertThat(stack.connector.open(DialedTransport(computer), paired)).isInstanceOf(LinkAttempt.Failed::class.java)
+
+    opened(ExpectedComputer.WithPin(computer.identity.pin)).use { link ->
+      assertThat((link.start(PROOF) as ApiResult.Ok<PairingChallenge>).value.proof.size).isEqualTo(32)
+      // The nonce does not open the seal.
+      val refused = link.finish(NONCE, PROOF, "Phone") as ApiResult.Refused
+      assertThat(refused.code).isEqualTo("code_invalid")
+    }
+    assertThat(code.asked).isEmpty()
+    assertThat(computer.knownPhones).isEmpty()
+
+    computer.hideCode()
+    val opening = stack.pairing.open(DialedTransport(computer), stack.phone, ExpectedComputer.AnyKey)
+    // In TLS 1.3 the phone may finish its handshake before the computer refuses it: then the first step fails.
+    if (opening is PairingOpening.Opened) {
+      opening.link.use { assertThat(it.start(PROOF)).isInstanceOf(ApiResult.Failed::class.java) }
+    }
+  }
+
   @Test
   fun bytesOfAnotherLengthAreNoAnswer() = runBlocking<Unit> {
     computer.on(START) { computer.json("""{"nonce": "${text(NONCE + 1)}", "proof": "${text(PROOF)}"}""") }

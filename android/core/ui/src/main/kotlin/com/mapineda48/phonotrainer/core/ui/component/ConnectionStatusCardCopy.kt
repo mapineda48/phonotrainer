@@ -5,6 +5,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Immutable
 import com.mapineda48.phonotrainer.core.designsystem.icons.PhonoIcons
 import com.mapineda48.phonotrainer.core.domain.model.ComputerStatus
+import com.mapineda48.phonotrainer.core.domain.model.LinkWay
 import com.mapineda48.phonotrainer.core.domain.model.RequestAction
 import com.mapineda48.phonotrainer.core.domain.model.RequestCounts
 import com.mapineda48.phonotrainer.core.domain.model.RequestProgress
@@ -126,6 +127,7 @@ object ConnectionStatusCardCopy {
       sync is SyncState.Active -> resources.getString(R.string.connection_syncing_plain)
       else -> resources.getString(R.string.connection_connected, status.name)
     }
+    is ComputerStatus.Waiting -> resources.getString(R.string.connection_waiting, status.name)
     is ComputerStatus.NotReachable -> resources.getString(R.string.connection_not_reachable)
     is ComputerStatus.DifferentComputer -> resources.getString(R.string.connection_different)
     ComputerStatus.ConnectAgain -> resources.getString(R.string.connection_connect_again)
@@ -141,26 +143,35 @@ object ConnectionStatusCardCopy {
         listOfNotNull(arriving(extras, resources))
       } else {
         listOfNotNull(
-          checkedAgo(extras, resources),
+          status.over?.let { resources.getString(way(it)) } ?: checkedAgo(extras, resources),
           status.analyzing.takeIf { it > 0 }?.let { resources.getString(R.string.connection_analyzing_short, it) },
           status.inLine.takeIf { it > 0 }?.let { resources.getString(R.string.connection_in_line_short, it) },
         )
       }
-      is ComputerStatus.NotReachable -> listOfNotNull(
-        status.lastSeen?.let { seen -> extras.now?.let { resources.getString(R.string.connection_last_seen, ago(seen, it, resources)) } },
-        resources.getString(R.string.connection_work_offline),
-      )
+      is ComputerStatus.Waiting -> lastSeen(status.lastSeen, extras, resources)
+      is ComputerStatus.NotReachable -> lastSeen(status.lastSeen, extras, resources)
       else -> emptyList()
     }
     return parts.takeIf { it.isNotEmpty() }?.joinToString(resources.getString(R.string.connection_separator))
   }
 
-  /** The header actions: one per state, plus "Enter the new address" after a network change (design 9.17). */
+  private fun lastSeen(at: Instant?, extras: ConnectionCardExtras, resources: Resources): List<String> = listOfNotNull(
+    at?.let { seen -> extras.now?.let { resources.getString(R.string.connection_last_seen, ago(seen, it, resources)) } },
+    resources.getString(R.string.connection_work_offline),
+  )
+
+  /** How the computer reached this phone: when it changes, only this word does (docs/phone-link.md 8). */
+  private fun way(over: LinkWay): Int = when (over) {
+    LinkWay.USB -> R.string.connection_over_usb
+    LinkWay.WIFI -> R.string.connection_over_wifi
+    LinkWay.AWAY -> R.string.connection_over_away
+  }
+
+  /** The header actions: at most one per state (design 9.17). */
   fun actions(status: ComputerStatus, sync: SyncState): List<ConnectionAction> = when (status) {
     ComputerStatus.NotConnected -> listOf(ConnectionAction.CONNECT)
     is ComputerStatus.Connected -> if (sync is SyncState.Active) emptyList() else listOf(ConnectionAction.SYNC_NOW)
-    is ComputerStatus.NotReachable ->
-      listOf(ConnectionAction.WHY) + if (status.addressMayHaveChanged) listOf(ConnectionAction.NEW_ADDRESS) else emptyList()
+    is ComputerStatus.Waiting, is ComputerStatus.NotReachable -> listOf(ConnectionAction.WHY)
     is ComputerStatus.DifferentComputer -> listOf(ConnectionAction.DETAILS)
     ComputerStatus.ConnectAgain -> listOf(ConnectionAction.CONNECT_AGAIN)
     ComputerStatus.ComputerTooOld, ComputerStatus.AppTooOld -> listOf(ConnectionAction.WHY)
@@ -301,7 +312,7 @@ object ConnectionStatusCardCopy {
     ComputerStatus.NotOnWifi -> PhonoIcons.ConnNotOnWifi
     ComputerStatus.Looking, ComputerStatus.Checking -> PhonoIcons.ConnChecking
     is ComputerStatus.Connected -> PhonoIcons.ConnConnected
-    is ComputerStatus.NotReachable -> PhonoIcons.ConnUnreachable
+    is ComputerStatus.Waiting, is ComputerStatus.NotReachable -> PhonoIcons.ConnUnreachable
     is ComputerStatus.DifferentComputer -> PhonoIcons.ConnDifferent
     ComputerStatus.ConnectAgain -> PhonoIcons.ConnConnectAgain
     ComputerStatus.ComputerTooOld, ComputerStatus.AppTooOld -> PhonoIcons.ConnUpdate

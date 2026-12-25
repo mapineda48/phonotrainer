@@ -46,10 +46,10 @@ import com.mapineda48.phonotrainer.core.ui.component.ClipCardTags
 import com.mapineda48.phonotrainer.core.ui.component.QuestionTags
 import com.mapineda48.phonotrainer.e2e.PhonoRobot
 import com.mapineda48.phonotrainer.e2e.connect.ConnectRobot
-import com.mapineda48.phonotrainer.e2e.di.FakeDiscovery
 import com.mapineda48.phonotrainer.e2e.lesson.LessonRobot
 import com.mapineda48.phonotrainer.e2e.practice.PracticeRobot
 import com.mapineda48.phonotrainer.e2e.requests.RequestsRobot
+import com.mapineda48.phonotrainer.e2e.support.LinkDesk
 import com.mapineda48.phonotrainer.e2e.support.TestSeeder
 import com.mapineda48.phonotrainer.e2e.watch.WatchRobot
 import com.mapineda48.phonotrainer.feature.connect.ConnectTags
@@ -106,7 +106,7 @@ class SeededSweepTest {
 
   @Inject lateinit var sync: SyncController
 
-  @Inject lateinit var discovery: FakeDiscovery
+  @Inject lateinit var desk: LinkDesk
 
   private val phono = PhonoRobot(compose)
   private val sweep = SweepRobot(compose, phono)
@@ -373,12 +373,10 @@ class SeededSweepTest {
     sweep.reveal(ConnectTags.DETAILS_FACTS)
     sweep.audit("Connection details, paired")
 
-    listOf(ConnectMode.CONNECT_AGAIN, ConnectMode.NEW_ADDRESS).forEach { mode ->
-      phono.resetStacks()
-      show(ConnectKey(mode))
-      val found = sweep.awaitConnectSearch(mode)
-      sweep.audit("Connect to your computer ($mode), paired, $found")
-    }
+    phono.resetStacks()
+    show(ConnectKey(ConnectMode.CONNECT_AGAIN))
+    sweep.waitForTag(ConnectTags.PAIRED)
+    sweep.audit("Connect to your computer, paired")
     sweep.assertClean()
   }
 
@@ -410,8 +408,8 @@ class SeededSweepTest {
   }
 
   /**
-   * Connect's pairing states (spec F-02) against the fake computer: no computer answered, a typed address found, a code
-   * that did not match, and connected.
+   * Connect's steps (docs/phone-link.md 4.2) with a computer that calls: waiting for it, the digits, a no and what it
+   * may mean, and connected.
    */
   @Test
   @Sweeps(ConnectKey::class)
@@ -419,23 +417,23 @@ class SeededSweepTest {
     start()
     phono.launch()
     val connect = ConnectRobot(compose, phono)
-    val computer = seeder.computer
-    discovery.computerAnswers = false
     show(ConnectKey(ConnectMode.FROM_HOME))
-    connect.waitForWords(ConnectTags.NOTHING_FOUND, sweep.words(ConnectR.string.connect_none_title), timeoutMs = ConnectRobot.SEARCH_TIMEOUT_MS)
-    sweep.audit("Connect, no computer answered")
+    connect.enterCodeAndConnect(NOBODYS_CODE)
+    sweep.waitForTag(ConnectTags.LISTENING)
+    sweep.audit("Connect, waiting for the computer")
+    connect.tapIn(ConnectTags.CANCEL)
 
-    connect.checkAddress(computer.address)
-    connect.waitForWords(ConnectTags.ADDRESS_RESULT, sweep.words(ConnectR.string.connect_address_found, computer.name))
-    sweep.audit("Connect, a typed address found")
+    connect.enterCodeAndConnect(desk.connectAPhone().typed)
+    connect.waitForDigits()
+    sweep.audit("Connect, the digits of a typed code")
+    connect.tapIn(ConnectTags.DIFFERENT)
+    connect.waitForWords(ConnectTags.FAILED, sweep.words(ConnectR.string.connect_failed_digits))
+    sweep.audit("Connect, the digits were not the same")
+    connect.tapIn(ConnectTags.NEW_CODE)
 
-    val code = computer.newPairingCode()
-    val wrong = ((code.toInt() + 1) % CODE_SPACE).toString().padStart(CODE_LENGTH, '0')
-    connect.enterCodeAndConnect(wrong)
-    connect.waitForWords(ConnectTags.CODE_ERROR, sweep.words(ConnectR.string.connect_error_invalid))
-    sweep.audit("Connect, a code that did not match")
-
-    connect.enterCodeAndConnect(computer.newPairingCode())
+    connect.enterCodeAndConnect(desk.connectAPhone().typed)
+    connect.waitForDigits()
+    connect.tapIn(ConnectTags.SAME)
     connect.waitForSuccess()
     sweep.audit("Connect, connected")
     sweep.assertClean()
@@ -530,8 +528,9 @@ class SeededSweepTest {
     const val FLAPPING = "flapping"
 
     /** Pairing codes are six digits (spec F-02). */
-    const val CODE_LENGTH = 6
-    const val CODE_SPACE = 1_000_000
+
+    /** Sixteen characters that no computer shows. */
+    const val NOBODYS_CODE = "ABCDEFGHIJKLMNOP"
 
     /** WP-12's rules-3 clip data: palatalization across a boundary, flapping, a contraction, a low-confidence word. */
     val RULES_3 = FixtureClips.of(AnalysisFixtures.Variant.RULES_3)

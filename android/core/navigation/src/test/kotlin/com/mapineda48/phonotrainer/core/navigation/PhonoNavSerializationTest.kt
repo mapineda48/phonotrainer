@@ -38,7 +38,7 @@ class PhonoNavSerializationTest {
     RequestsKey,
     RequestDetailKey(RequestId("5a0c4c5e-0b6e-4bd6-9f53-1f1b0bbf7c11")),
     AddClipKey(AddClipStart.PASTE),
-    ConnectKey(ConnectMode.NEW_ADDRESS),
+    ConnectKey(ConnectMode.CONNECT_AGAIN),
     ConnectionDetailsKey,
     PhenomenonKey(ChangeLabel("glottal_stop")),
     IpaChartKey(symbol = "ɾ"),

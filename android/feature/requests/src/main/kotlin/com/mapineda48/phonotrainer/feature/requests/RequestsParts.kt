@@ -39,6 +39,7 @@ internal fun connectionWords(status: ComputerStatus): String = when (status) {
   ComputerStatus.Looking -> stringResource(R.string.requests_line_looking)
   ComputerStatus.Checking -> stringResource(R.string.requests_line_checking)
   is ComputerStatus.Connected -> stringResource(R.string.requests_line_connected, status.name)
+  is ComputerStatus.Waiting -> stringResource(R.string.requests_line_waiting, status.name)
   is ComputerStatus.NotReachable -> stringResource(R.string.requests_line_unreachable)
   is ComputerStatus.DifferentComputer -> stringResource(R.string.requests_line_different)
   ComputerStatus.ConnectAgain -> stringResource(R.string.requests_line_connect_again)
@@ -54,7 +55,7 @@ internal fun connectionIcon(status: ComputerStatus): Int = when (status) {
   ComputerStatus.NotOnWifi -> PhonoIcons.ConnNotOnWifi
   ComputerStatus.Looking, ComputerStatus.Checking -> PhonoIcons.ConnChecking
   is ComputerStatus.Connected -> PhonoIcons.ConnConnected
-  is ComputerStatus.NotReachable -> PhonoIcons.ConnUnreachable
+  is ComputerStatus.Waiting, is ComputerStatus.NotReachable -> PhonoIcons.ConnUnreachable
   is ComputerStatus.DifferentComputer -> PhonoIcons.ConnDifferent
   ComputerStatus.ConnectAgain -> PhonoIcons.ConnConnectAgain
   ComputerStatus.ComputerTooOld, ComputerStatus.AppTooOld -> PhonoIcons.ConnUpdate

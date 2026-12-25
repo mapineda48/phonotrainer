@@ -24,7 +24,6 @@ import com.mapineda48.phonotrainer.core.domain.model.EndOfShort
 import com.mapineda48.phonotrainer.core.domain.model.FeedMode
 import com.mapineda48.phonotrainer.core.domain.model.FeedPosition
 import com.mapineda48.phonotrainer.core.domain.model.FeedSequence
-import com.mapineda48.phonotrainer.core.domain.model.HostPort
 import com.mapineda48.phonotrainer.core.domain.model.JobId
 import com.mapineda48.phonotrainer.core.domain.model.LibraryId
 import com.mapineda48.phonotrainer.core.domain.model.LoopMode
@@ -904,7 +903,6 @@ class WatchViewModelTest {
     name = "Desk",
     deviceId = DeviceId("device"),
     deviceName = "Test phone",
-    address = HostPort("192.0.2.10", 8765),
     libraryId = LibraryId("library"),
     pairedAt = Instant.EPOCH,
     lastSeen = null,

@@ -109,3 +109,12 @@ interface LinkSessions {
   /** Ends the current session: the computer was forgotten, or its transport was switched off. */
   fun close()
 }
+
+/**
+ * The session that may carry requests: [LinkSessions.current], unless it is over USB and the person has not agreed to
+ * synchronize that way (docs/phone-link.md 5.4). The phone is the only side that makes requests, so whoever makes them
+ * keeps the person's answer by asking here and not there.
+ */
+interface UsableLink {
+  val session: StateFlow<LinkSession?>
+}

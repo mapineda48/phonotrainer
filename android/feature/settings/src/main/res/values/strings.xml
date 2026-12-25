@@ -98,11 +98,9 @@
     <string name="computer_check_body">Ask your computer again whether it is there.</string>
     <string name="computer_checking">Checking your computer…</string>
     <string name="computer_details">Connection details</string>
-    <string name="computer_details_body">Addresses, the last check in words and what to send if something goes wrong.</string>
-    <string name="computer_new_address">Enter the new address</string>
-    <string name="computer_new_address_body">If your computer joined another network, type the address it shows.</string>
+    <string name="computer_details_body">How the connection is, what to check and what to send if something goes wrong.</string>
     <string name="computer_connect_again">Connect again</string>
-    <string name="computer_connect_again_body">If your computer asks this phone for a new code.</string>
+    <string name="computer_connect_again_body">With a new code from your computer. Your clips and requests stay as they are.</string>
     <string name="computer_forget">Forget this computer…</string>
     <string name="computer_forget_title">Forget this computer?</string>
     <string name="computer_forget_body">This phone stops talking to %1$s. Your clips stay on this phone; requests waiting here stay too. Requests %1$s already accepted will no longer be followed here.</string>

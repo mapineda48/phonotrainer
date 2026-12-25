@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
 
 /**
  * Settings > Your computer (spec F-22 "Your computer", D-60, F-22-AC3; design 9.17, 9.23, render `31` specimen 4):
- * the status card and the facts, the four ways on, "Forget this computer…" and its confirmation (title, F-22's body,
+ * the status card and the facts, the ways on, "Forget this computer…" and its confirmation (title, F-22's body,
  * "Cancel" first and focused, "Forget this computer"), and the not-connected, forgotten and refused states.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -41,7 +41,6 @@ class YourComputerScreenTest {
     onCard = { calls += "card:$it" },
     onCheckNow = { calls += "check" },
     onDetails = { calls += "details" },
-    onNewAddress = { calls += "newAddress" },
     onConnectAgain = { calls += "connectAgain" },
     onForget = { calls += "forget" },
     onConnect = { calls += "connect" },
@@ -56,9 +55,9 @@ class YourComputerScreenTest {
       assertThat(facts).contains("Last seen 2 min ago")
       assertThat(facts).contains("Last synced 10 min ago")
       assertThat(facts).contains("This phone's name Galaxy phone")
-      assertThat(compose.textsOf(SettingsTags.COMPUTER_CHECK)).contains("Ask your computer again whether it is there.")
+      // The computer is the one that calls: there is nothing to ask it (docs/phone-link.md 6.1).
+      compose.onNodeWithTag(SettingsTags.COMPUTER_CHECK).assertDoesNotExist()
       assertThat(compose.textsOf(SettingsTags.COMPUTER_DETAILS)).contains("Connection details")
-      assertThat(compose.textsOf(SettingsTags.COMPUTER_NEW_ADDRESS)).contains("Enter the new address")
       assertThat(compose.textsOf(SettingsTags.COMPUTER_CONNECT_AGAIN)).contains("Connect again")
       assertThat(compose.textsOf(SettingsTags.COMPUTER_FORGET)).contains("Forget this computer…")
     }
@@ -66,12 +65,12 @@ class YourComputerScreenTest {
 
   @Test
   fun eachWayOnCallsItsAction() {
-    screen.setContent { YourComputerScreen(SettingsSamples.connected, actions) }
+    screen.setContent { YourComputerScreen(SettingsSamples.outdated, actions) }
+    assertThat(compose.textsOf(SettingsTags.COMPUTER_CHECK)).contains("Ask your computer again whether it is there.")
     compose.onNodeWithTag(SettingsTags.COMPUTER_CHECK).performClick()
     compose.onNodeWithTag(SettingsTags.COMPUTER_DETAILS).performClick()
-    compose.onNodeWithTag(SettingsTags.COMPUTER_NEW_ADDRESS).performClick()
     compose.onNodeWithTag(SettingsTags.COMPUTER_CONNECT_AGAIN).performClick()
-    assertThat(calls).containsExactly("check", "details", "newAddress", "connectAgain").inOrder()
+    assertThat(calls).containsExactly("check", "details", "connectAgain").inOrder()
   }
 
   @Test

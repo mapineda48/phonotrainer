@@ -1,111 +1,106 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Strings of :feature:connect: Connect to your computer (spec F-02, design 10.2 P-06) and Connection details (spec
-     7.5 "Why?", F-22 "Connection details", design 10.2 P-07). The two terminal commands are product strings
-     (server-contract 2.2): they never carry an address. -->
+<!-- Strings of :feature:connect: Connect to your computer (docs/phone-link.md 4, design 10.2 P-06) and Connection
+     details (spec 7.5 "Why?", F-22 "Connection details", design 10.2 P-07). -->
 <resources>
     <string name="connect_back">Back</string>
 
     <!-- Connect to your computer (P-06). -->
     <string name="connect_title">Connect to your computer</string>
-    <string name="connect_lede">Your computer analyzes the clips; this phone keeps them and teaches with them. Connect once, on your home Wi-Fi.</string>
-    <string name="connect_again_lede">Your computer no longer recognizes this phone. Ask it for a new code and connect again: your clips and requests stay as they are.</string>
-    <string name="connect_new_address_title">Enter the new address</string>
-    <string name="connect_new_address_lede">Your computer prints its address and port when PhonoTrainer starts. This phone accepts the new address only if the computer there proves it is %1$s.</string>
-    <string name="connect_new_address_lede_unnamed">Your computer prints its address and port when PhonoTrainer starts. This phone accepts the new address only if the computer there proves it is the one it is connected to.</string>
+    <string name="connect_lede">Your computer analyzes the clips; this phone keeps them and teaches with them. You connect them once.</string>
+    <string name="connect_again_lede">Ask your computer for a new code and connect again: your clips and requests stay as they are.</string>
+    <string name="connect_outdated">PhonoTrainer on your computer is a new application, and this phone has to connect to it again, once. Your clips stay on this phone, and go on with the new one if it has the same library.</string>
+    <string name="connect_replaces">This phone is connected to %1$s. The computer you connect now takes its place.</string>
 
-    <!-- The instruction card for the computer side (F-02 behaviour 2). -->
+    <!-- What to do on the computer. "Phone" and "Connect a phone" are the names of a page and a button there. -->
     <string name="connect_steps_title">On your computer</string>
-    <string name="connect_step_1">On your computer, start PhonoTrainer with phone access on.</string>
-    <string name="connect_step_2">In a terminal on your computer, ask PhonoTrainer for a pairing code. It shows a 6-digit code and its address.</string>
-    <string name="connect_step_3">Pick your computer below and enter the code.</string>
-    <string name="connect_command_start" translatable="false">phonotrainer ui --phone-access</string>
-    <string name="connect_command_pair" translatable="false">phonotrainer phone pair</string>
-    <string name="connect_command_phone_on" translatable="false">phonotrainer phone on</string>
-    <string name="connect_copy">Copy</string>
-    <string name="connect_copy_command">Copy the command %1$s</string>
-    <string name="connect_copied">Copied</string>
+    <string name="connect_step_1">Open PhonoTrainer.</string>
+    <string name="connect_step_2">Open the “Phone” page and press “Connect a phone”. It shows a code for two minutes.</string>
+    <string name="connect_step_3">Type here the 16 letters and numbers it shows.</string>
 
-    <!-- Search (F-02 behaviour 3 and States). -->
-    <string name="connect_looking">Looking for your computer…</string>
-    <string name="connect_found_title">Computers on this Wi-Fi</string>
-    <string name="connect_search_again">Search again</string>
-    <string name="connect_enter_address">Enter the address instead</string>
-    <string name="connect_conflict">Two computers answered with the same name. If you aren\'t sure which one is yours, enter the address shown on your computer instead.</string>
-    <string name="connect_row_version">PhonoTrainer, phone API %1$d</string>
-    <string name="connect_row_ready">Ready to connect</string>
-    <string name="connect_row_paired">The computer this phone is connected to</string>
-    <string name="connect_row_too_old">Needs a newer PhonoTrainer on your computer</string>
-    <string name="connect_row_phone_access_off">Phone access isn\'t on there for this network</string>
-    <string name="connect_row_other_computer">This phone is connected to %1$s. Forget it first in Settings to connect to another computer.</string>
-    <string name="connect_row_other_computer_unnamed">This phone is connected to another computer. Forget it first in Settings to connect to this one.</string>
-    <string name="connect_row_typed">At the address you entered</string>
-
-    <!-- Nothing found (F-02 States "Empty", render `21`). -->
-    <string name="connect_none_title">No computer answered.</string>
-    <string name="connect_none_body">This phone looked on your Wi-Fi for 10 seconds and heard nothing back.</string>
-    <string name="connect_check_phone_access">Is PhonoTrainer running with phone access on? If your computer joined a new network, run %1$s there.</string>
-    <string name="connect_check_same_wifi">Are this phone and your computer on the same Wi-Fi?</string>
-    <string name="connect_check_routers">Some routers keep devices apart (guest networks).</string>
-    <string name="connect_check_vpn">Is a VPN on? Turn it off at home: it can hide your computer.</string>
-
-    <!-- Not on Wi-Fi (F-02 States "Offline"). -->
-    <string name="connect_not_on_wifi">Connect to your home Wi-Fi first. Your computer is reachable only there.</string>
-    <string name="connect_open_wifi">Open Wi-Fi settings</string>
-
-    <!-- "Enter the address instead" (F-02 behaviour 4). -->
-    <string name="connect_address_label">Computer address and port</string>
-    <string name="connect_address_placeholder">As shown on your computer</string>
-    <string name="connect_address_check">Check</string>
-    <string name="connect_address_checking">Asking that address who it is…</string>
-    <string name="connect_address_invalid">That isn\'t an address and port. Type them exactly as your computer shows them.</string>
-    <string name="connect_address_phone_access_off">That address answered, but phone access isn\'t on there for this network. On your computer, run %1$s, then try again.</string>
-    <string name="connect_address_too_old">Needs a newer PhonoTrainer on your computer</string>
-    <string name="connect_address_not_phonotrainer">Something answered at that address, but it isn\'t PhonoTrainer. Check the address and port on your computer.</string>
-    <string name="connect_address_no_answer">Nothing answered at that address. Check the address and port, and that this phone is on the same Wi-Fi as your computer.</string>
-    <string name="connect_address_not_private">That isn\'t an address on a home network. Enter the address your computer shows for this Wi-Fi.</string>
-    <string name="connect_address_different">A different computer answered at this address.</string>
-    <string name="connect_address_found">Found %1$s. Enter the code shown on your computer.</string>
-
-    <!-- The code (F-02 behaviour 5 and the error rows of States). -->
-    <string name="connect_code_title">Enter the code shown on your computer</string>
-    <string name="connect_code_label">Pairing code, 6 digits</string>
-    <string name="connect_code_progress">%1$d of 6 digits</string>
-    <string name="connect_code_for">Connecting to %1$s</string>
+    <!-- The code and the phone's name. -->
+    <string name="connect_code_title">The code on your computer</string>
+    <string name="connect_code_label">Code shown on your computer, 16 letters and numbers</string>
+    <string name="connect_code_hint">You don\'t need to type the dashes.</string>
     <string name="connect_name_label">Name of this phone on your computer</string>
     <string name="connect_default_phone_name">Android phone</string>
     <string name="connect_name_hint">Your computer lists this phone under this name.</string>
     <string name="connect_connect">Connect</string>
-    <string name="connect_error_invalid">That code didn\'t match. Check the code on your computer.</string>
-    <string name="connect_error_expired">That code has expired. Your computer can show a new one.</string>
-    <string name="connect_error_locked">Too many tries. Ask your computer for a new code.</string>
-    <plurals name="connect_error_rate_limited">
-        <item quantity="one">Too many tries right now. Try again in %1$d second.</item>
-        <item quantity="other">Too many tries right now. Try again in %1$d seconds.</item>
-    </plurals>
-    <string name="connect_error_rate_limited_unknown">Too many tries right now. Wait a moment, then try again.</string>
-    <string name="connect_error_app_too_old">Your computer needs a newer version of this app. Update this app, then connect again.</string>
-    <string name="connect_error_phone_access_off">Your computer answered, but phone access isn\'t on there for this network. On your computer, run %1$s, then try again.</string>
-    <string name="connect_error_different">A different computer answered at this address. Pick your computer again, or enter its address.</string>
-    <string name="connect_error_not_reachable">Your computer didn\'t answer. Check that it\'s on and on the same Wi-Fi, then try again.</string>
-    <string name="connect_error_not_on_wifi">Connect to your home Wi-Fi first. Your computer is reachable only there.</string>
-    <string name="connect_error_computer_too_old">Needs a newer PhonoTrainer on your computer</string>
-    <string name="connect_error_failed">Your computer couldn\'t connect this phone. Ask it for a new code, then try again.</string>
+    <string name="connect_cancel">Cancel</string>
 
-    <!-- Success (F-02 behaviour 6) and the new address (F-02-AC6). -->
+    <!-- Waiting for the computer to call. The phone cannot know why it does not. -->
+    <string name="connect_listening_title">Waiting for your computer…</string>
+    <string name="connect_listening_body">Your computer looks for this phone while it shows the code. It takes a few seconds. If it takes longer:</string>
+    <string name="connect_check_open">Is PhonoTrainer open on your computer, still showing the code?</string>
+    <string name="connect_check_code">Is the code you typed the one it shows now?</string>
+    <string name="connect_check_reach">Are this phone and your computer on the same Wi-Fi? Or connect them with the USB cable and turn on USB tethering on this phone.</string>
+    <string name="connect_check_app">Is PhonoTrainer open there?</string>
+    <string name="connect_checking_title">Checking your computer…</string>
+    <string name="connect_checking_body">Something answered. This phone is making sure that it knows your code.</string>
+
+    <!-- The six digits. -->
+    <string name="connect_digits_title">Does your computer show the same number?</string>
+    <string name="connect_digits_ask">Look at your computer. If it shows another number, or none, say no: somebody else may have answered.</string>
+    <string name="connect_digits_said_yes">Now confirm on your computer.</string>
+    <string name="connect_digits_there">If it does, confirm on your computer. If it shows another number, cancel.</string>
+    <string name="connect_digits_usb">You are connected by USB. By confirming you also let this phone synchronize with this computer over USB.</string>
+    <string name="connect_digits_yes">Yes, it\'s the same</string>
+    <string name="connect_digits_no">No</string>
+
+    <!-- Success. -->
     <string name="connect_success_title">Connected to %1$s</string>
-    <string name="connect_success_body">Clips on your computer start coming to this phone now. Requests waiting here are being sent.</string>
+    <string name="connect_success_body">Your clips come to this phone, and your requests go to your computer, whenever it reaches this phone: over Wi-Fi or USB.</string>
     <string name="connect_success_home">Go to Home</string>
-    <string name="connect_new_address_done">This phone uses the new address from now on. Nothing else changed.</string>
-    <string name="connect_done">Done</string>
+
+    <!-- Nothing was connected: why, and what to do. connect_failed_new_code follows when the code is of no more use. -->
+    <string name="connect_failed_new_code">Press “Connect a phone” on your computer for a new code.</string>
+    <string name="connect_failed_not_a_code">That isn\'t a code</string>
+    <string name="connect_failed_not_a_code_body">It has 16 letters and numbers, in groups of four.</string>
+    <string name="connect_failed_wrong_code">That code didn\'t match</string>
+    <string name="connect_failed_wrong_code_body">What answered doesn\'t have the code you entered.</string>
+    <string name="connect_failed_used">This code was already used</string>
+    <string name="connect_failed_used_body">Each code serves once. If your computer shows a phone that isn\'t yours, cancel it there.</string>
+    <string name="connect_failed_expired">This code has expired</string>
+    <string name="connect_failed_expired_body">A code lasts two minutes.</string>
+    <string name="connect_failed_locked">Too many tries with this code</string>
+    <string name="connect_failed_locked_body">Your computer doesn\'t accept it any more.</string>
+    <string name="connect_failed_not_confirmed">Your computer didn\'t confirm</string>
+    <string name="connect_failed_not_confirmed_body">Somebody has to say there that both numbers are the same.</string>
+    <string name="connect_failed_digits">Nothing was connected</string>
+    <string name="connect_failed_digits_body">If your computer showed another number, or none, somebody else may have seen your code and answered in its place. Keep the next one out of sight.</string>
+    <string name="connect_failed_no_answer">Nothing was connected</string>
+    <string name="connect_failed_no_answer_body">This phone waited a minute for you to say whether the numbers were the same.</string>
+    <string name="connect_failed_another">Another computer answered</string>
+    <string name="connect_failed_another_body">It isn\'t the one that shows your code.</string>
+    <string name="connect_failed_silence">Your computer didn\'t call this phone</string>
+    <string name="connect_failed_silence_body">Check these, then try again:</string>
+    <string name="connect_failed_cut">The connection was cut</string>
+    <string name="connect_failed_cut_body">Check the Wi-Fi or the cable.</string>
+    <string name="connect_failed_incompatible">This phone and your computer don\'t understand each other</string>
+    <string name="connect_failed_incompatible_body">Update PhonoTrainer on both.</string>
+    <string name="connect_failed_computer">Something went wrong on your computer</string>
+    <string name="connect_failed_computer_body">Try again. If it happens again, restart PhonoTrainer there.</string>
+    <string name="connect_failed_phone">Something went wrong on this phone</string>
+    <string name="connect_failed_phone_body">Check that it has free space, close this app and open it again.</string>
+    <string name="connect_try_again">Try again</string>
+    <string name="connect_change_code">Change the code</string>
+    <string name="connect_new_code">Type the new code</string>
 
     <!-- First run (F-01 behaviour 2). -->
     <string name="connect_not_now">Not now</string>
     <string name="connect_not_now_body">You can connect later from Home.</string>
 
+    <!-- What to check with a computer paired with the old application, on Connection details; the command is a product
+         string (server-contract 2.2). -->
+    <string name="connect_command_phone_on" translatable="false">phonotrainer phone on</string>
+    <string name="connect_check_phone_access">Is PhonoTrainer running with phone access on? If your computer joined a new network, run %1$s there.</string>
+    <string name="connect_check_routers">Some routers keep devices apart (guest networks).</string>
+    <string name="connect_check_vpn">Is a VPN on? Turn it off at home: it can hide your computer.</string>
+
     <!-- Connection details (P-07). -->
     <string name="details_title">Connection details</string>
     <string name="details_lede">What this phone knows about your computer, and what to check when it isn\'t reachable.</string>
     <string name="details_why_title">If your computer isn\'t reachable</string>
+    <string name="details_why_waiting_title">While this phone waits for your computer</string>
     <string name="details_check_awake">Is your computer awake?</string>
     <string name="details_check_same_wifi">Is this phone on the same Wi-Fi?</string>
     <string name="details_last_probe_title">Last check</string>
@@ -160,6 +155,7 @@
     <string name="diag_status_looking">looking for the computer</string>
     <string name="diag_status_checking">checking the computer</string>
     <string name="diag_status_connected">connected</string>
+    <string name="diag_status_waiting">waiting for the computer to call</string>
     <string name="diag_status_not_reachable">not reachable</string>
     <string name="diag_status_different">a different computer answered</string>
     <string name="diag_status_connect_again">the computer no longer recognizes this phone</string>

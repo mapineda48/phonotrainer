@@ -47,7 +47,6 @@ class HomeRoutesTest {
   fun theStatusCardsControlsLeadToTheirScreens() {
     assertThat(HomeDestinations.connection(ConnectionAction.CONNECT)).isEqualTo(ConnectKey(ConnectMode.FROM_HOME))
     assertThat(HomeDestinations.connection(ConnectionAction.CONNECT_AGAIN)).isEqualTo(ConnectKey(ConnectMode.CONNECT_AGAIN))
-    assertThat(HomeDestinations.connection(ConnectionAction.NEW_ADDRESS)).isEqualTo(ConnectKey(ConnectMode.NEW_ADDRESS))
     assertThat(HomeDestinations.connection(ConnectionAction.WHY)).isEqualTo(ConnectionDetailsKey)
     assertThat(HomeDestinations.connection(ConnectionAction.DETAILS)).isEqualTo(ConnectionDetailsKey)
     assertThat(HomeDestinations.connection(ConnectionAction.SEE_REQUESTS)).isEqualTo(RequestsKey)

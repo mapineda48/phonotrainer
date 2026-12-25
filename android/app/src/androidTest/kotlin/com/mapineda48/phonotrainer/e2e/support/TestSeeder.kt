@@ -1,21 +1,25 @@
 package com.mapineda48.phonotrainer.e2e.support
 
+import com.mapineda48.phonotrainer.core.datastore.pairing.PairingStore
 import com.mapineda48.phonotrainer.core.domain.api.ClipContentRepository
 import com.mapineda48.phonotrainer.core.domain.api.ClipRepository
+import com.mapineda48.phonotrainer.core.domain.api.Clock
 import com.mapineda48.phonotrainer.core.domain.api.ComputerStatusRepository
-import com.mapineda48.phonotrainer.core.domain.api.PairingRepository
 import com.mapineda48.phonotrainer.core.domain.api.ProgressRepository
 import com.mapineda48.phonotrainer.core.domain.api.ShortRepository
 import com.mapineda48.phonotrainer.core.domain.api.SyncController
 import com.mapineda48.phonotrainer.core.domain.model.ClipAvailability
 import com.mapineda48.phonotrainer.core.domain.model.ClipQuery
 import com.mapineda48.phonotrainer.core.domain.model.ClipSummary
+import com.mapineda48.phonotrainer.core.domain.model.ComputerStatus
 import com.mapineda48.phonotrainer.core.domain.model.JobId
-import com.mapineda48.phonotrainer.core.domain.model.PairResult
 import com.mapineda48.phonotrainer.core.domain.model.PairedComputer
-import com.mapineda48.phonotrainer.core.domain.model.PairingTarget
 import com.mapineda48.phonotrainer.core.domain.model.ShortInfo
 import com.mapineda48.phonotrainer.core.domain.model.SyncReason
+import com.mapineda48.phonotrainer.core.network.api.AllowedPeers
+import com.mapineda48.phonotrainer.core.network.api.ApiResult
+import com.mapineda48.phonotrainer.core.network.api.ComputerClient
+import com.mapineda48.phonotrainer.core.network.api.PairRequest
 import com.mapineda48.phonotrainer.core.testing.computer.ClipContent
 import com.mapineda48.phonotrainer.core.testing.computer.ClipContentProvider
 import com.mapineda48.phonotrainer.core.testing.computer.FakeComputer
@@ -33,14 +37,13 @@ import kotlinx.coroutines.withTimeout
 
 /**
  * Starts an end-to-end test from a library **seeded through the real stack** (architecture 21.5; work-plan 2.4): the
- * clips are created on this test's [FakeComputer], the phone pairs with it through the real `PairingRepository` (the
- * manual address, as a learner would type it), and a real sync pass brings them to the phone, where the real indexer
+ * clips are created on this test's [FakeComputer], the phone is paired with it as the old application
+ * did ([pair]), and a real sync pass brings them to the phone, where the real indexer
  * cuts them into shorts; nothing is written into the phone's databases or files behind the app's back.
  *
  * [seedLibrary] serves each clip's default content (the fake computer's `mk_analysis`); [seedAudioClip] serves a clip
  * data of the test's choosing (one of WP-12's fixtures) with audio as long as the clip, for tests that play it, and
- * [addDialogue] brings that clip's dialogue track later. Against stubs pairing answers "offline" and [pair] fails,
- * saying so; [workDriver] runs whatever the stack scheduled.
+ * [addDialogue] brings that clip's dialogue track later. [workDriver] runs whatever the stack scheduled.
  *
  * ```
  * @Inject lateinit var seeder: TestSeeder
@@ -52,7 +55,10 @@ import kotlinx.coroutines.withTimeout
 class TestSeeder @Inject constructor(
   val computer: FakeComputer,
   val workDriver: WorkDriver,
-  private val pairing: PairingRepository,
+  private val client: ComputerClient,
+  private val peers: AllowedPeers,
+  private val store: PairingStore,
+  private val clock: Clock,
   private val status: ComputerStatusRepository,
   private val sync: SyncController,
   private val clips: ClipRepository,
@@ -63,16 +69,27 @@ class TestSeeder @Inject constructor(
   /** What each clip of [seedAudioClip] serves, so [addDialogue] can add its dialogue track to the same files. */
   private val served = ConcurrentHashMap<JobId, ClipContent>()
 
-  /** Pairs this phone with the fake computer through the real stack; fails with the stack's answer otherwise. */
+  /**
+   * Pairs this phone with the fake computer as the old application did, through the real client and the real store: the
+   * way of the pairings that synchronization still runs on (docs/phone-link.md 3.6). A learner cannot do it any more;
+   * the pairing of today is `LinkDesk`'s. Returns once the phone is connected.
+   */
   suspend fun pair(deviceName: String = DEVICE_NAME): PairedComputer {
-    val code = computer.newPairingCode()
-    val target = PairingTarget(computer.address, computer.serverId, computer.name)
-    val result = pairing.pair(target, code, deviceName)
-    check(result is PairResult.Paired) {
-      "Pairing with the fake computer through ${pairing.javaClass.simpleName} answered $result; TestSeeder needs the " +
-        "real :core:connectivity and :core:network (WP-07, WP-05b) in this baseline"
-    }
-    return result.computer
+    val request = PairRequest(
+      code = computer.newPairingCode(),
+      deviceName = deviceName,
+      appVersion = APP_VERSION,
+      appVersionName = "test",
+      previousDeviceId = null,
+      previousTokenProof = null,
+    )
+    val answer = peers.withCandidate(computer.address) { client.pair(computer.address, request) }
+    check(answer is ApiResult.Ok) { "Pairing with the fake computer through ${client.javaClass.simpleName} answered $answer" }
+    val now = clock.now()
+    store.save(answer.value, computer.address, deviceName, now, answer.value.serverTime - now.epochSecond)
+    withTimeout(CONNECT_TIMEOUT) { status.status.first { it is ComputerStatus.Connected } }
+    sync.syncNow(SyncReason.PAIRED)
+    return checkNotNull(status.paired.value) { "the phone is connected to a computer it is not paired with" }
   }
 
   /** Finished clips on the computer (one per title, video unless [video] is false); returns their ids. */
@@ -206,6 +223,8 @@ class TestSeeder @Inject constructor(
 
   private companion object {
     const val DEVICE_NAME = "Test phone"
+    const val APP_VERSION = 1
+    val CONNECT_TIMEOUT = 15.seconds
     val SYNC_TIMEOUT = 30.seconds
     val POLL = 100.milliseconds
 

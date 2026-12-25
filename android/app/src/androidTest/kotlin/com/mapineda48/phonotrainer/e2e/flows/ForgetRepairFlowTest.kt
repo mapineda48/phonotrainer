@@ -24,7 +24,6 @@ import com.mapineda48.phonotrainer.e2e.connect.ConnectRobot
 import com.mapineda48.phonotrainer.e2e.library.LibraryRobot
 import com.mapineda48.phonotrainer.e2e.settings.SettingsRobot
 import com.mapineda48.phonotrainer.e2e.watch.WatchRobot
-import com.mapineda48.phonotrainer.feature.connect.ConnectTags
 import com.mapineda48.phonotrainer.feature.library.LibraryTags
 import com.mapineda48.phonotrainer.feature.settings.SettingsTags
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -39,7 +38,7 @@ import org.junit.Test
  *
  * Two clips are on this phone. "Forget this computer" in Settings > Your computer revokes this phone on the computer and
  * keeps both clips on this phone, where the Library says they are from a computer this phone forgot. Pairing again with
- * the same computer (its "Connect", the computer found on the Wi-Fi, a new code) gives them back to it: the new
+ * the same computer gives them back to it: the new
  * pairing's sync lists the same jobs, and the clips are that computer's clips again (`ACTIVE`, so its listings update
  * them and delete them when it does), without the forgotten tag in the Library. No clip is doubled, not a byte of them
  * is downloaded again, and they play. Only the computer's address was contacted (X-AC1).
@@ -56,7 +55,6 @@ class ForgetRepairFlowTest : FlowTest() {
     }
     val first = checkNotNull(status.paired.value)
     val settingsRobot = SettingsRobot(compose, phono)
-    val connect = ConnectRobot(compose, phono)
     val library = LibraryRobot(compose, phono)
 
     // Settings > Your computer > "Forget this computer…", confirmed.
@@ -83,18 +81,16 @@ class ForgetRepairFlowTest : FlowTest() {
     phono.back()
     phono.assertShown(YourComputerKey)
 
-    // "Connect" on Your computer, then the computer on this Wi-Fi with a new code.
+    // "Connect" on Your computer opens Connect.
     val connectAction = hasTestTag("${UiTags.EMPTY_ACTION}.0") and hasAnyAncestor(hasTestTag(SettingsTags.COMPUTER_NONE))
     compose.waitUntilAtLeastOneExists(connectAction, PhonoRobot.TIMEOUT_MS)
     compose.onNode(connectAction).performClick()
     compose.waitForIdle()
     phono.assertShown(ConnectKey(ConnectMode.FROM_HOME))
-    val code = computer.newPairingCode()
-    connect.waitForRow(computer.serverId, computer.address)
+    ConnectRobot(compose, phono).waitForConnect()
+    // Behind the page: clips do not travel over the link yet, and this computer speaks the old way.
     val beforeRepair = computer.requests.size
-    connect.enterCodeAndConnect(code)
-    connect.waitForSuccess()
-    val again = checkNotNull(status.paired.value)
+    val again = runBlocking { seeder.pair() }
     assertThat(again.serverId).isEqualTo(first.serverId)
     assertThat(again.deviceId).isNotEqualTo(first.deviceId)
 
@@ -113,7 +109,7 @@ class ForgetRepairFlowTest : FlowTest() {
     assertThat(refetched).isEmpty()
 
     // And they play.
-    connect.tapIn(ConnectTags.SUCCESS_ACTION)
+    phono.resetStacks()
     WatchRobot(compose, phono).openInOrder(ids.first()).waitForPlaying(true)
 
     // The Library lists both as the paired computer's clips: neither row says it is from a computer this phone forgot.

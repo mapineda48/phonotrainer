@@ -110,12 +110,12 @@ class FakeDiscovery @Inject constructor(private val computers: FakeComputerHolde
 
 /** Every fake computer started in this process and not closed yet. */
 object FakeComputers {
-  private val open = CopyOnWriteArrayList<FakeComputer>()
+  private val open = CopyOnWriteArrayList<AutoCloseable>()
 
   /** How many are open right now (a test can assert that the previous test's computer was closed). */
   val openCount: Int get() = open.size
 
-  fun register(computer: FakeComputer) {
+  fun register(computer: AutoCloseable) {
     open += computer
   }
 

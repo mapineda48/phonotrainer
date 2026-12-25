@@ -39,6 +39,7 @@
     <string name="requests_line_looking">Looking for your computer…</string>
     <string name="requests_line_checking">Checking your computer…</string>
     <string name="requests_line_connected">Connected to %1$s</string>
+    <string name="requests_line_waiting">Waiting for %1$s</string>
     <string name="requests_line_unreachable">Your computer isn\'t reachable</string>
     <string name="requests_line_different">A different computer answered</string>
     <string name="requests_line_connect_again">Your computer no longer recognizes this phone</string>

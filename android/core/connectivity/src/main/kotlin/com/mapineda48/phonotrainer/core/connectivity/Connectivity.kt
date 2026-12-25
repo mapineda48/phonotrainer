@@ -1,7 +1,9 @@
 package com.mapineda48.phonotrainer.core.connectivity
 
+import com.mapineda48.phonotrainer.core.domain.model.LinkWay
 import com.mapineda48.phonotrainer.core.domain.model.NetworkKind
 import com.mapineda48.phonotrainer.core.domain.model.NetworkSnapshot
+import com.mapineda48.phonotrainer.core.network.api.TransportKind
 import java.time.Duration
 import kotlinx.coroutines.sync.Mutex
 import javax.inject.Inject
@@ -45,3 +47,11 @@ internal val NetworkSnapshot.onHomeNetwork: Boolean
 internal class ConnectivitySession @Inject constructor() {
   val lock: Mutex = Mutex()
 }
+
+/** The way as the screens say it (docs/phone-link.md 8). */
+internal val TransportKind.linkWay: LinkWay
+  get() = when (this) {
+    TransportKind.USB -> LinkWay.USB
+    TransportKind.WIFI -> LinkWay.WIFI
+    TransportKind.REMOTE -> LinkWay.AWAY
+  }

@@ -24,7 +24,6 @@ import com.mapineda48.phonotrainer.e2e.PhonoRobot
 import com.mapineda48.phonotrainer.e2e.connect.ConnectRobot
 import com.mapineda48.phonotrainer.e2e.home.HomeRobot
 import com.mapineda48.phonotrainer.e2e.watch.WatchRobot
-import com.mapineda48.phonotrainer.feature.connect.ConnectTags
 import com.mapineda48.phonotrainer.feature.home.HomeTags
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.flow.first
@@ -33,10 +32,9 @@ import org.junit.Test
 
 /**
  * pair → first sync → "Start watching", the first-run path (work-plan WP-19 Proof; spec F-01 items 1 to 4, F-01-AC3,
- * F-01-AC4, F-02-AC1, F-02-AC2, F-03-AC1), on the whole real stack and this test's fake computer.
+ * F-01-AC4, F-03-AC1), on the whole real stack and this test's fake computer.
  *
- * A fresh install skips the Welcome to Connect, finds the computer on the Wi-Fi without typing, pairs with the code it
- * shows, and goes Home. Pairing itself starts the first sync, and once its work runs (the test only releases what the
+ * A fresh install skips the Welcome to Connect, is paired, and goes Home. Pairing itself starts the first sync, and once its work runs (the test only releases what the
  * stack enqueued, it asks for no pass) the finished clips are on this phone while the computer is still analyzing
  * another: the learner does not wait for every clip. "Start" opens the Mix at today's set, the short plays, and exactly
  * one coach mark shows, whose "Got it" neither pauses nor skips it. Only the computer's address was contacted (X-AC1).
@@ -66,13 +64,11 @@ class FirstRunFlowTest : FlowTest() {
     connect.skip()
     phono.assertShown(ConnectKey(ConnectMode.FIRST_RUN))
 
-    // F-02-AC1, F-02-AC2: the computer on this Wi-Fi is listed without typing, and its code pairs.
-    val code = computer.newPairingCode()
-    connect.waitForRow(computer.serverId, computer.address)
-    connect.enterCodeAndConnect(code)
-    connect.waitForSuccess()
-    assertThat(status.paired.value?.serverId).isEqualTo(computer.serverId)
-    connect.tapIn(ConnectTags.SUCCESS_ACTION)
+    // Clips do not travel over the link yet, and the computer that sends them speaks the old way: the phone is paired
+    // with it behind the page (`ConnectAreaTest` pairs as a learner does).
+    connect.waitForConnect()
+    runBlocking { seeder.pair() }
+    connect.notNow()
     phono.assertShown(HomeKey)
     home.waitForHome()
     compose.waitUntil(PhonoRobot.TIMEOUT_MS) { status.status.value is ComputerStatus.Connected }

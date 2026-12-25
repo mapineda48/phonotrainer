@@ -20,7 +20,6 @@ class SettingsDestinationsTest {
   @Test
   fun yourComputersWaysOnOpenConnectInTheirModesOrConnectionDetails() {
     assertThat(SettingsDestinations.details).isEqualTo(ConnectionDetailsKey)
-    assertThat(SettingsDestinations.newAddress).isEqualTo(ConnectKey(ConnectMode.NEW_ADDRESS))
     assertThat(SettingsDestinations.connectAgain).isEqualTo(ConnectKey(ConnectMode.CONNECT_AGAIN))
     assertThat(SettingsDestinations.connect).isEqualTo(ConnectKey(ConnectMode.FROM_HOME))
   }
@@ -30,7 +29,6 @@ class SettingsDestinationsTest {
     val expected = mapOf(
       ConnectionAction.CONNECT to ConnectKey(ConnectMode.FROM_HOME),
       ConnectionAction.CONNECT_AGAIN to ConnectKey(ConnectMode.CONNECT_AGAIN),
-      ConnectionAction.NEW_ADDRESS to ConnectKey(ConnectMode.NEW_ADDRESS),
       ConnectionAction.WHY to ConnectionDetailsKey,
       ConnectionAction.DETAILS to ConnectionDetailsKey,
       ConnectionAction.SEE_REQUESTS to RequestsKey,

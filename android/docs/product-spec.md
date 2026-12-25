@@ -514,6 +514,10 @@ marks.
 
 ### F-02 Connect to your computer: discovery, pairing, trust (v1-core)
 
+> **Replaced**: the phone no longer looks for the computer. The learner types the code the computer shows, the computer
+> calls the phone, and both show six digits: `docs/phone-link.md` 4 of the repository. What follows describes the
+> pairings made with the old application, on which synchronization still runs until it moves to the link.
+
 **Purpose.** Let the phone find the computer on the home Wi-Fi and trust it once, without typing an address in
 the common case and without exposing anything unless the operator opted in. Mechanism: section 7.
 

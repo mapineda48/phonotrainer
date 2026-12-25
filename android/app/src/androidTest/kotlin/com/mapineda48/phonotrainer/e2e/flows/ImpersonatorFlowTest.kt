@@ -1,6 +1,7 @@
 package com.mapineda48.phonotrainer.e2e.flows
 
 import com.google.common.truth.Truth.assertThat
+import com.mapineda48.phonotrainer.core.datastore.pairing.PairingStore
 import com.mapineda48.phonotrainer.core.domain.api.RequestRepository
 import com.mapineda48.phonotrainer.core.domain.model.ClipAvailability
 import com.mapineda48.phonotrainer.core.domain.model.ComputerStatus
@@ -47,6 +48,8 @@ class ImpersonatorFlowTest : FlowTest() {
   @Inject lateinit var network: FakeNetworkMonitor
 
   @Inject lateinit var discovery: FakeDiscovery
+
+  @Inject lateinit var store: PairingStore
 
   @Test
   fun anotherServerIdAtThePairedAddressNeverReceivesASignedRequestOrAFile() {
@@ -125,7 +128,7 @@ class ImpersonatorFlowTest : FlowTest() {
     assertThat(impostor.requests.map { it.method to it.path }.distinct()).containsExactly("GET" to HELLO)
     assertNothingSignedOrFileIn(impostor.requests)
     assertNothingSent(waiting, clip)
-    assertThat(status.paired.value?.address).isEqualTo(computer.address)
+    assertThat(runBlocking { store.current() }?.address).isEqualTo(computer.address)
     assertOnlyTheComputerWasContacted(checked = listOf(impostor.address))
   }
 

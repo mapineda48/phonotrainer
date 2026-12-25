@@ -35,7 +35,6 @@ internal class YourComputerActions(
   val onCard: (ConnectionAction) -> Unit = {},
   val onCheckNow: () -> Unit = {},
   val onDetails: () -> Unit = {},
-  val onNewAddress: () -> Unit = {},
   val onConnectAgain: () -> Unit = {},
   val onForget: () -> Unit = {},
   val onConnect: () -> Unit = {},
@@ -43,8 +42,8 @@ internal class YourComputerActions(
 
 /**
  * Settings > Your computer (spec F-22, design 10.2 P-12 and 9.17): the status card, the facts (name, last seen, last
- * synced, this phone's name), the ways on ("Check now", "Connection details", "Enter the new address", "Connect
- * again") and "Forget this computer…" with its confirmation (D-60: title "Forget this computer?", F-22's body,
+ * synced, this phone's name), the ways on ("Check now" for a computer the phone looks for,
+ * "Connection details", "Connect again") and "Forget this computer…" with its confirmation (D-60: title "Forget this computer?", F-22's body,
  * "Cancel" first). Not connected: the empty state with "Connect to your computer".
  */
 @Composable
@@ -116,16 +115,19 @@ internal fun YourComputerScreen(state: YourComputerUiState, actions: YourCompute
     item(key = "actions") {
       Kicker(stringResource(R.string.computer_actions), modifier = Modifier.padding(top = PhonoSpacing.s8))
     }
-    item(key = "check") {
-      SettingsRow(
-        icon = PhonoIcons.Sync,
-        title = stringResource(R.string.computer_check),
-        status = stringResource(if (state.checking) R.string.computer_checking else R.string.computer_check_body),
-        onClick = actions.onCheckNow,
-        enabled = !state.checking,
-        trailing = null,
-        modifier = Modifier.testTag(SettingsTags.COMPUTER_CHECK),
-      )
+    // A computer that calls the phone cannot be asked whether it is there (docs/phone-link.md 6.1).
+    if (state.looksForTheComputer) {
+      item(key = "check") {
+        SettingsRow(
+          icon = PhonoIcons.Sync,
+          title = stringResource(R.string.computer_check),
+          status = stringResource(if (state.checking) R.string.computer_checking else R.string.computer_check_body),
+          onClick = actions.onCheckNow,
+          enabled = !state.checking,
+          trailing = null,
+          modifier = Modifier.testTag(SettingsTags.COMPUTER_CHECK),
+        )
+      }
     }
     item(key = "details") {
       SettingsRow(
@@ -134,15 +136,6 @@ internal fun YourComputerScreen(state: YourComputerUiState, actions: YourCompute
         status = stringResource(R.string.computer_details_body),
         onClick = actions.onDetails,
         modifier = Modifier.testTag(SettingsTags.COMPUTER_DETAILS),
-      )
-    }
-    item(key = "new-address") {
-      SettingsRow(
-        icon = PhonoIcons.Address,
-        title = stringResource(R.string.computer_new_address),
-        status = stringResource(R.string.computer_new_address_body),
-        onClick = actions.onNewAddress,
-        modifier = Modifier.testTag(SettingsTags.COMPUTER_NEW_ADDRESS),
       )
     }
     item(key = "connect-again") {
