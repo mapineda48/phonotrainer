@@ -1,6 +1,7 @@
 package com.mapineda48.phonotrainer.core.connectivity.pairing
 
 import com.mapineda48.phonotrainer.core.common.di.ApplicationScope
+import com.mapineda48.phonotrainer.core.common.di.IoDispatcher
 import com.mapineda48.phonotrainer.core.common.hash.Sha256
 import com.mapineda48.phonotrainer.core.common.log.PhonoLog
 import com.mapineda48.phonotrainer.core.connectivity.ConnectivityRules
@@ -42,12 +43,14 @@ import javax.inject.Provider
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -83,6 +86,7 @@ internal class DefaultPairingRepository @Inject constructor(
   private val session: ConnectivitySession,
   private val clock: Clock,
   @ApplicationScope scope: CoroutineScope,
+  @param:IoDispatcher private val io: CoroutineDispatcher,
   private val log: PhonoLog,
 ) : PairingRepository {
   /** One ceremony at a time: the next waits until the one before has left nothing behind. */
@@ -112,7 +116,8 @@ internal class DefaultPairingRepository @Inject constructor(
       }
       emit(pairOnce(read, hash, names.toSend(phoneName), ::emit))
     }
-  }
+    // A screen collects this on the main thread, where Android forbids what a connection does even to close.
+  }.flowOn(io)
 
   override fun answerDigits(digits: String, same: Boolean) {
     asked.value?.takeIf { it.digits == digits }?.answer?.complete(same)
@@ -256,7 +261,9 @@ internal class DefaultPairingRepository @Inject constructor(
    * "Forget this computer" (docs/phone-link.md 3.6, spec 7.9, F-22): the pairing and its key are deleted, the unique
    * works cancelled, and the library database updated ([ForgetCleanup]). Clips and waiting requests stay.
    */
-  override suspend fun forget(): ForgetResult = session.lock.withLock {
+  override suspend fun forget(): ForgetResult = withContext(io) { session.lock.withLock { forgetNow() } }
+
+  private suspend fun forgetNow(): ForgetResult {
     val link = readLink()
     val oldRecord = readOld()
     // The computer is told while it listens and never later (3.6): the key is deleted right after. Over the link this
@@ -266,7 +273,7 @@ internal class DefaultPairingRepository @Inject constructor(
       if (link != null) links.clear() else old.clear()
     } catch (e: IOException) {
       log.w("connectivity.forget_failed", e)
-      return@withLock ForgetResult.Failed(AppError.Storage.Io)
+      return ForgetResult.Failed(AppError.Storage.Io)
     }
     sessions.close()
     link?.let { deleteKey(it.keyAlias) }
@@ -275,7 +282,7 @@ internal class DefaultPairingRepository @Inject constructor(
     status.forgotten()
     work.cancelAll()
     (link?.computerId ?: oldRecord?.serverId)?.let { forgetIn(it) }
-    ForgetResult.Forgotten
+    return ForgetResult.Forgotten
   }
 
   private suspend fun forgetIn(computer: ServerId) {

@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
 
@@ -308,9 +309,12 @@ internal class Harness(
     DefaultPairingRepository(
       PairingCeremony(calls, pairingLinks, PhonoLog.NONE), PhoneNames("Pixel 9 Pro"), identities, sessions, links, usb,
       store, client, peers, verified, status, Provider { syncTrigger }, work, cleanup, session, clock,
-      scope.backgroundScope, PhonoLog.NONE,
+      scope.backgroundScope, io, PhonoLog.NONE,
     )
   }
+
+  /** Where the pairing has to do its work, which is not where its steps are collected. */
+  val io = StandardTestDispatcher(scope.testScheduler, "io")
 
   val usb by lazy { UsbConsent(sessions, links, scope.backgroundScope) }
 

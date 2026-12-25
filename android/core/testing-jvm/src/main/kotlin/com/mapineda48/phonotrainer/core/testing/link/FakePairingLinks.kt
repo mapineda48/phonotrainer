@@ -19,7 +19,9 @@ import com.mapineda48.phonotrainer.core.network.api.PairingOpening
 import com.mapineda48.phonotrainer.core.network.api.PhoneIdentity
 import com.mapineda48.phonotrainer.core.network.api.TransportKind
 import java.util.Base64
+import kotlin.coroutines.ContinuationInterceptor
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -53,11 +55,15 @@ class FakePairingLinks : PairingLinks {
   /** The links that are open now: whoever ends a pairing has to close its own. */
   val open = mutableSetOf<PairingLink>()
 
+  /** Where the links were used: never the thread of a screen. */
+  val usedOn = mutableSetOf<ContinuationInterceptor?>()
+
   override suspend fun open(
     transport: LinkTransport,
     phone: PhoneIdentity,
     expected: ExpectedComputer,
   ): PairingOpening {
+    usedOn += currentCoroutineContext()[ContinuationInterceptor]
     val caller = transport as PairingCaller
     caller.hangsUp?.let { return PairingOpening.Failed(it) }
     if (expected is ExpectedComputer.WithPin && expected.pin != caller.pairing.pin) {
@@ -85,6 +91,7 @@ class FakePairingLinks : PairingLinks {
         put("proof", text(proof))
         put("name", name)
       }
+      usedOn += currentCoroutineContext()[ContinuationInterceptor]
       caller.confirms.await()
       if (caller.cutAtTheEnd) return ApiResult.Failed(AppError.Computer.Unreachable(ProbeOutcome.Reset))
       return answer(caller.pairing.finish(this, body.toString())) {

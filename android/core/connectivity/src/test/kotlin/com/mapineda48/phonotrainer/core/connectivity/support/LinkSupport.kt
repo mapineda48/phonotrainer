@@ -14,6 +14,8 @@ import com.mapineda48.phonotrainer.core.testing.link.PairingCaller
 import com.mapineda48.phonotrainer.core.testing.link.SoftwareIdentity
 import java.io.IOException
 import java.time.Instant
+import kotlin.coroutines.ContinuationInterceptor
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
@@ -23,6 +25,9 @@ internal class InMemoryLinkStore(private val old: InMemoryPairingStore) : LinkSt
   override val link = MutableStateFlow<LinkRecord?>(null)
   val value: LinkRecord? get() = link.value
   var failWrites = false
+
+  /** Where [clear] was called. */
+  var clearedOn: ContinuationInterceptor? = null
 
   /** What a wiped keystore does when something has to be encrypted. */
   var sealing: () -> Unit = {}
@@ -61,6 +66,7 @@ internal class InMemoryLinkStore(private val old: InMemoryPairingStore) : LinkSt
   override suspend fun markSettled() = edit { it.copy(settled = true) }
 
   override suspend fun clear() {
+    clearedOn = currentCoroutineContext()[ContinuationInterceptor]
     if (failWrites) throw IOException("disk full")
     link.value = null
     secret = null

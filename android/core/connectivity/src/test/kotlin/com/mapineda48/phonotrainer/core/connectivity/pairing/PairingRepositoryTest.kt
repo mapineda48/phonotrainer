@@ -74,6 +74,19 @@ class PairingRepositoryTest {
 
   private fun failed(reason: PairingFailure, again: Boolean = false) = PairingStep.Failed(reason, sameCodeMayServe = again)
 
+  /** Found on a device: with the steps collected on the main thread, the pairing broke as soon as it closed its link. */
+  @Test
+  fun theLinkIsNeverUsedWhereTheStepsAreCollected() = runTest {
+    val h = harness()
+    val desk = codeOnTheDesk()
+    h.calls(desk)
+
+    val watched = pairing(h, desk.scanned)
+
+    assertThat(watched.last).isInstanceOf(PairingStep.Paired::class.java)
+    assertThat(h.pairingLinks.usedOn).containsExactly(h.io)
+  }
+
   // --- the code was scanned -------------------------------------------------------------------------------------------
 
   @Test
@@ -523,6 +536,8 @@ class PairingRepositoryTest {
     assertThat(h.work.cancelled).isEqualTo(1)
     assertThat(h.status.status.value).isEqualTo(ComputerStatus.NotConnected)
     assertThat(h.status.paired.value).isNull()
+    // It closes the session, which Android forbids on the main thread, where the screen asks for this.
+    assertThat(h.links.clearedOn).isEqualTo(h.io)
   }
 
   @Test
