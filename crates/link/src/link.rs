@@ -17,7 +17,6 @@ use tokio::{
     task::spawn_blocking,
     time::Instant,
 };
-use tokio_util::io::InspectReader;
 
 use crate::{
     answer::{Answer, Refusal, empty, json},
@@ -189,12 +188,6 @@ impl Link {
         };
         let device_id = caller.device_id.clone();
         let seat = shared.table.enter(&device_id, transport).await?;
-        let heard = Arc::clone(&seat.heard);
-        let stream = InspectReader::new(stream, move |bytes: &[u8]| {
-            if !bytes.is_empty() {
-                heard.notify_waiters();
-            }
-        });
         if standing == Standing::Paired {
             shared.seen(&device_id).await;
         }
@@ -205,7 +198,8 @@ impl Link {
             ?standing,
             "a phone is connected"
         );
-        let ended = session::serve(stream, REQUESTS_AT_ONCE, seat.orders.clone(), |request| {
+        let (heard, orders) = (Arc::clone(&seat.heard), seat.orders.clone());
+        let ended = session::serve(stream, REQUESTS_AT_ONCE, heard, orders, |request| {
             Arc::clone(shared).answer(caller.clone(), request)
         })
         .await;

@@ -11,6 +11,7 @@ use hyper::{
     service::service_fn,
 };
 use hyper_util::rt::{TokioExecutor, TokioIo};
+use pt_link::Pin;
 use rustls::{
     DigitallySignedStruct, DistinguishedName, Error as TlsError, ServerConfig, SignatureScheme,
     client::danger::HandshakeSignatureValid,
@@ -21,10 +22,10 @@ use rustls::{
 };
 use serde_json::{Value, json};
 use tokio::{io::DuplexStream, sync::Mutex, task::JoinHandle};
-use tokio_rustls::TlsAcceptor;
+use tokio_rustls::{TlsAcceptor, server::TlsStream};
 
 use super::{
-    ceremony::{Code, decode, encode, transcript},
+    ceremony::{Code, decode, encode, random, transcript},
     phone::{Dial, Key, Session},
 };
 
@@ -79,6 +80,57 @@ struct Middle {
     transcript: Mutex<Vec<u8>>,
 }
 
+/// The TLS of a computer that has this key, for any phone.
+async fn welcome(
+    to_phone: DuplexStream,
+    key: &Key,
+) -> Result<TlsStream<DuplexStream>, std::io::Error> {
+    let mut config = ServerConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
+        .with_protocol_versions(&[&TLS13])
+        .unwrap()
+        .with_client_cert_verifier(Arc::new(AnyPhone))
+        .with_cert_resolver(Arc::new(key.resolver()));
+    config.alpn_protocols = vec![b"h2".to_vec()];
+    TlsAcceptor::from(Arc::new(config)).accept(to_phone).await
+}
+
+/// Says that it is the computer, without any computer behind it: it knows the code, and that is
+/// all. It answers both steps by itself, and the second one at once.
+pub fn pose(to_phone: DuplexStream, phone: Pin, code: Code) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        let key = Key::new();
+        let stream = welcome(to_phone, &key).await.unwrap();
+        let service = service_fn(|request: Request<Incoming>| {
+            let (mine, code) = (key.pin, code.clone());
+            async move {
+                let is_start = request.uri().path().ends_with("start");
+                let body = request.into_body().collect().await.unwrap().to_bytes();
+                let body: Value = serde_json::from_slice(&body).unwrap();
+                let answer = if is_start {
+                    let nonce: [u8; 16] = random();
+                    let transcript = transcript(&mine, &phone, &decode(&body["seal"]), &nonce);
+                    json!({
+                        "nonce": encode(&nonce),
+                        "proof": encode(&code.computer_proof(&transcript)),
+                    })
+                } else {
+                    json!({
+                        "device_id": "dev_0",
+                        "computer_id": "srv_0",
+                        "library_id": "lib_example1",
+                        "name": "Study desk",
+                        "discovery_key": encode(&random::<32>()),
+                    })
+                };
+                Ok::<_, Infallible>(Response::new(Full::<Bytes>::from(answer.to_string())))
+            }
+        });
+        let _ = http2::Builder::new(TokioExecutor::new())
+            .serve_connection(TokioIo::new(stream), service)
+            .await;
+    })
+}
+
 /// Sits between the two, until the phone leaves. An error is a phone that hung up in the handshake,
 /// before it said anything.
 pub fn sit(
@@ -89,14 +141,7 @@ pub fn sit(
 ) -> JoinHandle<Result<(), std::io::Error>> {
     tokio::spawn(async move {
         let key = Key::new();
-        let mut config =
-            ServerConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
-                .with_protocol_versions(&[&TLS13])
-                .unwrap()
-                .with_client_cert_verifier(Arc::new(AnyPhone))
-                .with_cert_resolver(Arc::new(key.resolver()));
-        config.alpn_protocols = vec![b"h2".to_vec()];
-        let stream = TlsAcceptor::from(Arc::new(config)).accept(to_phone).await?;
+        let stream = welcome(to_phone, &key).await?;
         let computer = Session::open(to_computer, &Dial::with(&key)).await.unwrap();
         let middle = Arc::new(Middle {
             key,

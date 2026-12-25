@@ -26,7 +26,7 @@ use std::{
 
 use tokio::{
     io::{AsyncRead, AsyncWrite},
-    sync::watch,
+    sync::{Semaphore, watch},
     time::{Instant, sleep, sleep_until},
 };
 
@@ -46,6 +46,8 @@ const CODE_LASTS: Duration = Duration::from_secs(2 * 60);
 /// seeing the same digits on both screens.
 const STARTS: u32 = 5;
 const REQUESTS_AT_ONCE: u32 = 4;
+/// At once, for one code. Some may be of strangers: here their keys are accepted too.
+const CONNECTIONS: usize = 8;
 
 /// What the window shows for the phone to read. Either one is enough.
 #[derive(Clone, Debug)]
@@ -142,6 +144,8 @@ pub(crate) struct Shared {
     came: Mutex<HashMap<Pin, Transport>>,
     /// While the code waits.
     until: Instant,
+    /// For connections.
+    places: Semaphore,
 }
 
 /// The start of a connection, which can have only one.
@@ -180,6 +184,7 @@ impl Pairing {
             stage: watch::Sender::new(Stage::Waiting { code, starts: 0 }),
             came: Mutex::default(),
             until: Instant::now() + CODE_LASTS,
+            places: Semaphore::new(CONNECTIONS),
         };
         let shared = Arc::new(shared);
         Ok((codes, Self { shared }))
@@ -262,6 +267,10 @@ impl Pairing {
             return Err(SessionError::Away);
         }
         let shared = &self.shared;
+        let _place = shared
+            .places
+            .try_acquire()
+            .map_err(|_| SessionError::Busy)?;
         let (stream, phone) = shared.link.door.open(stream, Guests::Anyone).await?;
         shared
             .came
@@ -270,9 +279,13 @@ impl Pairing {
             .insert(phone, transport);
         let turn = Arc::new(Mutex::new(Turn::Fresh));
         let (order, orders) = watch::channel(Order::GoOn);
-        let serving = session::serve(stream, REQUESTS_AT_ONCE, orders, |request| {
-            Arc::clone(shared).answer(phone, Arc::clone(&turn), request)
-        });
+        let serving = session::serve(
+            stream,
+            REQUESTS_AT_ONCE,
+            Arc::default(),
+            orders,
+            |request| Arc::clone(shared).answer(phone, Arc::clone(&turn), request),
+        );
         let hang_up = async {
             shared.over().await;
             // Who has not asked yet should hear why it cannot.
