@@ -2930,8 +2930,8 @@ disturb; this one never runs web tasks):
 
 - Triggers: `push` to `main`, `pull_request`, `workflow_dispatch`, with `paths` filters `android/**`,
   `web/src/didactic/**`, `web/src/features/learn/content.ts`, `web/src/features/learn/ipaLayout.ts`,
-  `web/src/articulation/phones.ts`, `web/src/articulation/pose.ts`, `web/src/paths.ts` (the drift check reads them)
-  and the workflow file itself.
+  `web/src/articulation/phones.ts`, `web/src/articulation/pose.ts`, `web/src/paths.ts` (the drift check reads them),
+  `crates/link/tests/vectors.json` (the pairing is tested against it) and the workflow file itself.
 - `permissions: contents: read`; `concurrency` with cancel-in-progress; every action pinned to a full commit SHA with
   a version comment; `persist-credentials: false`; `defaults.run.working-directory: android`.
 - Job `hygiene` (5 min): `python3 scripts/hygiene/check_repo.py`, `python3 -m unittest discover -s scripts`, and Gradle

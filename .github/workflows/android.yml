@@ -1,5 +1,6 @@
 # Android client: hygiene, build and instrumented tests (android/docs/architecture.md section 22).
-# It never runs web tasks; the web paths below are the files the didactic drift check reads.
+# It never runs web tasks; the web paths below are the files the didactic drift check reads, and the vectors those the
+# pairing is tested against.
 name: Android
 
 on:
@@ -13,6 +14,7 @@ on:
       - "web/src/articulation/phones.ts"
       - "web/src/articulation/pose.ts"
       - "web/src/paths.ts"
+      - "crates/link/tests/vectors.json"
       - ".github/workflows/android.yml"
   pull_request:
     paths:
@@ -23,6 +25,7 @@ on:
       - "web/src/articulation/phones.ts"
       - "web/src/articulation/pose.ts"
       - "web/src/paths.ts"
+      - "crates/link/tests/vectors.json"
       - ".github/workflows/android.yml"
   workflow_dispatch:
 

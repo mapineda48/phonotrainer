@@ -24,3 +24,11 @@ dependencies {
   testImplementation(libs.turbine)
   testImplementation(libs.androidx.work.testing)
 }
+
+// The pairing and the probes of docs/phone-link.md are tested against the vectors the computer is tested against, read
+// where they are. As an input of the tests, a change in them runs the tests again.
+tasks.withType<Test>().configureEach {
+  inputs.file(layout.projectDirectory.file("../../../crates/link/tests/vectors.json"))
+    .withPropertyName("linkVectors")
+    .withPathSensitivity(PathSensitivity.NONE)
+}
