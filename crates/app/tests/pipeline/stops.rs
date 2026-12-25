@@ -146,7 +146,8 @@ fn a_failure_says_in_which_stage_and_keeps_the_error_of_the_engine() {
             // An analysis of the mix is better than none.
             let separation = result.unwrap().meta.dialogue_separation.unwrap();
             assert!(!separation.applied);
-            assert_eq!(separation.error.as_deref(), Some("it broke"));
+            // The document may go to a phone: what the engine said is only in the log.
+            assert_eq!(separation.error.as_deref(), Some("the separator failed"));
             assert_eq!(files(&folder), ["analysis.json", "audio.wav"]);
             continue;
         }

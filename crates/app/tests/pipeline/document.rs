@@ -5,10 +5,12 @@ use serde_json::Value;
 /// Fields that are not compared, because they name the program and not the recording: its
 /// version, the author of the alignment, and how long the separation took (its clock was stopped
 /// for the reference).
-const NOT_COMPARED: [&str; 3] = [
+const NOT_COMPARED: [&str; 4] = [
     "/meta/phonotrainer_version",
     "/meta/models/alignment",
     "/meta/dialogue_separation/seconds",
+    // Theirs is what the engine said, which may name a folder. Ours is a sentence for anybody.
+    "/meta/dialogue_separation/error",
 ];
 
 /// `ours` with the fields that are not compared taken from `theirs`, where both have them.

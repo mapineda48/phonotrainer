@@ -41,16 +41,43 @@ pub(super) fn separate(
             };
             Ok((Some(dialogue), report))
         }
-        Err(PortError::Cancelled) => Err(PortError::Cancelled),
-        Err(error) => {
-            let error = with_causes(&error);
-            tracing::warn!(error, "dialogue not separated: analyzing the original mix");
+        Err(NotSeparated::Engine(PortError::Cancelled)) => Err(PortError::Cancelled),
+        Err(reason) => {
+            tracing::warn!(
+                error = with_causes(&reason),
+                "dialogue not separated: analyzing the original mix"
+            );
             let report = DialogueSeparation {
                 model,
-                error: Some(error),
+                error: Some(reason.for_the_document()),
                 ..not_asked_for()
             };
             Ok((None, report))
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+enum NotSeparated {
+    #[error("{minutes:.0} min of audio is past the {MAX_HOURS} h limit")]
+    TooLong { minutes: f64 },
+    #[error(transparent)]
+    Engine(#[from] PortError),
+}
+
+impl NotSeparated {
+    /// The document travels, also to a phone: where things are in this computer and what a
+    /// program printed stay in the log.
+    fn for_the_document(&self) -> String {
+        match self {
+            Self::TooLong { .. } => self.to_string(),
+            Self::Engine(PortError::Unavailable { .. }) => {
+                "something it needs is not installed".to_owned()
+            }
+            Self::Engine(PortError::Blocked { .. }) => {
+                "Windows did not let one of the tools run".to_owned()
+            }
+            Self::Engine(_) => "the separator failed".to_owned(),
         }
     }
 }
@@ -71,16 +98,15 @@ fn try_to_separate(
     mix: &Audio,
     draft: &mut Draft<'_>,
     monitor: &dyn Monitor,
-) -> Result<Audio, PortError> {
+) -> Result<Audio, NotSeparated> {
     let separator = separator.ok_or_else(|| PortError::Unavailable {
         what: "the dialogue separator".to_owned(),
         reason: "it is not installed".to_owned(),
     })?;
     if mix.duration() > MAX_HOURS * 3600.0 {
-        return Err(PortError::BadInput(format!(
-            "{:.0} min of audio is past the {MAX_HOURS} h limit",
-            mix.duration() / 60.0
-        )));
+        return Err(NotSeparated::TooLong {
+            minutes: mix.duration() / 60.0,
+        });
     }
     // From the media and not from `mix`, which lacks the upper band the separator relies on.
     let mut dialogue = separator.separate(source, monitor)?;
@@ -158,5 +184,7 @@ mod tests {
     fn an_error_is_told_with_its_cause() {
         let error = PortError::failed("the model failed", "no memory left");
         assert_eq!(with_causes(&error), "the model failed: no memory left");
+        let told = NotSeparated::from(error).for_the_document();
+        assert_eq!(told, "the separator failed");
     }
 }
