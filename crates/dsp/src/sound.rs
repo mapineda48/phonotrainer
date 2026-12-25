@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 /// A stretch of a recording, in seconds.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct TimeSpan {
     pub start: f64,
     pub end: f64,

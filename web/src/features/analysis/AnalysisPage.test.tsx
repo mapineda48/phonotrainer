@@ -40,7 +40,7 @@ function open(
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.analysis).mockResolvedValue(analysis);
-  vi.mocked(api.review).mockResolvedValue({ seed: 48, sampled: 0, ok: 0, wrong: 0, unsure: 0, accuracy: null, items: [] });
+  vi.mocked(api.review).mockResolvedValue({ seed: 48, n: 20, sampled: 0, ok: 0, wrong: 0, unsure: 0, accuracy: null, outdated: 0, items: [] });
   vi.mocked(api.reviewSample).mockResolvedValue({ seed: 48, n: 20, items: [] });
 });
 

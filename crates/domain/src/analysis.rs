@@ -33,7 +33,8 @@ pub struct Meta {
     #[serde(default)]
     pub phone_engine: Option<String>,
     pub models: Models,
-    #[serde(default)]
+    /// Documents older than the field were made with it.
+    #[serde(default = "yes")]
     pub attraction: bool,
     #[serde(default)]
     pub dialogue_separation: Option<DialogueSeparation>,
@@ -337,4 +338,22 @@ pub struct FinalTOutcomes {
     pub unreleased: u32,
     pub other: u32,
     pub of: u32,
+}
+
+const fn yes() -> bool {
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_document_older_than_its_fields_is_read_as_it_was_made() {
+        let json = r#"{"source": "a.mp4", "duration": 1.5, "language": "en",
+            "phonotrainer_version": "0.1.0", "models": {"asr": "", "phones": "", "alignment": ""}}"#;
+        let meta: Meta = serde_json::from_str(json).unwrap();
+        assert!(meta.attraction);
+        assert_eq!(meta.phone_engine, None);
+    }
 }

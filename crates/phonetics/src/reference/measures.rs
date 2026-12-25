@@ -4,6 +4,7 @@ use serde::Serialize;
 
 /// The figures of [`pt_domain::analysis::Metrics`] a learner reads, under the same names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum Measure {
     Deviate,
@@ -20,6 +21,7 @@ pub enum Measure {
 /// A rate measured over spontaneous American English. A scripted or animated clip is not expected
 /// to match it: the point is to put its number next to the norm of conversation.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct Norm {
     pub low: f64,
     /// `None`: anything above `low`. The same as `low`: a single value.
