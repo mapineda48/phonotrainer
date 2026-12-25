@@ -56,7 +56,7 @@ enum class AddClipStart { CHOOSER, PASTE, FILES }
 @Serializable
 data class ConnectKey(val mode: ConnectMode = ConnectMode.FROM_HOME) : NavKey
 
-enum class ConnectMode { FIRST_RUN, FROM_HOME, CONNECT_AGAIN, NEW_ADDRESS }
+enum class ConnectMode { FIRST_RUN, FROM_HOME, CONNECT_AGAIN }
 
 /** P-07. */
 @Serializable

@@ -2,18 +2,18 @@ package com.mapineda48.phonotrainer.core.connectivity.status
 
 import com.google.common.truth.Truth.assertThat
 import com.mapineda48.phonotrainer.core.connectivity.support.Harness
+import com.mapineda48.phonotrainer.core.connectivity.support.pairNow
 import com.mapineda48.phonotrainer.core.domain.model.ComputerStatus
 import com.mapineda48.phonotrainer.core.domain.model.DeviceId
 import com.mapineda48.phonotrainer.core.domain.model.ForgetResult
-import com.mapineda48.phonotrainer.core.domain.model.HostPort
 import com.mapineda48.phonotrainer.core.domain.model.LibraryId
-import com.mapineda48.phonotrainer.core.domain.model.PairResult
 import com.mapineda48.phonotrainer.core.domain.model.PairedComputer
-import com.mapineda48.phonotrainer.core.domain.model.PairingTarget
+import com.mapineda48.phonotrainer.core.domain.model.PairingStep
 import com.mapineda48.phonotrainer.core.domain.model.ServerId
 import com.mapineda48.phonotrainer.core.domain.model.SyncedListing
 import com.mapineda48.phonotrainer.core.testing.computer.FakeComputer
 import com.mapineda48.phonotrainer.core.testing.fake.sync.FakeSyncController
+import com.mapineda48.phonotrainer.core.testing.link.ComputerPairing
 import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -45,8 +45,11 @@ class LastSyncTest {
   private fun TestScope.harness(vararg computers: FakeComputer = arrayOf(computer())) =
     Harness(this, computers.toList())
 
-  private suspend fun Harness.pairNow(computer: FakeComputer): PairResult =
-    pairing.pair(PairingTarget(computer.address, computer.serverId, computer.name), computer.newPairingCode(), "Pixel 9")
+  /** The computers of the new link, by the names of the ones these tests had. */
+  private val deskGrant = ComputerPairing.Grant(name = "Study desk")
+  private val kitchenGrant =
+    ComputerPairing.Grant(computerId = "44444444-4444-4444-8444-444444444444", name = "Kitchen")
+  private val ComputerPairing.Grant.id get() = ServerId(computerId)
 
   private val connected = ComputerStatus.Connected("Study desk", 0, 0, false)
 
@@ -128,10 +131,8 @@ class LastSyncTest {
 
   @Test
   fun afterForgettingAComputerTheNextOneWaitsForItsOwnFirstListing() = runTest {
-    val desk = computer()
-    val kitchen = computer(name = "Kitchen", seed = 12)
-    val h = harness(desk, kitchen)
-    assertThat(h.pairNow(desk)).isInstanceOf(PairResult.Paired::class.java)
+    val h = harness()
+    assertThat(h.pairNow(deskGrant)).isInstanceOf(PairingStep.Paired::class.java)
     runCurrent()
     advanceTimeBy(60_000)
     val deskSynced = h.clock.now()
@@ -145,9 +146,9 @@ class LastSyncTest {
 
     // The sync engine still remembers the desk's listing: it is not the kitchen computer's "Last synced".
     advanceTimeBy(60_000)
-    assertThat(h.pairNow(kitchen)).isInstanceOf(PairResult.Paired::class.java)
+    assertThat(h.pairNow(kitchenGrant)).isInstanceOf(PairingStep.Paired::class.java)
     runCurrent()
-    assertThat(h.status.paired.value?.serverId).isEqualTo(kitchen.serverId)
+    assertThat(h.status.paired.value?.serverId).isEqualTo(kitchenGrant.id)
     assertThat(h.status.paired.value?.lastSync).isNull()
 
     advanceTimeBy(5_000)
@@ -174,7 +175,7 @@ class LastSyncTest {
   private val desk = ServerId("srv_0123456789abcdef")
   private val pairedComputer = PairedComputer(
     serverId = desk, name = "Study desk", deviceId = DeviceId("dev_01"),
-    deviceName = "Pixel 9", address = HostPort("192.0.2.10", 8000), libraryId = LibraryId("lib_01"),
+    deviceName = "Pixel 9", libraryId = LibraryId("lib_01"),
     pairedAt = pairedAt, lastSeen = null, lastSync = Instant.parse("2026-10-11T09:00:00Z"), apiVersion = 6,
     capabilities = null,
   )
@@ -223,31 +224,29 @@ class LastSyncTest {
 
   @Test
   fun aLatePassForAForgottenComputerIsNotTheNextComputersLastSync() = runTest {
-    val desk = computer()
-    val kitchen = computer(name = "Kitchen", seed = 12)
-    val h = harness(desk, kitchen)
-    assertThat(h.pairNow(desk)).isInstanceOf(PairResult.Paired::class.java)
+    val h = harness()
+    assertThat(h.pairNow(deskGrant)).isInstanceOf(PairingStep.Paired::class.java)
     runCurrent()
     val deskSynced = h.clock.now()
-    h.listed(desk.serverId, deskSynced)
+    h.listed(deskGrant.id, deskSynced)
     runCurrent()
     assertThat(h.status.paired.value?.lastSync).isEqualTo(deskSynced)
 
     assertThat(h.pairing.forget()).isEqualTo(ForgetResult.Forgotten)
     advanceTimeBy(60_000)
-    assertThat(h.pairNow(kitchen)).isInstanceOf(PairResult.Paired::class.java)
+    assertThat(h.pairNow(kitchenGrant)).isInstanceOf(PairingStep.Paired::class.java)
     runCurrent()
 
     // A pass for the desk that began before the forget ends after the kitchen computer was paired.
     advanceTimeBy(5_000)
-    h.listed(desk.serverId, h.clock.now())
+    h.listed(deskGrant.id, h.clock.now())
     runCurrent()
-    assertThat(h.status.paired.value?.serverId).isEqualTo(kitchen.serverId)
+    assertThat(h.status.paired.value?.serverId).isEqualTo(kitchenGrant.id)
     assertThat(h.status.paired.value?.lastSync).isNull()
 
     advanceTimeBy(5_000)
     val kitchenSynced = h.clock.now()
-    h.listed(kitchen.serverId, kitchenSynced)
+    h.listed(kitchenGrant.id, kitchenSynced)
     runCurrent()
     assertThat(h.status.paired.value?.lastSync).isEqualTo(kitchenSynced)
   }
@@ -255,17 +254,15 @@ class LastSyncTest {
   @Test
   fun connectAgainWithTheSameComputerKeepsItsLastSync() = runTest {
     val h = harness()
-    assertThat(h.pairNow(h.computer)).isInstanceOf(PairResult.Paired::class.java)
+    assertThat(h.pairNow(deskGrant)).isInstanceOf(PairingStep.Paired::class.java)
     runCurrent()
     val synced = h.clock.now()
-    h.listed(h.computer.serverId, synced)
+    h.listed(deskGrant.id, synced)
     runCurrent()
 
-    // The computer revokes this phone; "Connect again" pairs it once more, after that listing.
-    h.computer.revokeDevice()
-    assertThat(h.status.checkNow()).isEqualTo(ComputerStatus.ConnectAgain)
+    // The same computer again, after that listing.
     advanceTimeBy(60_000)
-    assertThat(h.pairNow(h.computer)).isInstanceOf(PairResult.Paired::class.java)
+    assertThat(h.pairNow(deskGrant)).isInstanceOf(PairingStep.Paired::class.java)
     runCurrent()
 
     val paired = checkNotNull(h.status.paired.value)

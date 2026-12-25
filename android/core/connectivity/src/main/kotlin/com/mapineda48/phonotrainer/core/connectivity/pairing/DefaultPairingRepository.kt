@@ -1,478 +1,336 @@
 package com.mapineda48.phonotrainer.core.connectivity.pairing
 
+import com.mapineda48.phonotrainer.core.common.di.ApplicationScope
+import com.mapineda48.phonotrainer.core.common.hash.Sha256
 import com.mapineda48.phonotrainer.core.common.log.PhonoLog
-import com.mapineda48.phonotrainer.core.connectivity.ComputerNames
 import com.mapineda48.phonotrainer.core.connectivity.ConnectivityRules
 import com.mapineda48.phonotrainer.core.connectivity.ConnectivitySession
-import com.mapineda48.phonotrainer.core.connectivity.discovery.DiscoveredAddress
-import com.mapineda48.phonotrainer.core.connectivity.discovery.DiscoveryClient
-import com.mapineda48.phonotrainer.core.connectivity.discovery.DiscoveryProtocol
-import com.mapineda48.phonotrainer.core.connectivity.discovery.FoundList
-import com.mapineda48.phonotrainer.core.connectivity.onHomeNetwork
-import com.mapineda48.phonotrainer.core.connectivity.platform.AppVersion
 import com.mapineda48.phonotrainer.core.connectivity.platform.ComputerWork
 import com.mapineda48.phonotrainer.core.connectivity.status.DefaultComputerStatusRepository
-import com.mapineda48.phonotrainer.core.connectivity.status.ProbeReport
-import com.mapineda48.phonotrainer.core.connectivity.status.ProbeTarget
-import com.mapineda48.phonotrainer.core.connectivity.status.ProbeVerdicts
 import com.mapineda48.phonotrainer.core.connectivity.status.toPaired
-import com.mapineda48.phonotrainer.core.datastore.pairing.DeviceKeyResult
+import com.mapineda48.phonotrainer.core.datastore.pairing.LinkRecord
+import com.mapineda48.phonotrainer.core.datastore.pairing.LinkStore
 import com.mapineda48.phonotrainer.core.datastore.pairing.PairingRecord
 import com.mapineda48.phonotrainer.core.datastore.pairing.PairingStore
 import com.mapineda48.phonotrainer.core.domain.api.Clock
 import com.mapineda48.phonotrainer.core.domain.api.PairingRepository
 import com.mapineda48.phonotrainer.core.domain.api.SyncTrigger
 import com.mapineda48.phonotrainer.core.domain.model.AppError
-import com.mapineda48.phonotrainer.core.domain.model.CheckResult
 import com.mapineda48.phonotrainer.core.domain.model.ComputerStatus
-import com.mapineda48.phonotrainer.core.domain.model.DeviceId
 import com.mapineda48.phonotrainer.core.domain.model.ForgetResult
-import com.mapineda48.phonotrainer.core.domain.model.FoundComputer
-import com.mapineda48.phonotrainer.core.domain.model.HostPort
-import com.mapineda48.phonotrainer.core.domain.model.PairResult
-import com.mapineda48.phonotrainer.core.domain.model.PairedComputer
-import com.mapineda48.phonotrainer.core.domain.model.PairingTarget
-import com.mapineda48.phonotrainer.core.domain.model.ProbeOutcome
-import com.mapineda48.phonotrainer.core.domain.model.SearchState
+import com.mapineda48.phonotrainer.core.domain.model.LibraryId
+import com.mapineda48.phonotrainer.core.domain.model.LinkWay
+import com.mapineda48.phonotrainer.core.domain.model.PairingFailure
+import com.mapineda48.phonotrainer.core.domain.model.PairingStep
+import com.mapineda48.phonotrainer.core.domain.model.ServerId
 import com.mapineda48.phonotrainer.core.domain.model.SyncReason
-import com.mapineda48.phonotrainer.core.domain.model.remote.ComputerIdentity
-import com.mapineda48.phonotrainer.core.domain.model.remote.PairGrant
-import com.mapineda48.phonotrainer.core.domain.spi.NetworkMonitor
-import com.mapineda48.phonotrainer.core.network.api.AddressPolicy
+import com.mapineda48.phonotrainer.core.domain.model.UsbAnswer
+import com.mapineda48.phonotrainer.core.domain.model.UsbQuestion
 import com.mapineda48.phonotrainer.core.network.api.AllowedPeers
 import com.mapineda48.phonotrainer.core.network.api.ApiResult
 import com.mapineda48.phonotrainer.core.network.api.ComputerClient
-import com.mapineda48.phonotrainer.core.network.api.PairRequest
+import com.mapineda48.phonotrainer.core.network.api.LinkSessions
+import com.mapineda48.phonotrainer.core.network.api.PhoneIdentities
+import com.mapineda48.phonotrainer.core.network.api.PhoneIdentity
+import com.mapineda48.phonotrainer.core.network.api.PhoneIdentityException
 import com.mapineda48.phonotrainer.core.network.api.VerifiedPeers
 import java.io.IOException
+import java.security.GeneralSecurityException
+import java.security.ProviderException
 import javax.inject.Inject
 import javax.inject.Provider
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * [PairingRepository] (architecture 6.1, 6.3; spec 7.3, 7.4, F-02): discovery with a `hello` confirmation per answer,
- * the identity check of a typed address, pairing with the operator's code ("Connect again" proves the old key), a new
- * address accepted only with a valid proof for the paired computer, and "Forget this computer".
+ * [PairingRepository] over the link (docs/phone-link.md 3.6, 4.2, 5.4): it runs the [PairingCeremony] with a key made
+ * for it, stores what comes of it in the place of any other pairing, and forgets it.
  *
- * Every address is reached as the single candidate of the cleartext guard ([AllowedPeers.withCandidate]) until it
- * proved it is the paired computer; only then does it become the current address that signed calls may reach. While a
- * pairing exists, nothing is sent to an address (no code, no re-activation proof) before it proved it is the paired
- * computer with this phone's key (spec 7.4, D-37); only a phone that cannot read its own key any more pairs without
- * that proof, as a new device (architecture 6.3, 20.3). Every computer name is cleaned before it leaves the module
- * ([ComputerNames]).
+ * Whatever way a pairing ends without a computer stored, its key is deleted. A process that is ended meanwhile cannot do
+ * it, so the next one looks for such keys when it starts.
+ *
+ * What it still does for a pairing with the old application is to forget it, as that application needs it; synchronizing
+ * with it goes on in the old client until that is removed (package A4).
  */
 @Singleton
 internal class DefaultPairingRepository @Inject constructor(
-  private val client: ComputerClient,
+  private val ceremony: PairingCeremony,
+  private val names: PhoneNames,
+  private val identities: PhoneIdentities,
+  private val sessions: LinkSessions,
+  private val links: LinkStore,
+  private val usb: UsbConsent,
+  private val old: PairingStore,
+  private val oldClient: ComputerClient,
   private val peers: AllowedPeers,
   private val verified: VerifiedPeers,
-  private val policy: AddressPolicy,
-  private val store: PairingStore,
-  private val monitor: NetworkMonitor,
-  private val discovery: DiscoveryClient,
   private val status: DefaultComputerStatusRepository,
   private val syncTrigger: Provider<SyncTrigger>,
   private val work: ComputerWork,
   private val cleanup: ForgetCleanup,
-  private val appVersion: AppVersion,
   private val session: ConnectivitySession,
   private val clock: Clock,
+  @ApplicationScope scope: CoroutineScope,
   private val log: PhonoLog,
 ) : PairingRepository {
-  // --- discovery (architecture 6.1) ------------------------------------------------------------------------------------
+  /** One ceremony at a time: the next waits until the one before has left nothing behind. */
+  private val onePairing = Mutex()
 
   /**
-   * "Looking for your computer…" for at most 10 s: every answer is confirmed with `hello` at its address (identity
-   * only, no credential) before it is listed; answers that do not confirm, or whose computer has phone access off,
-   * are left out. While paired ("Connect again"), an answer carrying the paired server id is listed only if its
-   * `hello` proves it is the paired computer with this phone's key (a revoked phone's proof counts), so an address
-   * that merely repeats the public server id is never offered (spec 7.4, D-37). Conflicts and preselection follow
-   * [FoundList].
+   * The codes this phone has sent its proof for, as hashes. Each time a phone opens its seal, somebody in the middle has
+   * one chance in a million of showing the same digits on both sides, so a code gives them one (docs/phone-link.md 4.2).
+   * Kept in memory: a code is worth nothing two minutes after it was shown.
    */
-  override fun search(): Flow<SearchState> = channelFlow {
-    send(SearchState.Searching)
-    val network = monitor.network.value
-    if (!network.onHomeNetwork) {
-      send(SearchState.NotOnWifi)
-      return@channelFlow
-    }
-    val paired = current()?.takeIf { canProve() }
-    val rows = mutableListOf<FoundComputer>()
-    withTimeoutOrNull(DiscoveryProtocol.LISTEN.toMillis()) {
-      discovery.search(network).collect { answer ->
-        val row = confirm(answer, paired) ?: return@collect
-        rows += row
-        send(FoundList.state(rows.toList()))
+  private val spent = mutableSetOf<String>()
+
+  /** The question on screen, if there is one. */
+  private val asked = MutableStateFlow<Asked?>(null)
+
+  init {
+    scope.launch { onePairing.withLock { finishWhatWasCutShort() } }
+  }
+
+  override fun pair(code: String, phoneName: String): Flow<PairingStep> = flow {
+    val read = PairingCode.read(code)
+      ?: return@flow emit(PairingStep.Failed(PairingFailure.NOT_A_CODE, sameCodeMayServe = false))
+    onePairing.withLock {
+      val hash = Sha256.toHex(Sha256.digest(read.secret))
+      if (hash in spent) {
+        return@flow emit(PairingStep.Failed(PairingFailure.CODE_USED, sameCodeMayServe = false))
       }
-    }
-    if (rows.isEmpty()) send(SearchState.NothingFound)
-  }
-
-  private suspend fun confirm(answer: DiscoveredAddress, paired: PairingRecord?): FoundComputer? {
-    val proveAs = paired?.takeIf { it.serverId == answer.reply.serverId }
-    val identity = if (proveAs == null) {
-      peers.withCandidate(answer.address) { client.hello(answer.address) }
-    } else {
-      session.lock.withLock {
-        peers.withCandidate(answer.address) { client.hello(answer.address, challengeFor = proveAs.deviceId) }
-      }
-    }
-    val value = (identity as? ApiResult.Ok)?.value ?: return null
-    if (!value.phoneAccess || value.serverId != answer.reply.serverId) return null
-    if (proveAs != null && !proves(value, proveAs, answer.address)) {
-      log.w("connectivity.search_unproven")
-      return null
-    }
-    val name = ComputerNames.clean(value.name, fallback = answer.reply.name)
-    return FoundComputer(
-      serverId = answer.reply.serverId,
-      name = name,
-      address = answer.address,
-      apiVersion = value.apiVersion,
-      phoneAccess = true,
-      tooOld = value.apiVersion < ConnectivityRules.MIN_SERVER_API,
-      // A `hello` that names another computer than its own discovery reply is not trusted to be the one it says.
-      conflict = ComputerNames.conflictKey(name) != ComputerNames.conflictKey(answer.reply.name),
-    )
-  }
-
-  // --- a typed address (F-02 behaviour 4, States) ------------------------------------------------------------------
-
-  override suspend fun check(address: HostPort): CheckResult {
-    if (!policy.allowsCandidate(address.host)) return CheckResult.NotPrivate
-    if (!monitor.network.value.onHomeNetwork) return CheckResult.NoAnswer
-    return peers.withCandidate(address) {
-      when (val result = client.hello(address)) {
-        is ApiResult.Ok -> identityCheck(result.value, address)
-        is ApiResult.Refused -> refusedCheck(result, address)
-        is ApiResult.Failed -> failedCheck(result.error)
-      }
+      emit(pairOnce(read, hash, names.toSend(phoneName), ::emit))
     }
   }
 
-  private fun identityCheck(identity: ComputerIdentity, address: HostPort): CheckResult {
-    if (!identity.phoneAccess) return CheckResult.PhoneAccessOff
-    val serverId = identity.serverId ?: return CheckResult.NotPhonoTrainer
-    if (identity.apiVersion < ConnectivityRules.MIN_SERVER_API) return CheckResult.TooOld
-    val name = ComputerNames.clean(identity.name)
-    return CheckResult.Ok(
-      FoundComputer(serverId, name, address, identity.apiVersion, phoneAccess = true, tooOld = false, conflict = false),
-    )
+  override fun answerDigits(digits: String, same: Boolean) {
+    asked.value?.takeIf { it.digits == digits }?.answer?.complete(same)
   }
 
-  private suspend fun refusedCheck(refused: ApiResult.Refused, address: HostPort): CheckResult = when {
-    refused.status == NOT_FOUND -> if (olderPhonoTrainer(address)) CheckResult.TooOld else CheckResult.NotPhonoTrainer
-    refused.code in PHONE_ACCESS_CODES -> CheckResult.PhoneAccessOff
-    else -> CheckResult.NotPhonoTrainer
-  }
-
-  private fun failedCheck(error: AppError.Computer): CheckResult = when (error) {
-    AppError.Computer.Malformed -> CheckResult.NotPhonoTrainer
-    AppError.Computer.Guarded -> CheckResult.NotPrivate
-    AppError.Computer.PhoneAccessOff -> CheckResult.PhoneAccessOff
-    AppError.Computer.ComputerTooOld -> CheckResult.TooOld
-    else -> CheckResult.NoAnswer
-  }
-
-  /**
-   * After a `404` on `hello`: `GET /api/health` with an `api_version` is an older PhonoTrainer (D-15). It goes to the
-   * same candidate, so the caller runs it inside that address's [AllowedPeers.withCandidate] block.
-   */
-  private suspend fun olderPhonoTrainer(address: HostPort): Boolean =
-    ProbeVerdicts.legacy(client.legacyHealth(address)) == ProbeReport.ComputerTooOld
-
-  // --- pairing (architecture 6.3) ------------------------------------------------------------------------------------
-
-  override suspend fun pair(target: PairingTarget, code: String, deviceName: String): PairResult {
-    if (!CODE.matches(code)) return PairResult.CodeInvalid
-    if (!monitor.network.value.onHomeNetwork) return PairResult.Failed(AppError.Computer.NotOnWifi)
-    if (!policy.allowsCandidate(target.address.host)) return PairResult.Failed(AppError.Computer.Guarded)
-    return session.lock.withLock { pairLocked(target, code, deviceName.trim()) }
-  }
-
-  private suspend fun pairLocked(target: PairingTarget, code: String, deviceName: String): PairResult {
-    val address = target.address
-    val existing = current()
-    // While paired, the address must first prove it is the paired computer with this phone's key; a phone that can no
-    // longer read its key cannot prove anything and pairs as a new device (architecture 6.3, 20.3).
-    val proveAs = existing?.takeIf { canProve() }
-    val identity = when (val hello = helloAt(address, challengeFor = proveAs?.deviceId)) {
-      is Hello.Answered -> hello.identity
-      is Hello.Ended -> return hello.result
+  /** The whole ceremony, up to its last step, which it returns. */
+  private suspend fun pairOnce(
+    code: PairingCode,
+    hash: String,
+    phoneName: String,
+    say: suspend (PairingStep) -> Unit,
+  ): PairingStep {
+    val phone = try {
+      identities.create()
+    } catch (e: PhoneIdentityException) {
+      log.e("pairing.no_key", e)
+      return PairingStep.Failed(PairingFailure.PHONE_FAILED, sameCodeMayServe = true)
     }
-    if (!identity.phoneAccess) return PairResult.PhoneAccessOff
-    if (identity.apiVersion < ConnectivityRules.MIN_SERVER_API) return PairResult.Failed(AppError.Computer.ComputerTooOld)
-    val serverId = identity.serverId ?: return PairResult.Failed(AppError.Computer.Malformed)
-    // The answer at this address must be the computer the learner picked, and one computer at a time (D-29).
-    if (target.serverId != null && target.serverId != serverId) return PairResult.Failed(AppError.Computer.DifferentComputer)
-    if (existing != null && existing.serverId != serverId) return PairResult.Failed(AppError.Computer.DifferentComputer)
-    if (proveAs != null && !proves(identity, proveAs, address)) {
-      // The public server id without this phone's proof: no code, no re-activation proof, the pairing untouched.
-      log.w("connectivity.pairing_address_unproven")
-      return PairResult.Failed(AppError.Computer.DifferentComputer)
-    }
-
-    val previous = proveAs?.let { reactivation(it, code) }
-    val request = PairRequest(
-      code = code,
-      deviceName = deviceName,
-      appVersion = appVersion.code,
-      appVersionName = appVersion.name,
-      previousDeviceId = previous?.first,
-      previousTokenProof = previous?.second,
-    )
-    val grant = when (val answer = peers.withCandidate(address) { client.pair(address, request) }) {
-      is ApiResult.Ok -> answer.value
-      is ApiResult.Refused -> return refusedPair(answer)
-      is ApiResult.Failed -> return PairResult.Failed(answer.error)
-    }
-    if (grant.serverId != serverId) {
-      grant.token.fill(Char(0))
-      return PairResult.Failed(AppError.Computer.DifferentComputer)
-    }
-    return adoptGrant(grant.copy(name = ComputerNames.clean(grant.name, fallback = identity.name)), address, deviceName)
-  }
-
-  /** What `hello` at a candidate gave pairing: an identity to go on with, or the result pairing ends with. */
-  private sealed interface Hello {
-    data class Answered(val identity: ComputerIdentity) : Hello
-
-    data class Ended(val result: PairResult) : Hello
-  }
-
-  /**
-   * `hello` at [address] as the single candidate (with a challenge for [challengeFor]); after a `404`, the legacy
-   * health at the same candidate, inside the same block, so the guard lets it through (server-contract 6.2).
-   */
-  private suspend fun helloAt(address: HostPort, challengeFor: DeviceId?): Hello = peers.withCandidate(address) {
-    when (val hello = client.hello(address, challengeFor)) {
-      is ApiResult.Ok -> Hello.Answered(hello.value)
-      is ApiResult.Refused -> Hello.Ended(refusedHello(hello, address))
-      is ApiResult.Failed -> Hello.Ended(PairResult.Failed(hello.error))
-    }
-  }
-
-  /**
-   * Whether [identity], the answer to a challenge for [paired]'s device at [address], proves it is the paired computer:
-   * a valid proof for the paired server id, from a device the computer knows, revoked or not (a revoked phone must be
-   * able to connect again, spec 7.4). Anything else is a different computer (D-37).
-   */
-  private fun proves(identity: ComputerIdentity, paired: PairingRecord, address: HostPort): Boolean {
-    val target = ProbeTarget(paired.serverId, paired.serverName, paired.deviceId, address)
-    return when (val verdict = ProbeVerdicts.hello(ApiResult.Ok(identity, OK), target)) {
-      ProbeVerdicts.Hello.Proven -> true
-      is ProbeVerdicts.Hello.Report -> verdict.report == ProbeReport.ConnectAgain
-      else -> false
-    }
-  }
-
-  /**
-   * Whether this phone can still compute proofs with its stored key: false only when the store says the key cannot be
-   * read (restored to another phone, key store cleared; architecture 20.3) or is gone. A store that fails to read
-   * (DataStore's `IOException`) does not count as unreadable: the proof is still asked for, and fails safe.
-   */
-  private suspend fun canProve(): Boolean = try {
-    store.withDeviceKey { } is DeviceKeyResult.Ok
-  } catch (e: IOException) {
-    log.w("connectivity.key_check_failed", e)
-    true
-  }
-
-  /**
-   * Stores the grant in one write, makes its address current, then asks the computer to prove itself with the new key
-   * and probes it (architecture 6.3). A computer that answers without the proof is not kept: the pairing is removed
-   * and nothing is sent there. A probe that only fails to arrive keeps the pairing; the status machine probes again.
-   */
-  private suspend fun adoptGrant(grant: PairGrant, address: HostPort, deviceName: String): PairResult {
-    val now = clock.now()
+    var stored: LinkRecord? = null
     try {
-      store.save(grant, address, deviceName, now, grant.serverTime - now.epochSecond)
-    } catch (e: IOException) {
-      log.w("connectivity.pairing_not_stored", e)
-      return PairResult.Failed(AppError.Computer.Refused(NOT_STORED, "The pairing could not be stored on this phone."))
-    }
-    val record = current()
-      ?: return PairResult.Failed(AppError.Computer.Refused(NOT_STORED, "The pairing could not be stored on this phone."))
-    peers.setCurrent(address)
-    val target = ProbeTarget(record.serverId, record.serverName, record.deviceId, address)
-    val proven = ProbeVerdicts.hello(client.hello(address, challengeFor = record.deviceId), target)
-    if (proven == ProbeVerdicts.Hello.ProofFailed || proven == ProbeVerdicts.Hello.Report(ProbeReport.DifferentComputer)) {
-      log.w("connectivity.pairing_unproven")
-      forgetLocally(clearStore = true)
-      return PairResult.Failed(AppError.Computer.DifferentComputer)
-    }
-    val computer = record.toPaired()
-    if (proven == ProbeVerdicts.Hello.Proven) {
-      when (val health = ProbeVerdicts.health(client.health(), target, appVersion.code)) {
-        is ProbeReport.Success -> status.adopt(target, health.health, computer.copy(lastSeen = now))
-        ProbeReport.AppTooOld -> {
-          // Kept: once this app is updated, the same pairing works (the status says "Update this app").
-          status.checkLater()
-          return PairResult.AppTooOld
-        }
-        else -> status.checkLater()
-      }
-    } else {
-      status.checkLater()
-    }
-    syncTrigger.get().request(SyncReason.PAIRED)
-    return PairResult.Paired(computer)
-  }
-
-  /** A refused `hello` (runs inside the candidate block: the legacy health after a `404` goes to the same address). */
-  private suspend fun refusedHello(refused: ApiResult.Refused, address: HostPort): PairResult = when {
-    refused.status == NOT_FOUND ->
-      PairResult.Failed(if (olderPhonoTrainer(address)) AppError.Computer.ComputerTooOld else AppError.Computer.Malformed)
-    refused.code in PHONE_ACCESS_CODES -> PairResult.PhoneAccessOff
-    else -> PairResult.Failed(AppError.Computer.Refused(refused.code, refused.detail))
-  }
-
-  private fun refusedPair(refused: ApiResult.Refused): PairResult = when {
-    refused.code == "code_invalid" -> PairResult.CodeInvalid
-    refused.code == "code_expired" -> PairResult.CodeExpired
-    refused.code == "code_locked" -> PairResult.CodeLocked
-    refused.code == "rate_limited" || refused.status == TOO_MANY -> PairResult.RateLimited(refused.retryAfterS)
-    refused.code == "app_too_old" || refused.status == UPGRADE_REQUIRED -> PairResult.AppTooOld
-    refused.code in PHONE_ACCESS_CODES -> PairResult.PhoneAccessOff
-    else -> PairResult.Failed(AppError.Computer.Refused(refused.code, refused.detail))
-  }
-
-  /**
-   * "Connect again" with the same computer, once its address proved it is that computer: the stored device id and the
-   * proof made with its key, so the computer re-activates the same device (security review L-1). A key that cannot be
-   * read pairs as a new device, silently.
-   */
-  private suspend fun reactivation(existing: PairingRecord, code: String): Pair<DeviceId, String>? = try {
-    when (val proof = store.withDeviceKey { key -> ReactivationProof.of(key, code) }) {
-      is DeviceKeyResult.Ok -> existing.deviceId to proof.value
-      DeviceKeyResult.NotPaired, DeviceKeyResult.Unreadable -> null
-    }
-  } catch (e: IOException) {
-    log.w("connectivity.old_key_unreadable", e)
-    null
-  }
-
-  // --- a new address (spec 7.3 item 5, F-02-AC6) ---------------------------------------------------------------------
-
-  override suspend fun useNewAddress(address: HostPort): CheckResult {
-    val record = current() ?: return CheckResult.DifferentComputer
-    if (!policy.allowsCandidate(address.host)) return CheckResult.NotPrivate
-    if (!monitor.network.value.onHomeNetwork) return CheckResult.NoAnswer
-    return session.lock.withLock {
-      val target = ProbeTarget(record.serverId, record.serverName, record.deviceId, address)
-      val verdict = peers.withCandidate(address) {
-        when (val hello = ProbeVerdicts.hello(client.hello(address, challengeFor = record.deviceId), target)) {
-          ProbeVerdicts.Hello.NeedLegacy ->
-            ProbeVerdicts.Hello.Report(ProbeVerdicts.legacy(client.legacyHealth(address)))
-          else -> hello
+      val end = ceremony.run(code, phone, phoneName, Witness(say) { spent += hash })
+      val failure = when (end) {
+        is CeremonyEnd.Failed -> end.reason
+        is CeremonyEnd.Granted -> {
+          // Known here whatever happens next: a cancellation must not take the key of a computer that was stored.
+          withContext(NonCancellable) { stored = store(end, phone, phoneName) }
+          PairingFailure.PHONE_FAILED
         }
       }
-      when (verdict) {
-        ProbeVerdicts.Hello.Proven -> accept(record, target, revoked = false)
-        ProbeVerdicts.Hello.ProofFailed -> CheckResult.DifferentComputer
-        ProbeVerdicts.Hello.NeedLegacy -> CheckResult.NotPhonoTrainer
-        is ProbeVerdicts.Hello.Report -> when (val report = verdict.report) {
-          ProbeReport.ConnectAgain -> accept(record, target, revoked = true)
-          ProbeReport.DifferentComputer -> CheckResult.DifferentComputer
-          ProbeReport.ComputerTooOld -> CheckResult.TooOld
-          is ProbeReport.Failure -> when (report.outcome) {
-            ProbeOutcome.PhoneAccessOff -> CheckResult.PhoneAccessOff
-            ProbeOutcome.NotPhonoTrainer -> CheckResult.NotPhonoTrainer
-            else -> CheckResult.NoAnswer
-          }
-          else -> CheckResult.NoAnswer
-        }
-      }
+      return stored?.let { PairingStep.Paired(it.toPaired()) }
+        ?: PairingStep.Failed(failure, sameCodeMayServe = hash !in spent && failure !in NEEDS_ANOTHER_CODE)
+    } finally {
+      if (stored == null) withContext(NonCancellable) { deleteKey(phone.alias) }
     }
   }
 
-  /** The address proved it is the paired computer: it is stored, made current and probed (a revoked phone included). */
-  private suspend fun accept(record: PairingRecord, target: ProbeTarget, revoked: Boolean): CheckResult {
-    val address = target.address
+  private class Asked(val digits: String) {
+    val answer = CompletableDeferred<Boolean>()
+  }
+
+  private inner class Witness(
+    private val tell: suspend (PairingStep) -> Unit,
+    private val spend: () -> Unit,
+  ) : PairingWitness {
+    override suspend fun say(step: PairingStep) {
+      // Before the screen shows it, so no answer comes too early.
+      if (step is PairingStep.Comparing && step.asksHere) asked.value = Asked(step.digits)
+      tell(step)
+    }
+
+    override suspend fun sameDigits(digits: String): Boolean {
+      val question = asked.value?.takeIf { it.digits == digits } ?: return false
+      return try {
+        question.answer.await()
+      } finally {
+        asked.value = null
+      }
+    }
+
+    override fun sealOpened() = spend()
+  }
+
+  /** Null when the phone could not store it. It is not left half-way: the computer already has this phone. */
+  private suspend fun store(end: CeremonyEnd.Granted, phone: PhoneIdentity, phoneName: String): LinkRecord? =
+    session.lock.withLock {
+      val before = readLink()
+      val replacesOld = readOld() != null
+      val stored = try {
+        links.save(
+          grant = end.grant,
+          computerPin = end.computerPin,
+          keyAlias = phone.alias,
+          deviceName = phoneName,
+          pairedAt = clock.now(),
+          overUsb = if (end.over == LinkWay.USB) UsbAnswer.YES else UsbAnswer.NOT_YET,
+        )
+      } catch (e: IOException) {
+        log.e("pairing.not_stored", e)
+        null
+      } catch (e: ProviderException) {
+        // The keystore could not encrypt the discovery key.
+        log.e("pairing.not_sealed", e)
+        null
+      } catch (e: GeneralSecurityException) {
+        log.e("pairing.not_sealed", e)
+        null
+      } ?: return@withLock null
+      // Whatever was going on was with the computer before this one.
+      sessions.close()
+      before?.let { deleteKey(it.keyAlias) }
+      if (replacesOld) leaveOldComputer()
+      status.linked(stored)
+      settle(stored.computerId, stored.libraryId)
+      syncTrigger.get().request(SyncReason.PAIRED)
+      stored
+    }
+
+  /** The clips on this phone go to the new computer, if they are of its library. */
+  private suspend fun settle(computer: ServerId, library: LibraryId) {
     try {
-      store.updateAddress(address, clock.now())
+      cleanup.handOver(computer, library)
+      links.markSettled()
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: IOException) {
-      log.w("connectivity.address_not_stored", e)
+      log.e("pairing.not_settled", e)
+    } catch (e: RuntimeException) {
+      log.e("pairing.not_settled", e)
     }
-    peers.setCurrent(address)
-    val found = FoundComputer(record.serverId, record.serverName, address, record.apiVersion, true, false, false)
-    if (revoked) {
-      status.checkLater()
-      return CheckResult.Ok(found)
-    }
-    when (val health = ProbeVerdicts.health(client.health(), target, appVersion.code)) {
-      is ProbeReport.Success -> status.adopt(target, health.health, record.toPaired().copy(address = address))
-      else -> status.checkLater()
-    }
-    return CheckResult.Ok(found)
   }
 
-  // --- forget (architecture 6.3, spec 7.9, F-22) ---------------------------------------------------------------------
+  /** The system may end the process at any moment: then keys of no use are left, or clips of another computer. */
+  private suspend fun finishWhatWasCutShort() {
+    val link = try {
+      links.current()
+    } catch (e: IOException) {
+      // Without knowing which key is in use, none is deleted.
+      log.w("pairing.unreadable", e)
+      return
+    }
+    ignoringKeystore { identities.deleteAllBut(link?.keyAlias) }
+    if (link != null && !link.settled) settle(link.computerId, link.libraryId)
+  }
+
+  override val usbQuestion: StateFlow<UsbQuestion?> = usb.question
+
+  override suspend fun answerUsb(synchronize: Boolean, askEveryTime: Boolean) = keepingAnswer {
+    usb.answer(synchronize, askEveryTime)
+  }
+
+  override suspend fun setUsbAnswer(answer: UsbAnswer) = keepingAnswer { usb.set(answer) }
+
+  /** An answer that could not be stored holds while the cable is connected; the phone asks again the next time. */
+  private suspend fun keepingAnswer(change: suspend () -> Unit) = try {
+    change()
+  } catch (e: IOException) {
+    log.w("pairing.usb_answer_not_stored", e)
+  }
 
   /**
-   * "Forget this computer": the unpair is sent at once, only while connected and for at most 5 s, never queued (the
-   * key is deleted right after); then the pairing and its key are removed, the unique works cancelled, and the
-   * library database updated ([ForgetCleanup]). Clips and waiting requests stay.
+   * "Forget this computer" (docs/phone-link.md 3.6, spec 7.9, F-22): the pairing and its key are deleted, the unique
+   * works cancelled, and the library database updated ([ForgetCleanup]). Clips and waiting requests stay.
    */
   override suspend fun forget(): ForgetResult = session.lock.withLock {
-    val record = current()
-    if (record != null && status.status.value is ComputerStatus.Connected) {
-      val unpaired = withTimeoutOrNull(ConnectivityRules.UNPAIR_LIMIT.toMillis()) { client.unpairSelf() }
-      if (unpaired !is ApiResult.Ok) log.i { "unpair not confirmed; the computer keeps this phone until revoked there" }
-    }
+    val link = readLink()
+    val oldRecord = readOld()
+    // The computer is told while it listens and never later (3.6): the key is deleted right after. Over the link this
+    // is `DELETE /api/phone/devices/self`, which comes with the client of the sessions.
+    if (link == null && oldRecord != null) tellOldComputer()
     try {
-      store.clear()
+      if (link != null) links.clear() else old.clear()
     } catch (e: IOException) {
       log.w("connectivity.forget_failed", e)
       return@withLock ForgetResult.Failed(AppError.Storage.Io)
     }
-    forgetLocally(clearStore = false)
-    work.cancelAll()
-    if (record != null) {
-      try {
-        cleanup.forget(record.serverId)
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: RuntimeException) {
-        log.e("connectivity.forget_cleanup_failed", e)
-      }
-    }
-    ForgetResult.Forgotten
-  }
-
-  /** No current address, nothing verified, and the status machine told at once. */
-  private suspend fun forgetLocally(clearStore: Boolean) {
-    if (clearStore) {
-      try {
-        store.clear()
-      } catch (e: IOException) {
-        log.w("connectivity.forget_failed", e)
-      }
-    }
+    sessions.close()
+    link?.let { deleteKey(it.keyAlias) }
     peers.setCurrent(null)
     verified.reset()
     status.forgotten()
+    work.cancelAll()
+    (link?.computerId ?: oldRecord?.serverId)?.let { forgetIn(it) }
+    ForgetResult.Forgotten
   }
 
-  private suspend fun current(): PairingRecord? = try {
-    store.current()
+  private suspend fun forgetIn(computer: ServerId) {
+    try {
+      cleanup.forget(computer)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: RuntimeException) {
+      log.e("connectivity.forget_cleanup_failed", e)
+    }
+  }
+
+  // --- a pairing with the old application -----------------------------------------------------------------------------
+
+  /** Its client stops: no current address, and nothing verified. Its record and its token went with the new pairing. */
+  private fun leaveOldComputer() {
+    peers.setCurrent(null)
+    verified.reset()
+    work.cancelAll()
+  }
+
+  private suspend fun tellOldComputer() {
+    if (status.status.value !is ComputerStatus.Connected) return
+    val unpaired = withTimeoutOrNull(ConnectivityRules.UNPAIR_LIMIT.toMillis()) { oldClient.unpairSelf() }
+    if (unpaired !is ApiResult.Ok) log.i { "unpair not confirmed; the computer keeps this phone until revoked there" }
+  }
+
+  private suspend fun readLink(): LinkRecord? = orNull { links.current() }
+
+  private suspend fun readOld(): PairingRecord? = orNull { old.current() }
+
+  private suspend fun <T> orNull(read: suspend () -> T?): T? = try {
+    read()
   } catch (e: IOException) {
     log.w("connectivity.pairing_unreadable", e)
     null
   }
 
+  private suspend fun deleteKey(alias: String) = ignoringKeystore { identities.delete(alias) }
+
+  /** A key that cannot be deleted is of no use to anybody, and the next start tries again. */
+  private suspend fun ignoringKeystore(change: suspend () -> Unit) = try {
+    change()
+  } catch (e: GeneralSecurityException) {
+    log.w("pairing.key_not_deleted", e)
+  } catch (e: ProviderException) {
+    log.w("pairing.key_not_deleted", e)
+  }
+
   private companion object {
-    val CODE = Regex("^[0-9]{6}$")
-    val PHONE_ACCESS_CODES = setOf("phone_access_off", "lan_forbidden")
-    const val OK = 200
-    const val NOT_FOUND = 404
-    const val UPGRADE_REQUIRED = 426
-    const val TOO_MANY = 429
-    const val NOT_STORED = "not_stored"
+    /** Those after which the code on the computer is another, or none. The rest can be tried again with the same one. */
+    val NEEDS_ANOTHER_CODE = setOf(
+      PairingFailure.NOT_A_CODE, PairingFailure.WRONG_CODE, PairingFailure.CODE_USED, PairingFailure.CODE_EXPIRED,
+      PairingFailure.TOO_MANY_TRIES, PairingFailure.NOT_CONFIRMED, PairingFailure.DIGITS_DIFFER,
+      PairingFailure.NOT_CONFIRMED_HERE, PairingFailure.ANOTHER_COMPUTER, PairingFailure.INCOMPATIBLE,
+    )
   }
 }

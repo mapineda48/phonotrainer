@@ -44,7 +44,6 @@ import com.mapineda48.phonotrainer.core.designsystem.theme.PhonoTheme
 import com.mapineda48.phonotrainer.core.designsystem.trace.StylusTrace
 import com.mapineda48.phonotrainer.core.designsystem.trace.sampleContour
 import com.mapineda48.phonotrainer.core.domain.model.ComputerStatus
-import com.mapineda48.phonotrainer.core.domain.model.ProbeOutcome
 import com.mapineda48.phonotrainer.core.domain.model.RequestAction
 import com.mapineda48.phonotrainer.core.domain.model.RequestCounts
 import com.mapineda48.phonotrainer.core.domain.model.RequestProgress
@@ -69,7 +68,6 @@ enum class ConnectionAction {
   SEE_REQUESTS,
   SYNC_NOW,
   DETAILS,
-  NEW_ADDRESS,
   ATTENTION,
   STORAGE,
   BATTERY_SETTINGS,
@@ -271,7 +269,6 @@ private fun ConnectionAction.labelRes(): Int = when (this) {
   ConnectionAction.SEE_REQUESTS -> R.string.connection_action_requests
   ConnectionAction.SYNC_NOW -> R.string.connection_action_sync_now
   ConnectionAction.DETAILS -> R.string.connection_action_details
-  ConnectionAction.NEW_ADDRESS -> R.string.connection_action_new_address
   ConnectionAction.STORAGE -> R.string.connection_action_storage
   ConnectionAction.BATTERY_SETTINGS -> R.string.connection_action_battery
   // The inline action's words are the request action's own (RequestAction.labelRes), never this fallback.
@@ -310,7 +307,7 @@ private fun ConnectionStatusCardPreview() {
       extras = ConnectionCardExtras(now = now, clipsOnPhone = 3, clipsTotal = 10, storageNearlyFull = true),
     )
     ConnectionStatusCard(
-      status = ComputerStatus.NotReachable("Desk PC", now.minusSeconds(10_800), addressMayHaveChanged = true, ProbeOutcome.NoAnswer(3)),
+      status = ComputerStatus.Waiting("Desk PC", now.minusSeconds(10_800)),
       sync = SyncState.Idle,
       counts = RequestCounts(waiting = 2, onComputer = 0, needsAttention = 0, readyNew = 0),
       transfers = null,

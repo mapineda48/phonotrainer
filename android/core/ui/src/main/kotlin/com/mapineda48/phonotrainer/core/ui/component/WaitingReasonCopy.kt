@@ -32,14 +32,14 @@ object WaitingReasonCopy {
 
   /**
    * Steps 3 and 4: not connected, "Not on Wi-Fi" without Wi-Fi (`Offline`, `NotOnWifi`) and "Your computer isn't
-   * reachable" otherwise (`Looking`, `Checking`, `NotReachable`); connected after a failed attempt, "Will try again in
+   * reachable" otherwise (`Looking`, `Checking`, `Waiting`, `NotReachable`); connected after a failed attempt, "Will try again in
    * {n} min" ([WaitingInfo.attempts] 1 or 2, {n} from [WaitingInfo.nextAttemptAt] and [now], at least 1) and, after 3
    * or more, "Couldn't send yet: will try again". Null when connected before a failed attempt, and for `NotConnected`,
    * for which D-61 names no words (the queue simply waits for a computer).
    */
   fun connection(status: ComputerStatus, waiting: WaitingInfo?, now: Instant, resources: Resources): String? = when (status) {
     ComputerStatus.Offline, ComputerStatus.NotOnWifi -> resources.getString(R.string.waiting_not_on_wifi)
-    ComputerStatus.Looking, ComputerStatus.Checking, is ComputerStatus.NotReachable ->
+    ComputerStatus.Looking, ComputerStatus.Checking, is ComputerStatus.Waiting, is ComputerStatus.NotReachable ->
       resources.getString(R.string.waiting_unreachable)
     is ComputerStatus.Connected -> retry(waiting, now, resources)
     ComputerStatus.NotConnected, ComputerStatus.ConnectAgain, ComputerStatus.ComputerTooOld, ComputerStatus.AppTooOld,

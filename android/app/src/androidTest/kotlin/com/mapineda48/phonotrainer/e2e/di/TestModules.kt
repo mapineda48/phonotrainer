@@ -22,8 +22,10 @@ import com.mapineda48.phonotrainer.core.network.NetworkPolicyModule
 import com.mapineda48.phonotrainer.core.network.api.AddressPolicy
 import com.mapineda48.phonotrainer.core.network.api.ComputerCallObserver
 import com.mapineda48.phonotrainer.core.network.api.ComputerNetworkBinder
+import com.mapineda48.phonotrainer.core.network.api.IncomingCalls
 import com.mapineda48.phonotrainer.core.testing.TestClock
 import com.mapineda48.phonotrainer.core.testing.fake.connectivity.FakeNetworkMonitor
+import com.mapineda48.phonotrainer.core.testing.link.FakeIncomingCalls
 import com.mapineda48.phonotrainer.di.ClockModule
 import com.mapineda48.phonotrainer.di.CoroutinesModule
 import dagger.Module
@@ -80,7 +82,8 @@ internal class ReleasePolicyPlusLoopback(private val release: AddressPolicy) : A
 
 /**
  * Replaces `ConnectivitySeamsModule`: a scripted network (Wi-Fi by default; inject [FakeNetworkMonitor] to switch to
- * offline or mobile only) and [FakeDiscovery], which this test's fake computer answers.
+ * offline or mobile only), [FakeDiscovery], which this test's fake computer answers, and [FakeIncomingCalls], the door
+ * at which `LinkDesk` calls.
  */
 @Module
 @TestInstallIn(components = [SingletonComponent::class], replaces = [ConnectivitySeamsModule::class])
@@ -94,6 +97,13 @@ object TestConnectivitySeamsModule {
 
   @Provides
   fun discovery(fake: FakeDiscovery): DiscoveryTransport = fake
+
+  @Provides
+  @Singleton
+  fun fakeIncomingCalls(): FakeIncomingCalls = FakeIncomingCalls()
+
+  @Provides
+  fun incomingCalls(fake: FakeIncomingCalls): IncomingCalls = fake
 }
 
 /**

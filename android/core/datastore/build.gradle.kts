@@ -6,6 +6,7 @@ plugins {
 
 dependencies {
   api(project(":core:domain"))
+  api(project(":core:network-api"))
   implementation(project(":core:common"))
   api(libs.androidx.datastore.preferences)
   implementation(libs.kotlinx.coroutines.android)

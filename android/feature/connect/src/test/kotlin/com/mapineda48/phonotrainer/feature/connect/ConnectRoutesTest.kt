@@ -25,7 +25,6 @@ class ConnectRoutesTest {
   fun theCardsControlsLeadWhereTheySay() {
     assertThat(DetailsDestinations.of(ConnectionAction.CONNECT)).isEqualTo(ConnectKey(ConnectMode.FROM_HOME))
     assertThat(DetailsDestinations.of(ConnectionAction.CONNECT_AGAIN)).isEqualTo(ConnectKey(ConnectMode.CONNECT_AGAIN))
-    assertThat(DetailsDestinations.of(ConnectionAction.NEW_ADDRESS)).isEqualTo(ConnectKey(ConnectMode.NEW_ADDRESS))
     assertThat(DetailsDestinations.of(ConnectionAction.SEE_REQUESTS)).isEqualTo(RequestsKey)
     assertThat(DetailsDestinations.of(ConnectionAction.STORAGE)).isEqualTo(StorageKey)
     // "Why?" and "Details" are this page; "Sync now" is a call.

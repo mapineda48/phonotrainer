@@ -4,7 +4,6 @@ import androidx.navigation3.runtime.NavKey
 import com.google.common.truth.Truth.assertThat
 import com.mapineda48.phonotrainer.core.domain.api.SettingsRepository
 import com.mapineda48.phonotrainer.core.domain.model.DeviceId
-import com.mapineda48.phonotrainer.core.domain.model.HostPort
 import com.mapineda48.phonotrainer.core.domain.model.LibraryId
 import com.mapineda48.phonotrainer.core.domain.model.PairedComputer
 import com.mapineda48.phonotrainer.core.domain.model.ServerId
@@ -125,7 +124,6 @@ class WelcomeViewModelTest {
       name = "Study desk",
       deviceId = DeviceId("d1"),
       deviceName = "Galaxy phone",
-      address = HostPort("192.0.2.10", 8000),
       libraryId = LibraryId("l1"),
       pairedAt = Instant.parse("2026-10-18T09:00:00Z"),
       lastSeen = null,

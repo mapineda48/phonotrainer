@@ -1,13 +1,12 @@
 package com.mapineda48.phonotrainer.feature.connect
 
-import com.mapineda48.phonotrainer.core.domain.model.CheckResult
 import com.mapineda48.phonotrainer.core.domain.model.ComputerStatus
 import com.mapineda48.phonotrainer.core.domain.model.ConnectionDiagnostics
 import com.mapineda48.phonotrainer.core.domain.model.DecoderInfo
-import com.mapineda48.phonotrainer.core.domain.model.FoundComputer
 import com.mapineda48.phonotrainer.core.domain.model.HostPort
+import com.mapineda48.phonotrainer.core.domain.model.LinkWay
+import com.mapineda48.phonotrainer.core.domain.model.PairingFailure
 import com.mapineda48.phonotrainer.core.domain.model.ProbeOutcome
-import com.mapineda48.phonotrainer.core.domain.model.ServerId
 import com.mapineda48.phonotrainer.core.navigation.ConnectMode
 import java.time.Instant
 
@@ -18,77 +17,35 @@ import java.time.Instant
 internal object ConnectSamples {
   val now: Instant = Instant.parse("2026-10-18T10:00:00Z")
 
-  val desk = FoundComputer(ServerId("a1b2c3d4e5f6a7b8"), "Study desk", HostPort("192.0.2.10", 8000), 6, phoneAccess = true, tooOld = false, conflict = false)
-  val deskTwin = desk.copy(serverId = ServerId("f0e1d2c3b4a59687"), address = HostPort("192.0.2.11", 8000), conflict = true)
-  val deskElsewhere = desk.copy(address = HostPort("192.0.2.12", 8000), conflict = true)
-  val old = FoundComputer(ServerId("0123456789abcdef"), "Old laptop", HostPort("192.0.2.30", 8000), 5, phoneAccess = true, tooOld = true, conflict = false)
-  val other = FoundComputer(ServerId("fedcba9876543210"), "Living room", HostPort("192.0.2.40", 8000), 6, phoneAccess = true, tooOld = false, conflict = false)
+  /** Sixteen characters that no computer made. */
+  const val CODE = "ABCDEFGHIJKLMNOP"
 
-  val searching = ConnectUiState(mode = ConnectMode.FROM_HOME, search = SearchUi.Searching, deviceName = "Galaxy phone")
+  val firstRun = ConnectUiState(mode = ConnectMode.FIRST_RUN, phoneName = "Galaxy phone")
 
-  val firstRun = searching.copy(mode = ConnectMode.FIRST_RUN)
+  val fromHome = firstRun.copy(mode = ConnectMode.FROM_HOME)
 
-  /** One computer found, preselected, its code being typed. */
-  val found = ConnectUiState(
-    mode = ConnectMode.FROM_HOME,
-    search = SearchUi.Found(listOf(ComputerRow(desk, RowKind.READY), ComputerRow(old, RowKind.TOO_OLD)), conflict = false, stillLooking = false),
-    selectedKey = ComputerRow.keyOf(desk),
-    code = "482",
-    deviceName = "Galaxy phone",
-  )
+  val typed = fromHome.copy(code = CODE)
 
-  /** Two answers with one name (D-39, F-02-AC10): every one a row, none picked, the note above. */
-  val conflict = ConnectUiState(
-    mode = ConnectMode.FROM_HOME,
-    search = SearchUi.Found(listOf(ComputerRow(desk.copy(conflict = true), RowKind.READY), ComputerRow(deskTwin, RowKind.READY)), conflict = true, stillLooking = false),
-    deviceName = "Galaxy phone",
-  )
+  val connectAgain = fromHome.copy(mode = ConnectMode.CONNECT_AGAIN, pairedName = "Study desk")
 
-  /** One server id answering from two addresses (the second run of F-02-AC10). */
-  val sameIdTwice = conflict.copy(
-    search = SearchUi.Found(listOf(ComputerRow(desk.copy(conflict = true), RowKind.READY), ComputerRow(deskElsewhere, RowKind.READY)), conflict = true, stillLooking = true),
-  )
+  /** The phone was paired with the old application (docs/phone-link.md 3.6). */
+  val outdated = fromHome.copy(pairedName = "Study desk", outdated = true)
 
-  val nothingFound = ConnectUiState(mode = ConnectMode.FIRST_RUN, search = SearchUi.NothingFound, deviceName = "Galaxy phone")
+  val listening = typed.copy(stage = ConnectStage.Listening)
 
-  val notOnWifi = ConnectUiState(mode = ConnectMode.FROM_HOME, search = SearchUi.NotOnWifi, deviceName = "Galaxy phone")
+  val checking = typed.copy(stage = ConnectStage.Checking)
 
-  /** "Enter the address instead" answered by a computer without phone access for this network (D-42). */
-  val phoneAccessOff = nothingFound.copy(
-    mode = ConnectMode.FROM_HOME,
-    addressOpen = true,
-    address = "192.0.2.10:8000",
-    addressCheck = AddressCheck.Answered(CheckResult.PhoneAccessOff),
-  )
+  val asked = typed.copy(stage = ConnectStage.Comparing("482913", LinkWay.WIFI, asksHere = true))
 
-  val tooOld = phoneAccessOff.copy(addressCheck = AddressCheck.Answered(CheckResult.TooOld))
+  val saidYes = typed.copy(stage = ConnectStage.Comparing("482913", LinkWay.WIFI, asksHere = true, saidYes = true))
 
-  /** The typed address answered: the computer is listed under the field and picked. */
-  val typed = nothingFound.copy(
-    mode = ConnectMode.FROM_HOME,
-    addressOpen = true,
-    address = "192.0.2.10:8000",
-    addressCheck = AddressCheck.Answered(CheckResult.Ok(desk)),
-    typed = ComputerRow(desk, RowKind.READY, typed = true),
-    selectedKey = ComputerRow.keyOf(desk),
-  )
+  /** The code brought the computer's key, and the computer called over the cable. */
+  val shownOverUsb = typed.copy(stage = ConnectStage.Comparing("482913", LinkWay.USB, asksHere = false))
 
-  fun codeError(error: CodeError): ConnectUiState = found.copy(code = "", codeError = error, codeErrorSerial = 1)
+  val connected = fromHome.copy(stage = ConnectStage.Connected("Study desk"))
 
-  /** "Connect again": only the paired computer can be picked; another one is muted. */
-  val connectAgain = ConnectUiState(
-    mode = ConnectMode.CONNECT_AGAIN,
-    pairedName = "Study desk",
-    search = SearchUi.Found(listOf(ComputerRow(desk, RowKind.PAIRED), ComputerRow(other, RowKind.OTHER_COMPUTER)), conflict = false, stillLooking = false),
-    selectedKey = ComputerRow.keyOf(desk),
-    deviceName = "Galaxy phone",
-  )
-
-  val newAddress = ConnectUiState(mode = ConnectMode.NEW_ADDRESS, pairedName = "Study desk", addressOpen = true, deviceName = "Galaxy phone")
-
-  val paired = found.copy(done = ConnectDone.Paired("Study desk"))
-
-  val newAddressDone = newAddress.copy(done = ConnectDone.NewAddress("Study desk"))
+  fun failed(reason: PairingFailure, sameCodeMayServe: Boolean = false): ConnectUiState =
+    typed.copy(stage = ConnectStage.Failed(reason, sameCodeMayServe))
 
   val decoders = listOf(
     DecoderInfo("video/av01", 3840, 2160, 60.0, hardware = true),
@@ -134,6 +91,12 @@ internal object ConnectSamples {
       addressChangedAt = now.minusSeconds(86_400),
       backgroundRestricted = true,
     ),
+  )
+
+  /** Paired over the link: the computer is the one that calls, so there is no address and no check to speak of. */
+  val detailsWaiting = detailsConnected.copy(
+    status = ComputerStatus.Waiting("Study desk", now.minusSeconds(10_800)),
+    diagnostics = diagnostics.copy(address = null, lastProbe = null, lastProbeAt = null),
   )
 
   /** Never paired, not on Wi-Fi: little to say, the decoders still listed. */

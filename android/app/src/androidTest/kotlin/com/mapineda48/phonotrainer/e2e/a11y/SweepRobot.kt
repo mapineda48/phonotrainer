@@ -18,10 +18,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.platform.app.InstrumentationRegistry
-import com.mapineda48.phonotrainer.core.navigation.ConnectMode
 import com.mapineda48.phonotrainer.core.testing.a11y.A11yAudit
 import com.mapineda48.phonotrainer.e2e.PhonoRobot
-import com.mapineda48.phonotrainer.feature.connect.ConnectTags
 import com.mapineda48.phonotrainer.feature.watch.R as WatchR
 import com.mapineda48.phonotrainer.feature.watch.WatchTags
 
@@ -230,26 +228,5 @@ class SweepRobot(private val compose: ComposeTestRule, val phono: PhonoRobot) {
   /** The system Back (it closes the sheet, dialog or menu on top); the caller waits for what it closes to go. */
   fun back() {
     phono.back()
-  }
-
-  /**
-   * Waits until Connect (P-06) in [mode] shows what its search found: this test's fake computer answers it
-   * (`FakeDiscovery`), so its row; the new-address mode searches nothing and opens on the address field. Returns the
-   * state, to name the audit.
-   */
-  fun awaitConnectSearch(mode: ConnectMode): String {
-    waitForTag(ConnectTags.PAGE)
-    return if (mode == ConnectMode.NEW_ADDRESS) {
-      reveal(ConnectTags.ADDRESS)
-      "the address field"
-    } else {
-      reveal(ConnectTags.ROW, SEARCH_MS)
-      "the computer that answered"
-    }
-  }
-
-  private companion object {
-    /** Discovery listens for 10 s (F-02-AC1); the fake computer answers the first probe. */
-    const val SEARCH_MS = 15_000L
   }
 }

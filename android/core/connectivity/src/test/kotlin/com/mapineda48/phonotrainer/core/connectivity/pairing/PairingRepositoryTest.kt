@@ -2,33 +2,37 @@ package com.mapineda48.phonotrainer.core.connectivity.pairing
 
 import com.google.common.truth.Truth.assertThat
 import com.mapineda48.phonotrainer.core.connectivity.support.Harness
-import com.mapineda48.phonotrainer.core.connectivity.support.relayDatagram
+import com.mapineda48.phonotrainer.core.connectivity.support.PAST_THE_WAIT
+import com.mapineda48.phonotrainer.core.connectivity.support.calls
+import com.mapineda48.phonotrainer.core.connectivity.support.codeOnTheDesk
+import com.mapineda48.phonotrainer.core.connectivity.support.pairNow
 import com.mapineda48.phonotrainer.core.domain.model.AppError
-import com.mapineda48.phonotrainer.core.domain.model.CheckResult
 import com.mapineda48.phonotrainer.core.domain.model.ComputerStatus
-import com.mapineda48.phonotrainer.core.domain.model.Datagram
-import com.mapineda48.phonotrainer.core.domain.model.DeviceId
 import com.mapineda48.phonotrainer.core.domain.model.ForgetResult
-import com.mapineda48.phonotrainer.core.domain.model.HostPort
-import com.mapineda48.phonotrainer.core.domain.model.PairResult
-import com.mapineda48.phonotrainer.core.domain.model.PairingTarget
-import com.mapineda48.phonotrainer.core.domain.model.SearchState
+import com.mapineda48.phonotrainer.core.domain.model.LibraryId
+import com.mapineda48.phonotrainer.core.domain.model.LinkWay
+import com.mapineda48.phonotrainer.core.domain.model.PairingFailure
+import com.mapineda48.phonotrainer.core.domain.model.PairingStep
 import com.mapineda48.phonotrainer.core.domain.model.ServerId
 import com.mapineda48.phonotrainer.core.domain.model.SyncReason
-import com.mapineda48.phonotrainer.core.domain.model.remote.ComputerIdentity
-import com.mapineda48.phonotrainer.core.domain.model.remote.PairGrant
+import com.mapineda48.phonotrainer.core.domain.model.UsbAnswer
 import com.mapineda48.phonotrainer.core.network.api.ApiResult
 import com.mapineda48.phonotrainer.core.network.api.ComputerClient
-import com.mapineda48.phonotrainer.core.network.api.PairRequest
+import com.mapineda48.phonotrainer.core.network.api.LinkFailure
+import com.mapineda48.phonotrainer.core.network.api.TransportKind
 import com.mapineda48.phonotrainer.core.testing.computer.FakeComputer
-import com.mapineda48.phonotrainer.core.testing.computer.ProofMode
-import com.mapineda48.phonotrainer.core.testing.computer.RecordedCall
 import com.mapineda48.phonotrainer.core.testing.fake.connectivity.FakeNetworkMonitor
-import java.time.Duration
+import com.mapineda48.phonotrainer.core.testing.link.ComputerPairing
+import com.mapineda48.phonotrainer.core.testing.link.PairingCaller
+import com.mapineda48.phonotrainer.core.testing.link.SoftwareIdentity
+import java.security.ProviderException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -36,10 +40,8 @@ import org.junit.After
 import org.junit.Test
 
 /**
- * Pairing, a typed address, a new address and "Forget this computer" against the fake computer (architecture 6.3,
- * spec 7.4 and F-02; work-plan WP-07 Proof: wrong, expired and locked codes, the rate limit with `Retry-After`,
- * "Connect again" with its proof, an unreadable old key, another server id, phone access off, too old through
- * `legacyHealth`, `useNewAddress` only with a valid proof, and "Forget" sending the unpair only when connected).
+ * Pairing as the person lives it (docs/phone-link.md 4.2, 3.6), with a computer that makes its own calculations
+ * ([ComputerPairing]) and a virtual clock: what each step says, what is stored, and that every way out leaves nothing.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PairingRepositoryTest {
@@ -48,500 +50,513 @@ class PairingRepositoryTest {
   @After
   fun closeComputers() = computers.forEach { it.close() }
 
-  private fun computer(name: String = "Study desk", seed: Long = 11): FakeComputer =
-    FakeComputer(name = name, seed = seed).also { computers += it }
+  private fun TestScope.harness(client: ((ComputerClient) -> ComputerClient)? = null) =
+    Harness(this, listOf(FakeComputer().also { computers += it }), clientOverride = client)
 
-  private val sent = mutableListOf<PairRequest>()
+  /** A pairing in progress, and what it has said. */
+  private class Watched(val steps: MutableList<PairingStep>, val job: Job) {
+    val last: PairingStep get() = steps.last()
+    val digits: String get() = steps.filterIsInstance<PairingStep.Comparing>().single().digits
+  }
 
-  private fun TestScope.harness(
-    vararg extra: FakeComputer,
-    client: ((ComputerClient) -> ComputerClient)? = null,
-  ): Harness = Harness(this, listOf(computer()) + extra, clientOverride = { real ->
-    val recording = object : ComputerClient by real {
-      override suspend fun pair(at: HostPort, request: PairRequest): ApiResult<PairGrant> {
-        sent += request
-        return real.pair(at, request)
-      }
-    }
-    client?.invoke(recording) ?: recording
-  }).also { it.computer.rateLimits = false }
+  private fun TestScope.pairing(h: Harness, code: String, name: String = "Pixel 9"): Watched {
+    val steps = mutableListOf<PairingStep>()
+    return Watched(steps, launch { h.pairing.pair(code, name).collect { steps += it } }).also { runCurrent() }
+  }
 
-  private fun Harness.target(computer: FakeComputer = this.computer) =
-    PairingTarget(computer.address, computer.serverId, computer.name)
+  /** Neither a computer, nor its key, nor a connection, nor an open door. */
+  private fun Harness.assertNothingIsLeft() {
+    assertThat(links.value).isNull()
+    assertThat(identities.kept).isEmpty()
+    assertThat(pairingLinks.open).isEmpty()
+    assertThat(calls.listening.value).isEmpty()
+  }
 
-  private suspend fun Harness.pairNow(computer: FakeComputer = this.computer, name: String = "Pixel 9"): PairResult =
-    pairing.pair(target(computer), computer.newPairingCode(), name)
+  private fun failed(reason: PairingFailure, again: Boolean = false) = PairingStep.Failed(reason, sameCodeMayServe = again)
 
-  private fun RecordedCall.route(): String = "$method $path"
-
-  // --- pairing -----------------------------------------------------------------------------------------------------
+  // --- the code was scanned -------------------------------------------------------------------------------------------
 
   @Test
-  fun theCodeShownOnTheComputerPairsWithOneWriteProvesTheNewKeyAndConnects() = runTest {
+  fun aScannedCodeShowsTheComputersDigitsAsksNothingHereAndStoresTheComputer() = runTest {
     val h = harness()
-    val result = h.pairNow()
-    runCurrent()
+    val desk = codeOnTheDesk()
+    h.calls(desk)
 
-    val paired = (result as PairResult.Paired).computer
-    assertThat(paired.serverId).isEqualTo(h.computer.serverId)
-    assertThat(paired.name).isEqualTo("Study desk")
-    assertThat(paired.deviceName).isEqualTo("Pixel 9")
-    assertThat(h.store.saved).hasSize(1)
-    assertThat(h.computer.pairedDevices.map { it.name }).containsExactly("Pixel 9")
-    assertThat(h.computer.requests.map { it.route() }.take(4)).containsExactly(
-      "GET /api/phone/hello", "POST /api/phone/pair", "GET /api/phone/hello", "GET /api/phone/health",
+    val watched = pairing(h, desk.scanned)
+
+    assertThat(watched.steps.dropLast(1)).containsExactly(
+      PairingStep.Listening, PairingStep.Checking,
+      PairingStep.Comparing(desk.asked.single().digits, LinkWay.WIFI, asksHere = false),
     ).inOrder()
-    assertThat(h.computer.requests[0].target).doesNotContain("challenge")
-    assertThat(h.computer.requests[2].target).contains("challenge")
-    assertThat(h.status.status.value).isEqualTo(ComputerStatus.Connected("Study desk", 0, 0, false))
-    assertThat(h.status.paired.value?.deviceId).isEqualTo(paired.deviceId)
-    assertThat(h.syncTrigger.reasons).containsExactly(SyncReason.PAIRED)
-    assertThat(h.peers.current.value).isEqualTo(h.computer.address)
-    assertThat(h.peers.candidates).contains(h.computer.address)
-    assertThat(sent.single().previousDeviceId).isNull()
+    val computer = (watched.last as PairingStep.Paired).computer
+    assertThat(computer.name).isEqualTo("Study")
+    assertThat(computer.deviceName).isEqualTo("Pixel 9")
+    assertThat(computer.outdated).isFalse()
+
+    val stored = checkNotNull(h.links.value)
+    assertThat(stored.computerPin).isEqualTo(desk.pin)
+    assertThat(stored.overUsb).isEqualTo(UsbAnswer.NOT_YET)
+    assertThat(h.links.discoveryKey()).isEqualTo(ComputerPairing.Grant().discoveryKey)
+    // The key the computer stored is the one this phone kept.
+    assertThat(h.identities.kept.keys).containsExactly(stored.keyAlias)
+    assertThat(desk.paired).isEqualTo(h.identities.kept.getValue(stored.keyAlias).pin)
+    assertThat(h.syncTrigger.reasons).contains(SyncReason.PAIRED)
+    assertThat(h.pairingLinks.open).isEmpty()
+    assertThat(h.calls.listening.value).isEmpty()
   }
 
   @Test
-  fun aWrongCodeStoresNothingAndAfterFiveTheComputerLocksTheCode() = runTest {
+  fun pairingOverUsbAnswersTheUsbQuestion() = runTest {
     val h = harness()
-    val code = h.computer.newPairingCode("482913")
-    repeat(5) {
-      assertThat(h.pairing.pair(h.target(), "000000", "Pixel 9")).isEqualTo(PairResult.CodeInvalid)
-    }
-    assertThat(h.store.saved).isEmpty()
 
-    assertThat(h.pairing.pair(h.target(), code, "Pixel 9")).isEqualTo(PairResult.CodeLocked)
-    assertThat(h.store.saved).isEmpty()
+    val end = h.pairNow(over = TransportKind.USB)
+
+    assertThat((end as PairingStep.Paired).computer.overUsb).isEqualTo(UsbAnswer.YES)
+    h.sessions.connected(TransportKind.USB)
+    runCurrent()
+    assertThat(h.pairing.usbQuestion.value).isNull()
+  }
+
+  @Test
+  fun aComputerWithAnotherKeyThanTheQrCodeSaysIsAnotherComputer() = runTest {
+    val h = harness()
+    val desk = codeOnTheDesk()
+    h.calls(ComputerPairing(SoftwareIdentity.create("somebody").pin, desk.secret))
+
+    assertThat(pairing(h, desk.scanned).last).isEqualTo(failed(PairingFailure.ANOTHER_COMPUTER))
+    h.assertNothingIsLeft()
+  }
+
+  // --- the code was typed ---------------------------------------------------------------------------------------------
+
+  @Test
+  fun aTypedCodeIsStoredOnlyWithTheComputersYesAndTheOneHere() = runTest {
+    val h = harness()
+    val desk = codeOnTheDesk()
+    val caller = h.calls(desk) { confirms = CompletableDeferred() }
+
+    val watched = pairing(h, desk.typed.lowercase())
+    assertThat((watched.last as PairingStep.Comparing).asksHere).isTrue()
+
+    h.pairing.answerDigits(watched.digits, same = true)
+    runCurrent()
+    assertThat(h.links.value).isNull()
+
+    caller.confirms.complete(Unit)
+    runCurrent()
+    assertThat(watched.last).isInstanceOf(PairingStep.Paired::class.java)
+    assertThat(desk.asked.single().digits).isEqualTo(watched.digits)
+    assertThat(h.links.value?.computerPin).isEqualTo(desk.pin)
+  }
+
+  @Test
+  fun aTypedCodeThatTheComputerGrantedWaitsForTheYesHere() = runTest {
+    val h = harness()
+    val desk = codeOnTheDesk()
+    h.calls(desk)
+
+    val watched = pairing(h, desk.typed)
+    assertThat(watched.last).isInstanceOf(PairingStep.Comparing::class.java)
+    assertThat(h.links.value).isNull()
+
+    h.pairing.answerDigits(watched.digits, same = true)
+    runCurrent()
+    assertThat(watched.last).isInstanceOf(PairingStep.Paired::class.java)
+  }
+
+  /**
+   * Somebody photographed the typed code: their computer knows it, so its proof is valid and it grants what it likes.
+   * The one on the desk sees nothing, and only the person can tell (docs/phone-link.md 4.1, point 3).
+   */
+  @Test
+  fun aComputerThatKnowsATypedCodeButIsNotTheOneOnTheDeskIsNotStoredWithoutAYes() = runTest {
+    val h = harness()
+    val desk = codeOnTheDesk()
+    val impostor = ComputerPairing(SoftwareIdentity.create("impostor").pin, desk.secret)
+    h.calls(impostor)
+
+    val watched = pairing(h, desk.typed)
+
+    // The impostor has already said yes to everything, and the phone still waits.
+    assertThat(impostor.paired).isNotNull()
+    assertThat(desk.asked).isEmpty()
+    assertThat((watched.last as PairingStep.Comparing).asksHere).isTrue()
+    assertThat(h.links.value).isNull()
+
+    // The computer on the desk shows no digits.
+    h.pairing.answerDigits(watched.digits, same = false)
+    runCurrent()
+
+    assertThat(watched.last).isEqualTo(failed(PairingFailure.DIGITS_DIFFER))
+    h.assertNothingIsLeft()
     assertThat(h.status.paired.value).isNull()
   }
 
   @Test
-  fun aCodeThatIsNotSixDigitsIsRefusedWithoutAskingTheComputer() = runTest {
+  fun withoutAnAnswerHereNothingIsKeptAMinuteAfterTheComputersGrant() = runTest {
     val h = harness()
+    val desk = codeOnTheDesk()
+    h.calls(desk)
+    val watched = pairing(h, desk.typed)
 
-    assertThat(h.pairing.pair(h.target(), "12345", "Pixel 9")).isEqualTo(PairResult.CodeInvalid)
-    assertThat(h.pairing.pair(h.target(), "12a456", "Pixel 9")).isEqualTo(PairResult.CodeInvalid)
-    assertThat(h.computer.requests).isEmpty()
-  }
-
-  @Test
-  fun aCodeOlderThanFiveMinutesHasExpired() = runTest {
-    val h = harness()
-    val code = h.computer.newPairingCode()
-    h.computer.clock.advance(Duration.ofMinutes(6))
-
-    assertThat(h.pairing.pair(h.target(), code, "Pixel 9")).isEqualTo(PairResult.CodeExpired)
-  }
-
-  @Test
-  fun tooManyAttemptsAreRateLimitedWithTheComputersRetryAfter() = runTest {
-    val h = harness()
-    h.computer.rateLimits = true
-    h.computer.newPairingCode()
-    val results = (1..11).map { h.pairing.pair(h.target(), "000000", "Pixel 9") }
-
-    val limited = results.last() as PairResult.RateLimited
-    assertThat(limited.retryAfterS).isNotNull()
-    assertThat(limited.retryAfterS!!).isGreaterThan(0)
-  }
-
-  @Test
-  fun connectAgainAfterARevokeReactivatesTheSameDeviceWithTheOldKeysProof() = runTest {
-    val h = harness()
-    val first = (h.pairNow() as PairResult.Paired).computer
+    advanceTimeBy(59_000)
     runCurrent()
-    h.computer.revokeDevice()
-    assertThat(h.status.checkNow()).isEqualTo(ComputerStatus.ConnectAgain)
-
-    val before = h.computer.requests.size
-    val again = (h.pairNow() as PairResult.Paired).computer
+    assertThat(watched.last).isInstanceOf(PairingStep.Comparing::class.java)
+    advanceTimeBy(2_000)
     runCurrent()
 
-    // The address proves it is the paired computer (a revoked phone's proof counts) before the code is sent.
-    val calls = h.computer.requests.drop(before)
-    assertThat(calls.take(2).map { it.route() }).containsExactly("GET /api/phone/hello", "POST /api/phone/pair").inOrder()
-    assertThat(calls[0].target).contains("challenge=")
-    assertThat(again.deviceId).isEqualTo(first.deviceId)
-    assertThat(sent.last().previousDeviceId).isEqualTo(first.deviceId)
-    assertThat(sent.last().previousTokenProof).matches("^[0-9a-f]{64}$")
-    assertThat(h.computer.pairedDevices.map { it.deviceId to it.revoked }).containsExactly(first.deviceId to false)
-    assertThat(h.status.status.value).isInstanceOf(ComputerStatus.Connected::class.java)
+    assertThat(watched.last).isEqualTo(failed(PairingFailure.NOT_CONFIRMED_HERE))
+    h.assertNothingIsLeft()
+    // Too late.
+    h.pairing.answerDigits(watched.digits, same = true)
+    runCurrent()
+    assertThat(h.links.value).isNull()
   }
 
   @Test
-  fun anOldKeyThatCannotBeDecryptedPairsAsANewDeviceAndSaysNothingMore() = runTest {
+  fun aNoHereDoesNotWaitForTheComputer() = runTest {
     val h = harness()
-    val first = (h.pairNow() as PairResult.Paired).computer
-    h.computer.revokeDevice()
-    h.store.unreadable = true
+    val desk = codeOnTheDesk()
+    h.calls(desk) { confirms = CompletableDeferred() }
+    val watched = pairing(h, desk.typed)
 
-    val before = h.computer.requests.size
-    val again = h.pairNow()
-    h.store.unreadable = false
+    h.pairing.answerDigits(watched.digits, same = false)
     runCurrent()
 
-    // A phone that cannot read its key cannot prove anything: it asks without a challenge and pairs as new.
-    assertThat(h.computer.requests[before].target).doesNotContain("challenge")
-
-    assertThat((again as PairResult.Paired).computer.deviceId).isNotEqualTo(first.deviceId)
-    assertThat(sent.last().previousDeviceId).isNull()
-    assertThat(sent.last().previousTokenProof).isNull()
-    assertThat(h.computer.pairedDevices).hasSize(2)
+    assertThat(watched.last).isEqualTo(failed(PairingFailure.DIGITS_DIFFER))
+    h.assertNothingIsLeft()
   }
 
   @Test
-  fun connectAgainSendsNothingToAnAddressThatOnlyRepeatsThePairedServerId() = runTest {
+  fun anAnswerForOtherDigitsIsNoAnswer() = runTest {
     val h = harness()
-    h.pairNow()
+    val desk = codeOnTheDesk()
+    h.calls(desk)
+    val watched = pairing(h, desk.typed)
+
+    h.pairing.answerDigits(if (watched.digits == "000000") "000001" else "000000", same = true)
     runCurrent()
-    h.computer.revokeDevice()
-    assertThat(h.status.checkNow()).isEqualTo(ComputerStatus.ConnectAgain)
-    val record = h.store.value
-    ProofMode.entries.forEach { mode ->
-      val impostor = h.computer.impersonate(mode)
-      val sentBefore = sent.size
 
-      val result = h.pairing.pair(PairingTarget(impostor.address, h.computer.serverId, h.computer.name), h.computer.newPairingCode(), "Pixel 9")
+    assertThat(watched.last).isInstanceOf(PairingStep.Comparing::class.java)
+    watched.job.cancel()
+    runCurrent()
+    h.assertNothingIsLeft()
+  }
 
-      assertThat(result).isEqualTo(PairResult.Failed(AppError.Computer.DifferentComputer))
-      // Only the challenge reached it: no code, no previous device id, no re-activation proof.
-      assertThat(impostor.requests.map { it.route() }).containsExactly("GET /api/phone/hello")
-      assertThat(impostor.requests.single().target).contains("challenge=")
-      assertThat(sent).hasSize(sentBefore)
-      impostor.close()
+  // --- a code serves once ---------------------------------------------------------------------------------------------
+
+  @Test
+  fun onceThePhoneSentItsProofThatCodeIsUsedWhateverTheAnswer() = runTest {
+    val ends: List<Pair<PairingFailure, (ComputerPairing, PairingCaller) -> Unit>> = listOf(
+      PairingFailure.NOT_CONFIRMED to { desk, _ -> desk.person = { false } },
+      PairingFailure.CUT_OFF to { _, caller -> caller.cutAtTheEnd = true },
+    )
+    for ((reason, change) in ends) {
+      val h = harness()
+      val desk = codeOnTheDesk()
+      h.calls(desk) { change(desk, this) }
+      assertThat(pairing(h, desk.scanned).last).isEqualTo(failed(reason))
+
+      // The computer would have it again, and calls: the phone neither listens nor shows its proof.
+      desk.refuses = null
+      val asked = desk.asked.size
+      h.calls(desk)
+      val again = pairing(h, desk.typed)
+
+      assertThat(again.steps).containsExactly(failed(PairingFailure.CODE_USED))
+      assertThat(desk.asked).hasSize(asked)
+      h.assertNothingIsLeft()
     }
-    runCurrent()
-    assertThat(h.store.value).isEqualTo(record)
-    assertThat(h.status.status.value).isEqualTo(ComputerStatus.ConnectAgain)
-    assertThat(h.guarded.refused).isEmpty()
   }
 
   @Test
-  fun aComputerWithTheSameServerIdButNotThisPhonesKeyNeverReplacesTheProvenPairing() = runTest {
-    // Same seed: the same public server id and name, at another address, without this phone's key.
-    val rogue = computer(seed = 11)
-    val h = harness(rogue)
-    assertThat(rogue.serverId).isEqualTo(h.computer.serverId)
-    assertThat(rogue.address).isNotEqualTo(h.computer.address)
-    h.pairNow()
-    runCurrent()
-    val record = h.store.value
+  fun leavingWhileTheComputerIsAskedAlsoUsesTheCode() = runTest {
+    val h = harness()
+    val desk = codeOnTheDesk()
+    h.calls(desk) { confirms = CompletableDeferred() }
+    val watched = pairing(h, desk.scanned)
+    assertThat(watched.last).isInstanceOf(PairingStep.Comparing::class.java)
 
-    val whileConnected = h.pairing.pair(h.target(rogue), rogue.newPairingCode(), "Pixel 9")
+    watched.job.cancel()
     runCurrent()
-    h.computer.revokeDevice()
-    assertThat(h.status.checkNow()).isEqualTo(ComputerStatus.ConnectAgain)
-    val whileRevoked = h.pairing.pair(h.target(rogue), rogue.newPairingCode(), "Pixel 9")
-    runCurrent()
+    h.assertNothingIsLeft()
 
-    assertThat(whileConnected).isEqualTo(PairResult.Failed(AppError.Computer.DifferentComputer))
-    assertThat(whileRevoked).isEqualTo(PairResult.Failed(AppError.Computer.DifferentComputer))
-    assertThat(rogue.requests.map { it.route() }.distinct()).containsExactly("GET /api/phone/hello")
-    assertThat(rogue.requests.none { it.hadAuthorization }).isTrue()
-    assertThat(rogue.pairedDevices).isEmpty()
-    assertThat(h.store.value).isEqualTo(record)
-    assertThat(h.peers.current.value).isEqualTo(h.computer.address)
+    assertThat(pairing(h, desk.scanned).steps).containsExactly(failed(PairingFailure.CODE_USED))
   }
 
   @Test
-  fun whilePairedOnlyAnswersThatProveThePairedComputerAreOfferedToConnectAgain() = runTest {
-    val rogue = computer(seed = 11)
-    val kitchen = computer(name = "Kitchen", seed = 12)
-    val h = harness(rogue, kitchen)
-    h.pairNow()
+  fun beforeThatTheSameCodeServesAgain() = runTest {
+    val h = harness()
+    val desk = codeOnTheDesk()
+    val watched = pairing(h, desk.scanned)
+    advanceTimeBy(PAST_THE_WAIT)
     runCurrent()
-    h.computer.revokeDevice()
-    assertThat(h.status.checkNow()).isEqualTo(ComputerStatus.ConnectAgain)
-    val impostors = ProofMode.entries.map { h.computer.impersonate(it) }
-    h.answerDiscovery(h.computer)
-    h.answerDiscovery(rogue)
-    h.answerDiscovery(kitchen)
-    impostors.forEach { impostor ->
-      h.discovery.respond { probe -> impostor.answerProbe(probe)?.let { Datagram(it, FakeComputer.HOST, Harness.DISCOVERY_PORT) } }
+    assertThat(watched.last).isEqualTo(failed(PairingFailure.NOTHING_CALLED, again = true))
+    h.assertNothingIsLeft()
+
+    h.calls(desk)
+    assertThat(pairing(h, desk.scanned).last).isInstanceOf(PairingStep.Paired::class.java)
+  }
+
+  // --- the other ways out ---------------------------------------------------------------------------------------------
+
+  @Test
+  fun whatIsNotACodeIsSaidAtOnceAndMakesNoKey() = runTest {
+    val h = harness()
+
+    val steps = pairing(h, "https://example.org/menu").steps
+
+    assertThat(steps).containsExactly(failed(PairingFailure.NOT_A_CODE))
+    h.assertNothingIsLeft()
+    // The first key of this phone is still to be made.
+    assertThat(h.identities.create().alias).isEqualTo("phone_1")
+  }
+
+  @Test
+  fun eachRefusalOfTheComputerIsTold() = runTest {
+    val refusals = mapOf(
+      "code_invalid" to failed(PairingFailure.WRONG_CODE),
+      "code_used" to failed(PairingFailure.CODE_USED),
+      "code_expired" to failed(PairingFailure.CODE_EXPIRED),
+      "code_locked" to failed(PairingFailure.TOO_MANY_TRIES),
+      "invalid_request" to failed(PairingFailure.INCOMPATIBLE),
+      "server_error" to failed(PairingFailure.COMPUTER_FAILED, again = true),
+    )
+    for ((code, end) in refusals) {
+      val h = harness()
+      val desk = codeOnTheDesk().apply { refuses = code }
+      h.calls(desk)
+
+      assertThat(pairing(h, desk.scanned).last).isEqualTo(end)
+      h.assertNothingIsLeft()
     }
-
-    val found = h.pairing.search().toList().last() as SearchState.Found
-
-    // The paired computer, and another computer (pairing it says "Forget it first"); never a copy of the paired id.
-    assertThat(found.computers.map { it.address }).containsExactly(h.computer.address, kitchen.address).inOrder()
-    assertThat(found.conflict).isFalse()
-    (impostors.map { it.requests } + listOf(rogue.requests)).forEach { requests ->
-      assertThat(requests.map { it.route() }).containsExactly("GET /api/phone/hello")
-      assertThat(requests.single().target).contains("challenge=")
-    }
-    impostors.forEach { it.close() }
   }
 
   @Test
-  fun computerNamesAreCleanedWhereverThePhoneShowsThem() = runTest {
-    val raw = "Study\ndesk\u202E\u200B " + "x".repeat(200)
-    val h = Harness(this, listOf(computer(name = raw)))
-    h.computer.rateLimits = false
-    fun String.isClean() = none { Character.getType(it).toByte() in UNSEEN } && codePointCount(0, length) <= 60
+  fun aComputerThatDoesNotProveItKnowsTheCodeIsShownNoDigitsNorName() = runTest {
+    val h = harness()
+    val desk = codeOnTheDesk().apply { guesses = true }
+    h.calls(desk)
 
-    val checked = (h.pairing.check(h.computer.address) as CheckResult.Ok).computer.name
-    val paired = (h.pairNow() as PairResult.Paired).computer.name
+    val watched = pairing(h, desk.typed)
+
+    assertThat(watched.steps)
+      .containsExactly(PairingStep.Listening, PairingStep.Checking, failed(PairingFailure.WRONG_CODE)).inOrder()
+    assertThat(desk.asked).isEmpty()
+    h.assertNothingIsLeft()
+  }
+
+  @Test
+  fun aCallThatComesToNothingIsFollowedByAnother() = runTest {
+    val h = harness()
+    val desk = codeOnTheDesk()
+    h.calls.call(desk.probeKey, PairingCaller(desk, hangsUp = LinkFailure.HUNG_UP))
+    val watched = pairing(h, desk.scanned)
+    assertThat(watched.last).isEqualTo(PairingStep.Listening)
+
+    h.calls(desk)
     runCurrent()
-    val connected = (h.status.status.value as ComputerStatus.Connected).name
 
-    val announced = h.announcer.announced.single().removePrefix("Connected to ")
-    listOf(checked, paired, connected, h.store.value!!.serverName, announced).forEach { name ->
-      assertThat(name.isClean()).isTrue()
+    assertThat(watched.last).isInstanceOf(PairingStep.Paired::class.java)
+  }
+
+  @Test
+  fun callsThatOnlyHangUpAreNotSilence() = runTest {
+    val h = harness()
+    val desk = codeOnTheDesk()
+    h.calls.call(desk.probeKey, PairingCaller(desk, hangsUp = LinkFailure.HUNG_UP))
+    val watched = pairing(h, desk.scanned)
+
+    advanceTimeBy(PAST_THE_WAIT)
+    runCurrent()
+
+    assertThat(watched.last).isEqualTo(failed(PairingFailure.CUT_OFF, again = true))
+    h.assertNothingIsLeft()
+  }
+
+  @Test
+  fun nobodyPairsFromAfar() = runTest {
+    val h = harness()
+    val desk = codeOnTheDesk()
+    h.calls(desk, TransportKind.REMOTE)
+    val watched = pairing(h, desk.scanned)
+
+    advanceTimeBy(PAST_THE_WAIT)
+    runCurrent()
+
+    assertThat(watched.last).isEqualTo(failed(PairingFailure.NOTHING_CALLED, again = true))
+    assertThat(desk.asked).isEmpty()
+  }
+
+  @Test
+  fun aDoorThatCannotOpenIsThePhonesFault() = runTest {
+    val h = harness()
+    h.calls.broken = true
+
+    assertThat(pairing(h, codeOnTheDesk().scanned).last).isEqualTo(failed(PairingFailure.PHONE_FAILED, again = true))
+    h.assertNothingIsLeft()
+  }
+
+  @Test
+  fun aPhoneThatCannotStoreItKeepsNothing() = runTest {
+    val faults: List<Harness.() -> Unit> = listOf(
+      { links.failWrites = true },
+      { links.sealing = { throw ProviderException("the keystore was wiped") } },
+    )
+    for (fault in faults) {
+      val h = harness()
+      h.fault()
+
+      assertThat(h.pairNow()).isEqualTo(failed(PairingFailure.PHONE_FAILED))
+      h.assertNothingIsLeft()
     }
-    assertThat(paired).startsWith("Study desk xxx")
-    assertThat(paired).endsWith("\u2026")
-    assertThat(connected).isEqualTo(paired)
   }
 
-  @Test
-  fun aSearchRowShowsACleanedNameAndAHelloThatNamesAnotherComputerIsAConflict() = runTest {
-    val h = Harness(this, listOf(computer(name = "Study desk\nTap here\u202E" + "y".repeat(3_000))))
-    h.discovery.respond { probe -> relayDatagram(probe, h.computer, h.computer.address, name = "Study desk") }
-
-    val found = h.pairing.search().toList().last() as SearchState.Found
-
-    val row = found.computers.single()
-    assertThat(row.name).startsWith("Study desk Tap hereyyy")
-    assertThat(row.name.codePointCount(0, row.name.length)).isEqualTo(60)
-    assertThat(row.conflict).isTrue()
-    assertThat(found.conflict).isTrue()
-    assertThat(found.preselected).isNull()
-  }
+  // --- the name -------------------------------------------------------------------------------------------------------
 
   @Test
-  fun anotherComputerIsRefusedWhileOneIsPaired() = runTest {
-    val other = computer(name = "Kitchen", seed = 12)
-    val h = harness(other)
-    h.pairNow()
-
-    val result = h.pairNow(other)
-
-    assertThat(result).isEqualTo(PairResult.Failed(AppError.Computer.DifferentComputer))
-    assertThat(h.store.value?.serverId).isEqualTo(h.computer.serverId)
-    assertThat(other.pairedDevices).isEmpty()
-  }
-
-  @Test
-  fun anAddressAnsweringWithAnotherServerIdThanTheOnePickedIsRefusedBeforeTheCodeIsSent() = runTest {
+  fun theNameSentIsOneTheComputerTakesAndTheOneThatIsStored() = runTest {
     val h = harness()
-    val code = h.computer.newPairingCode()
+    val desk = codeOnTheDesk()
+    h.calls(desk)
 
-    val result = h.pairing.pair(PairingTarget(h.computer.address, ServerId("srv_picked"), "Study desk"), code, "Pixel 9")
+    pairing(h, desk.scanned, name = "482 913")
 
-    assertThat(result).isEqualTo(PairResult.Failed(AppError.Computer.DifferentComputer))
-    assertThat(h.computer.requests.map { it.route() }).containsExactly("GET /api/phone/hello")
-    assertThat(h.store.saved).isEmpty()
+    assertThat(desk.asked.single().name).isEqualTo("Pixel 9 Pro")
+    assertThat(h.links.value?.deviceName).isEqualTo("Pixel 9 Pro")
   }
 
-  @Test
-  fun phoneAccessOffOrNotApprovedForThisNetworkIsSaidAndNothingIsStored() = runTest {
-    val off = harness()
-    off.computer.phoneAccessOff()
-    assertThat(off.pairNow()).isEqualTo(PairResult.PhoneAccessOff)
-
-    val suspended = harness()
-    suspended.computer.lanForbidden()
-    assertThat(suspended.pairNow()).isEqualTo(PairResult.PhoneAccessOff)
-    assertThat(off.store.saved + suspended.store.saved).isEmpty()
-  }
+  // --- in the place of another pairing --------------------------------------------------------------------------------
 
   @Test
-  fun anOlderComputerIsTooOldThroughItsLegacyHealth() = runTest {
-    val h = harness()
-    h.computer.apiVersion = 5
-
-    assertThat(h.pairNow()).isEqualTo(PairResult.Failed(AppError.Computer.ComputerTooOld))
-    assertThat(h.computer.requests.map { it.route() }).containsExactly("GET /api/phone/hello", "GET /api/health").inOrder()
-    // The legacy health went to the candidate while it was the candidate: the guard let it through.
-    assertThat(h.guarded.refused).isEmpty()
-  }
-
-  @Test
-  fun aComputerThatNeedsANewerAppRefusesThePairing() = runTest {
-    val h = harness()
-    h.computer.minAppVersion = 2
-
-    assertThat(h.pairNow()).isEqualTo(PairResult.AppTooOld)
-    assertThat(h.store.saved).isEmpty()
-  }
-
-  @Test
-  fun aPairingFileLostToDamageThenPairingTheSameComputerAgainKeepsEverything() = runTest {
+  fun aNewComputerTakesThePlaceOfTheOneBeforeAndItsKeyIsDeleted() = runTest {
     val h = harness()
     h.pairNow()
-    runCurrent()
-    h.store.damage()
-    runCurrent()
-    assertThat(h.status.status.value).isEqualTo(ComputerStatus.NotConnected)
-
-    val again = h.pairNow()
+    val before = checkNotNull(h.links.value)
+    h.sessions.connected(TransportKind.WIFI)
     runCurrent()
 
-    assertThat(again).isInstanceOf(PairResult.Paired::class.java)
-    assertThat(h.status.status.value).isInstanceOf(ComputerStatus.Connected::class.java)
-    // Nothing was forgotten: no clip retagged, no request dropped, no work cancelled.
-    assertThat(h.cleanup.forgotten).isEmpty()
-    assertThat(h.work.cancelled).isEqualTo(0)
-  }
-
-  @Test
-  fun aComputerThatCannotProveItselfWithTheNewKeyIsNotKept() = runTest {
-    val h = harness(client = { real ->
-      object : ComputerClient by real {
-        override suspend fun hello(at: HostPort, challengeFor: DeviceId?): ApiResult<ComputerIdentity> {
-          val answer = real.hello(at, challengeFor)
-          return if (challengeFor != null && answer is ApiResult.Ok) {
-            ApiResult.Ok(answer.value.copy(proofValid = false), answer.status)
-          } else {
-            answer
-          }
-        }
-      }
-    })
-
-    val result = h.pairNow()
+    h.pairNow(ComputerPairing.Grant(computerId = "44444444-4444-4444-8444-444444444444", name = "Kitchen"))
     runCurrent()
 
-    assertThat(result).isEqualTo(PairResult.Failed(AppError.Computer.DifferentComputer))
-    assertThat(h.store.value).isNull()
-    assertThat(h.peers.current.value).isNull()
-    assertThat(h.status.status.value).isEqualTo(ComputerStatus.NotConnected)
-    assertThat(h.computer.requests.none { it.path == "/api/phone/health" }).isTrue()
+    val now = checkNotNull(h.links.value)
+    assertThat(now.name).isEqualTo("Kitchen")
+    assertThat(h.identities.kept.keys).containsExactly(now.keyAlias)
+    assertThat(now.keyAlias).isNotEqualTo(before.keyAlias)
+    assertThat(h.sessions.current.value).isNull()
+    assertThat(h.status.status.value).isEqualTo(ComputerStatus.Waiting("Kitchen", null))
   }
 
   @Test
-  fun offTheHomeWifiNothingIsTried() = runTest {
+  fun aPairingThatFailsLeavesTheOneBeforeAsItWas() = runTest {
     val h = harness()
-    h.monitor.state.value = FakeNetworkMonitor.mobileOnly()
+    h.pairNow()
+    val before = h.links.value
+    val desk = codeOnTheDesk().apply { person = { false } }
+    h.calls(desk)
 
-    assertThat(h.pairNow()).isEqualTo(PairResult.Failed(AppError.Computer.NotOnWifi))
-    assertThat(h.computer.requests).isEmpty()
-  }
+    assertThat(pairing(h, desk.scanned).last).isEqualTo(failed(PairingFailure.NOT_CONFIRMED))
 
-  // --- a typed address (F-02 behaviour 4, F-02-AC4, F-02-AC7) -------------------------------------------------------
-
-  @Test
-  fun checkAsksForTheIdentityOnlyAndThenTheCodePairs() = runTest {
-    val h = harness()
-
-    val check = h.pairing.check(h.computer.address) as CheckResult.Ok
-    assertThat(check.computer.serverId).isEqualTo(h.computer.serverId)
-    assertThat(check.computer.name).isEqualTo("Study desk")
-    assertThat(h.computer.requests.single().target).isEqualTo("/api/phone/hello")
-    assertThat(h.computer.requests.single().hadAuthorization).isFalse()
-    assertThat(h.store.saved).isEmpty()
-
-    val code = h.computer.newPairingCode()
-    val target = PairingTarget(check.computer.address, check.computer.serverId, check.computer.name)
-    assertThat(h.pairing.pair(target, code, "Pixel 9")).isInstanceOf(PairResult.Paired::class.java)
+    assertThat(h.links.value).isEqualTo(before)
+    assertThat(h.identities.kept.keys).containsExactly(before?.keyAlias)
   }
 
   @Test
-  fun checkOfAnAddressWithoutPhoneAccessSaysSoAndStoresNothing() = runTest {
-    val h = harness()
-    h.computer.phoneAccessOff()
-    assertThat(h.pairing.check(h.computer.address)).isEqualTo(CheckResult.PhoneAccessOff)
-    h.computer.phoneAccessOn()
-    h.computer.lanForbidden()
-    assertThat(h.pairing.check(h.computer.address)).isEqualTo(CheckResult.PhoneAccessOff)
-
-    assertThat(h.store.saved).isEmpty()
-    assertThat(h.status.paired.value).isNull()
-  }
-
-  @Test
-  fun checkRefusesAnAddressOutsideThePrivateRangesWithoutSendingAnything() = runTest {
-    val h = harness()
-    h.policy.allowed = { false }
-
-    assertThat(h.pairing.check(h.computer.address)).isEqualTo(CheckResult.NotPrivate)
-    assertThat(h.pairing.pair(h.target(), "482913", "Pixel 9")).isEqualTo(PairResult.Failed(AppError.Computer.Guarded))
-    assertThat(h.computer.requests).isEmpty()
-  }
-
-  @Test
-  fun checkTellsNoAnswerTooOldAndNotPhonoTrainerApart() = runTest {
-    val h = harness()
-    assertThat(h.pairing.check(HostPort(FakeComputer.HOST, 9))).isEqualTo(CheckResult.NoAnswer)
-
-    h.computer.apiVersion = 5
-    assertThat(h.pairing.check(h.computer.address)).isEqualTo(CheckResult.TooOld)
-
-    h.computer.apiVersion = 6
-    h.computer.failNext("/api/phone/hello", 404)
-    h.computer.failNext("/api/health", 404)
-    assertThat(h.pairing.check(h.computer.address)).isEqualTo(CheckResult.NotPhonoTrainer)
-
-    h.monitor.state.value = FakeNetworkMonitor.offline()
-    assertThat(h.pairing.check(h.computer.address)).isEqualTo(CheckResult.NoAnswer)
-  }
-
-  // --- a new address (spec 7.3 item 5, F-02-AC6) ---------------------------------------------------------------------
-
-  @Test
-  fun aTypedAddressThatProvesItIsThePairedComputerIsAcceptedWithoutPairingAgain() = runTest {
-    val h = harness()
-    h.seedPairing(address = HostPort(FakeComputer.HOST, 9))
-    h.status
-    runCurrent()
-    assertThat(h.status.status.value).isInstanceOf(ComputerStatus.NotReachable::class.java)
-
-    val result = h.pairing.useNewAddress(h.computer.address)
-    runCurrent()
-
-    assertThat(result).isInstanceOf(CheckResult.Ok::class.java)
-    assertThat(h.store.value?.address).isEqualTo(h.computer.address)
-    assertThat(h.status.status.value).isInstanceOf(ComputerStatus.Connected::class.java)
-    assertThat(h.computer.requests.none { it.path == "/api/phone/pair" }).isTrue()
-  }
-
-  @Test
-  fun aTypedAddressWithoutAValidProofIsADifferentComputerAndChangesNothing() = runTest {
+  fun aPairingWithTheOldApplicationIsReplacedAndTheClipsGoToTheNewComputer() = runTest {
     val h = harness()
     h.seedPairing()
-    val stored = h.store.value!!.address
-    ProofMode.entries.forEach { mode ->
-      val impostor = h.computer.impersonate(mode)
+    h.status
+    runCurrent()
+    assertThat(h.status.paired.value?.outdated).isTrue()
 
-      assertThat(h.pairing.useNewAddress(impostor.address)).isEqualTo(CheckResult.DifferentComputer)
-      assertThat(impostor.requests.map { it.path }).containsExactly("/api/phone/hello")
-      assertThat(impostor.requests.none { it.hadAuthorization }).isTrue()
-      impostor.close()
-    }
-    assertThat(h.store.value?.address).isEqualTo(stored)
+    val end = h.pairNow()
+    runCurrent()
+
+    assertThat((end as PairingStep.Paired).computer.outdated).isFalse()
+    assertThat(h.store.value).isNull()
+    assertThat(h.peers.current.value).isNull()
+    assertThat(h.work.cancelled).isEqualTo(1)
+    assertThat(h.status.paired.value?.outdated).isFalse()
+    // By the library, not by the computer: the two applications name the same computer differently.
+    val grant = ComputerPairing.Grant()
+    assertThat(h.cleanup.handed).containsExactly(ServerId(grant.computerId) to LibraryId(grant.libraryId))
+    assertThat(h.cleanup.forgotten).isEmpty()
+    assertThat(h.links.value?.settled).isTrue()
   }
 
   @Test
-  fun aNewAddressIsOnlyForAPairedPhone() = runTest {
-    val h = harness()
+  fun whatTheProcessCouldNotFinishIsFinishedWhenItStarts() = runTest {
+    val first = harness()
+    first.cleanup.fails = true
+    first.pairNow()
+    assertThat(first.links.value?.settled).isFalse()
 
-    assertThat(h.pairing.useNewAddress(h.computer.address)).isEqualTo(CheckResult.DifferentComputer)
-    assertThat(h.computer.requests).isEmpty()
+    // The next process: the pairing is there, with a key that a cut pairing left, and the clips not handed over.
+    val h = harness()
+    h.links.link.value = first.links.value
+    h.identities.kept.putAll(first.identities.kept)
+    h.identities.kept["left"] = SoftwareIdentity.create("left")
+    h.pairing
+    runCurrent()
+
+    assertThat(h.identities.kept.keys).containsExactly(first.links.value?.keyAlias)
+    assertThat(h.cleanup.handed).hasSize(1)
+    assertThat(h.links.value?.settled).isTrue()
   }
 
-  // --- forget (architecture 6.3, F-22) -------------------------------------------------------------------------------
+  // --- forgetting -----------------------------------------------------------------------------------------------------
 
   @Test
-  fun forgetWhileConnectedUnpairsAtOnceThenRemovesThePairingAndCancelsTheWork() = runTest {
+  fun forgettingDeletesThePairingItsKeyAndTheSession() = runTest {
     val h = harness()
-    val paired = (h.pairNow() as PairResult.Paired).computer
+    h.pairNow()
+    h.sessions.connected(TransportKind.WIFI)
     runCurrent()
 
     assertThat(h.pairing.forget()).isEqualTo(ForgetResult.Forgotten)
     runCurrent()
 
-    assertThat(h.computer.requests.map { it.route() }).contains("DELETE /api/phone/devices/self")
-    assertThat(h.computer.pairedDevices.single { it.deviceId == paired.deviceId }.revoked).isTrue()
-    assertThat(h.store.value).isNull()
+    assertThat(h.links.value).isNull()
+    assertThat(h.identities.kept).isEmpty()
+    assertThat(h.sessions.current.value).isNull()
+    assertThat(h.cleanup.forgotten).containsExactly(ServerId(ComputerPairing.Grant().computerId))
     assertThat(h.work.cancelled).isEqualTo(1)
-    assertThat(h.cleanup.forgotten).containsExactly(paired.serverId)
     assertThat(h.status.status.value).isEqualTo(ComputerStatus.NotConnected)
     assertThat(h.status.paired.value).isNull()
-    assertThat(h.peers.current.value).isNull()
   }
 
   @Test
-  fun forgetWhileNotConnectedNeverSendsTheUnpairAndNeverQueuesIt() = runTest {
+  fun aForgetThatCannotRemoveThePairingSaysSoAndKeepsIt() = runTest {
+    val h = harness()
+    h.pairNow()
+    h.links.failWrites = true
+
+    assertThat(h.pairing.forget()).isEqualTo(ForgetResult.Failed(AppError.Storage.Io))
+
+    assertThat(h.identities.kept.keys).containsExactly(h.links.value?.keyAlias)
+    assertThat(h.cleanup.forgotten).isEmpty()
+  }
+
+  @Test
+  fun anOldComputerIsToldWhileItIsConnected() = runTest {
+    val h = harness()
+    val phone = h.seedPairing()
+    h.status
+    runCurrent()
+
+    assertThat(h.pairing.forget()).isEqualTo(ForgetResult.Forgotten)
+    runCurrent()
+
+    assertThat(h.computer.requests.map { "${it.method} ${it.path}" }).contains("DELETE /api/phone/devices/self")
+    assertThat(h.computer.pairedDevices.single { it.deviceId == phone.deviceId }.revoked).isTrue()
+    assertThat(h.store.value).isNull()
+    assertThat(h.cleanup.forgotten).containsExactly(h.computer.serverId)
+    assertThat(h.peers.current.value).isNull()
+    assertThat(h.status.status.value).isEqualTo(ComputerStatus.NotConnected)
+  }
+
+  @Test
+  fun anOldComputerThatIsNotConnectedIsNeverTold() = runTest {
     val h = harness()
     h.seedPairing()
     h.monitor.state.value = FakeNetworkMonitor.offline()
@@ -554,49 +569,22 @@ class PairingRepositoryTest {
 
     assertThat(h.computer.requests.none { it.method == "DELETE" }).isTrue()
     assertThat(h.store.value).isNull()
-    assertThat(h.work.cancelled).isEqualTo(1)
-    assertThat(h.status.status.value).isEqualTo(ComputerStatus.NotConnected)
   }
 
   @Test
-  fun anUnpairWithoutAnAnswerIsGivenUpAfterFiveSeconds() = runTest {
+  fun anOldComputerThatDoesNotAnswerIsGivenUpAfterFiveSeconds() = runTest {
     val h = harness(client = { real ->
       object : ComputerClient by real {
         override suspend fun unpairSelf(): ApiResult<Unit> = awaitCancellation()
       }
     })
-    h.pairNow()
+    h.seedPairing()
+    h.status
     runCurrent()
     val started = currentTime
 
     assertThat(h.pairing.forget()).isEqualTo(ForgetResult.Forgotten)
     assertThat(currentTime - started).isEqualTo(5_000L)
     assertThat(h.store.value).isNull()
-  }
-
-  @Test
-  fun aForgetThatCannotRemoveThePairingSaysSoAndKeepsIt() = runTest {
-    val h = harness()
-    h.seedPairing()
-    h.store.failWrites = true
-
-    assertThat(h.pairing.forget()).isEqualTo(ForgetResult.Failed(AppError.Storage.Io))
-    assertThat(h.store.value).isNotNull()
-    assertThat(h.cleanup.forgotten).isEmpty()
-  }
-
-  @Test
-  fun theReactivationProofReproducesTheReferenceVector() {
-    // server-contract 6.2 and WP-01's tests/phone_fixtures.py: the same token, code and proof.
-    val key = java.security.MessageDigest.getInstance("SHA-256")
-      .digest("pt1_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8".toByteArray()) // hygiene: test-vector
-
-    assertThat(ReactivationProof.of(key, "482913"))
-      .isEqualTo("6c25019dd33f72685983eea58450f519b69da49f1b31857490345bdd61e497b7") // hygiene: test-vector
-  }
-
-  private companion object {
-    /** Unicode categories a cleaned name never contains: format, control, line and paragraph separators. */
-    val UNSEEN = setOf(Character.FORMAT, Character.CONTROL, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR)
   }
 }

@@ -12,7 +12,9 @@ import com.mapineda48.phonotrainer.core.common.di.IoDispatcher
 import com.mapineda48.phonotrainer.core.common.log.PhonoLog
 import com.mapineda48.phonotrainer.core.datastore.credential.CredentialCipher
 import com.mapineda48.phonotrainer.core.datastore.credential.KeystoreCredentialCipher
+import com.mapineda48.phonotrainer.core.datastore.pairing.DataStoreLinkStore
 import com.mapineda48.phonotrainer.core.datastore.pairing.DataStorePairingStore
+import com.mapineda48.phonotrainer.core.datastore.pairing.LinkStore
 import com.mapineda48.phonotrainer.core.datastore.pairing.PairingStore
 import com.mapineda48.phonotrainer.core.domain.api.CoachMarkRepository
 import com.mapineda48.phonotrainer.core.domain.api.SettingsRepository
@@ -121,6 +123,9 @@ interface DataStoreBindings {
 
   @Binds
   fun pairing(impl: DataStorePairingStore): PairingStore
+
+  @Binds
+  fun link(impl: DataStoreLinkStore): LinkStore
 
   @Binds
   fun credentialCipher(impl: KeystoreCredentialCipher): CredentialCipher

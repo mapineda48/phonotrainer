@@ -5,6 +5,9 @@ import com.mapineda48.phonotrainer.core.connectivity.ConnectivitySession
 import com.mapineda48.phonotrainer.core.connectivity.discovery.DiscoveryClient
 import com.mapineda48.phonotrainer.core.connectivity.pairing.DefaultPairingRepository
 import com.mapineda48.phonotrainer.core.connectivity.pairing.ForgetCleanup
+import com.mapineda48.phonotrainer.core.connectivity.pairing.PairingCeremony
+import com.mapineda48.phonotrainer.core.connectivity.pairing.PhoneNames
+import com.mapineda48.phonotrainer.core.connectivity.pairing.UsbConsent
 import com.mapineda48.phonotrainer.core.connectivity.platform.AppForeground
 import com.mapineda48.phonotrainer.core.connectivity.platform.AppVersion
 import com.mapineda48.phonotrainer.core.connectivity.platform.BackgroundRestrictionMonitor
@@ -43,6 +46,10 @@ import com.mapineda48.phonotrainer.core.testing.fake.network.FakeComputerNetwork
 import com.mapineda48.phonotrainer.core.testing.fake.player.FakeDecoderCapabilities
 import com.mapineda48.phonotrainer.core.testing.fake.requests.FakeRequestRepository
 import com.mapineda48.phonotrainer.core.testing.fake.sync.FakeSyncController
+import com.mapineda48.phonotrainer.core.testing.link.FakeIncomingCalls
+import com.mapineda48.phonotrainer.core.testing.link.FakeLinkSessions
+import com.mapineda48.phonotrainer.core.testing.link.FakePairingLinks
+import com.mapineda48.phonotrainer.core.testing.link.FakePhoneIdentities
 import java.io.IOException
 import java.security.MessageDigest
 import java.time.Duration
@@ -163,6 +170,12 @@ internal class InMemoryPairingStore : PairingStore {
     token = null
   }
 
+  /** The new link's pairing took its place in the file. */
+  fun remove() {
+    record.value = null
+    token = null
+  }
+
   private fun edit(change: (PairingRecord) -> PairingRecord) {
     if (failWrites) throw IOException("disk full")
     record.update { it?.let(change) }
@@ -193,9 +206,18 @@ internal class FakeComputerWork : ComputerWork {
 
 internal class FakeForgetCleanup : ForgetCleanup {
   val forgotten = mutableListOf<ServerId>()
+  val handed = mutableListOf<Pair<ServerId, LibraryId>>()
+
+  /** The database cannot be written. */
+  var fails = false
 
   override suspend fun forget(serverId: ServerId) {
     forgotten += serverId
+  }
+
+  override suspend fun handOver(serverId: ServerId, libraryId: LibraryId) {
+    if (fails) throw IOException("disk full")
+    handed += serverId to libraryId
   }
 }
 
@@ -229,6 +251,11 @@ internal class Harness(
 ) {
   val computer: FakeComputer get() = computers.first()
   val store = InMemoryPairingStore()
+  val links = InMemoryLinkStore(store)
+  val sessions = FakeLinkSessions()
+  val calls = FakeIncomingCalls()
+  val pairingLinks = FakePairingLinks()
+  val identities = FakePhoneIdentities()
   val peers = GuardedPeers()
   val verified = ModelVerifiedPeers(peers)
   val binder = FakeComputerNetworkBinder()
@@ -271,17 +298,21 @@ internal class Harness(
 
   val status: DefaultComputerStatusRepository by lazy {
     DefaultComputerStatusRepository(
-      engine, store, monitor, appForeground, background, Provider { requests }, Provider { syncController },
+      engine, store, links, sessions, clock, monitor, appForeground, background, Provider { requests },
+      Provider { syncController },
       Provider { decoders }, scope.backgroundScope, PhonoLog.NONE,
     )
   }
 
   val pairing: DefaultPairingRepository by lazy {
     DefaultPairingRepository(
-      client, peers, verified, policy, store, monitor, discoveryClient, status, Provider { syncTrigger },
-      work, cleanup, appVersion, session, clock, PhonoLog.NONE,
+      PairingCeremony(calls, pairingLinks, PhonoLog.NONE), PhoneNames("Pixel 9 Pro"), identities, sessions, links, usb,
+      store, client, peers, verified, status, Provider { syncTrigger }, work, cleanup, session, clock,
+      scope.backgroundScope, PhonoLog.NONE,
     )
   }
+
+  val usb by lazy { UsbConsent(sessions, links, scope.backgroundScope) }
 
   /** A pairing with [computer] as a fresh device, without the pairing flow: the store's record and the client's key. */
   fun seedPairing(computer: FakeComputer = this.computer, address: HostPort = computer.address): PhoneCredentials {

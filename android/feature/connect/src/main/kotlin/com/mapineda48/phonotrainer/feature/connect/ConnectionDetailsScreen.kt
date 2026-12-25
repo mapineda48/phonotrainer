@@ -14,9 +14,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import com.mapineda48.phonotrainer.core.designsystem.component.Illustration
 import com.mapineda48.phonotrainer.core.designsystem.component.Notice
-import com.mapineda48.phonotrainer.core.designsystem.component.NoticeKind
 import com.mapineda48.phonotrainer.core.designsystem.component.PaperCard
 import com.mapineda48.phonotrainer.core.designsystem.component.PhonoText
 import com.mapineda48.phonotrainer.core.designsystem.icons.PhonoIcons
@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
 /** What Connection details' controls ask for. */
 internal class DetailsActions(
   val onBack: () -> Unit = {},
-  /** A control of the status card that leads elsewhere ("Connect", "Connect again", "Enter the new address", …). */
+  /** A control of the status card that leads elsewhere ("Connect", "Connect again", …). */
   val onCard: (ConnectionAction) -> Unit = {},
   val onCheckNow: () -> Unit = {},
   /** "Copy diagnostics": the text to put on the clipboard (no address, no id, no credential). */
@@ -51,7 +51,8 @@ internal class DetailsActions(
  * checklist, numbered; the facts: the computer's address, "This phone on this Wi-Fi: {address}" (D-39, F-22-AC4), the
  * short server id, the API version, the pending counts and the background limit; the decoders, each hardware or
  * software (architecture 11.7); and "Copy diagnostics", whose text holds no address, no id and no credential.
- * "Why?" and "Details" on the card scroll to the checklist and the facts of this same page.
+ * A computer that calls the phone (docs/phone-link.md 6.1) has no address here, and there is nothing to check: those
+ * parts are for a pairing with the old application. "Why?" and "Details" on the card scroll to the checklist and the facts of this same page.
  */
 @Composable
 internal fun ConnectionDetailsScreen(
@@ -101,7 +102,7 @@ internal fun ConnectionDetailsScreen(
             )
           }
         }
-        WHY -> Why()
+        WHY -> if (callsThePhone(state.status)) WhyWaiting() else Why()
         FACTS -> Facts(state)
         DECODERS -> Decoders(state)
         COPY -> CopyDiagnostics(state, platform, actions.onCopyDiagnostics)
@@ -113,15 +114,19 @@ internal fun ConnectionDetailsScreen(
 /** The sections of the page, in order; the illustration and the address change only when they apply. */
 private fun sections(state: DetailsUiState): List<Int> = buildList {
   add(LEDE)
-  if (state.status is ComputerStatus.NotReachable) add(ILLUSTRATION)
+  if (state.status is ComputerStatus.NotReachable || state.status is ComputerStatus.Waiting) add(ILLUSTRATION)
   add(CARD)
-  add(LAST_PROBE)
+  if (!callsThePhone(state.status)) add(LAST_PROBE)
   if (state.diagnostics.addressChangedAt != null) add(ADDRESS_CHANGED)
   add(WHY)
   add(FACTS)
   add(DECODERS)
   add(COPY)
 }
+
+/** Whether [status] is of a pairing over the link. */
+private fun callsThePhone(status: ComputerStatus): Boolean =
+  status is ComputerStatus.Waiting || (status as? ComputerStatus.Connected)?.over != null
 
 private fun itemIndex(state: DetailsUiState, section: Int): Int = sections(state).indexOf(section).coerceAtLeast(0)
 
@@ -175,6 +180,21 @@ private fun Why() {
   }
 }
 
+/** What to check when the computer does not call: the phone cannot know why (docs/phone-link.md 8). */
+@Composable
+private fun WhyWaiting() {
+  val items = listOf(
+    R.string.details_check_awake, R.string.connect_check_app, R.string.connect_check_reach, R.string.connect_check_vpn,
+    R.string.connect_check_routers,
+  )
+  Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PhonoSpacing.s8)) {
+    GroupTitle(stringResource(R.string.details_why_waiting_title))
+    PaperCard(modifier = Modifier.fillMaxWidth().testTag(ConnectTags.DETAILS_WHY)) {
+      NumberedList(items.map { AnnotatedString(stringResource(it)) })
+    }
+  }
+}
+
 /** The facts (design 10.2 P-07), each a label over its value; addresses and the id can be selected. */
 @Composable
 private fun Facts(state: DetailsUiState) {
@@ -185,13 +205,15 @@ private fun Facts(state: DetailsUiState) {
     verticalArrangement = Arrangement.spacedBy(PhonoSpacing.s4),
   ) {
     GroupTitle(stringResource(R.string.details_facts_title))
-    FactRow(
-      stringResource(R.string.details_fact_address),
-      d.address?.let { "${it.host}:${it.port}" } ?: unknown,
-      Modifier.testTag(ConnectTags.DETAILS_ADDRESS),
-      selectable = d.address != null,
-    )
-    Hairline()
+    if (!callsThePhone(state.status)) {
+      FactRow(
+        stringResource(R.string.details_fact_address),
+        d.address?.let { "${it.host}:${it.port}" } ?: unknown,
+        Modifier.testTag(ConnectTags.DETAILS_ADDRESS),
+        selectable = d.address != null,
+      )
+      Hairline()
+    }
     FactRow(
       stringResource(R.string.details_fact_phone_address),
       d.phoneAddress ?: stringResource(R.string.details_fact_phone_address_none),

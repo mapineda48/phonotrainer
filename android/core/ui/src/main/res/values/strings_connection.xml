@@ -9,6 +9,7 @@
     <string name="connection_looking">Looking for your computer…</string>
     <string name="connection_checking">Checking your computer…</string>
     <string name="connection_connected">Connected to %1$s</string>
+    <string name="connection_waiting">Waiting for %1$s</string>
     <string name="connection_not_reachable">Your computer isn\'t reachable</string>
     <string name="connection_different">A different computer answered</string>
     <string name="connection_connect_again">Your computer no longer recognizes this phone</string>
@@ -26,6 +27,9 @@
 
     <!-- Subtitles (design 9.17). -->
     <string name="connection_not_connected_sub">Clips you add wait on this phone.</string>
+    <string name="connection_over_usb">Over USB</string>
+    <string name="connection_over_wifi">Over Wi-Fi</string>
+    <string name="connection_over_away">Away from home</string>
     <string name="connection_checked">Checked %1$s</string>
     <string name="connection_analyzing_short">analyzing %1$d</string>
     <string name="connection_in_line_short">%1$d in line</string>
@@ -86,7 +90,6 @@
     <string name="connection_action_requests">See requests</string>
     <string name="connection_action_sync_now">Sync now</string>
     <string name="connection_action_details">Details</string>
-    <string name="connection_action_new_address">Enter the new address</string>
     <string name="connection_action_storage">Storage</string>
     <string name="connection_action_battery">Battery settings</string>
 

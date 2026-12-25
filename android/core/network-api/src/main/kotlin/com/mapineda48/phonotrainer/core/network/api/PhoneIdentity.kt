@@ -38,6 +38,12 @@ interface PhoneIdentities {
 
   /** Deletes the key: the computer was forgotten, or the pairing did not end well. Nothing happens if it is gone. */
   suspend fun delete(alias: String)
+
+  /**
+   * Deletes every key but the one under [alias], or all of them if it is null: those of a pairing or a forgetting that
+   * the system cut short by ending the app.
+   */
+  suspend fun deleteAllBut(alias: String?)
 }
 
 /** The phone's keystore could not make a key. */

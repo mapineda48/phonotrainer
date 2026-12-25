@@ -8,7 +8,6 @@ import com.mapineda48.phonotrainer.core.domain.model.ClipMeta
 import com.mapineda48.phonotrainer.core.domain.model.ClipQuery
 import com.mapineda48.phonotrainer.core.domain.model.ClipSummary
 import com.mapineda48.phonotrainer.core.domain.model.DeviceId
-import com.mapineda48.phonotrainer.core.domain.model.HostPort
 import com.mapineda48.phonotrainer.core.domain.model.JobId
 import com.mapineda48.phonotrainer.core.domain.model.LibraryId
 import com.mapineda48.phonotrainer.core.domain.model.PairedComputer
@@ -55,7 +54,6 @@ object LibraryFixtures {
     name = "Desk PC",
     deviceId = DeviceId("device-1"),
     deviceName = "Test phone",
-    address = HostPort("192.0.2.10", 8765),
     libraryId = LibraryId("library-1"),
     pairedAt = Instant.EPOCH,
     lastSeen = lastSync,

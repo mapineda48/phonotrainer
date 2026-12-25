@@ -3,7 +3,6 @@ package com.mapineda48.phonotrainer.core.datastore.pairing
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.byteArrayPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -166,20 +165,6 @@ class DataStorePairingStore @Inject constructor(
     val CREDENTIAL = byteArrayPreferencesKey("credential")
     val CREDENTIAL_IV = byteArrayPreferencesKey("credential_iv")
 
-    // Capabilities of the last `health` answer (server-contract 6.2); CAPS_KNOWN marks that one arrived.
-    val CAPS_KNOWN = booleanPreferencesKey("caps_known")
-    val CAPS_LINK_DOWNLOADS = booleanPreferencesKey("caps_link_downloads")
-    val CAPS_DOWNLOADER_VERSION = stringPreferencesKey("caps_downloader_version")
-    val CAPS_DIALOGUE_SEPARATION = booleanPreferencesKey("caps_dialogue_separation")
-    val CAPS_RENDITIONS = booleanPreferencesKey("caps_renditions")
-    val CAPS_PHONE_VIDEO = booleanPreferencesKey("caps_phone_video")
-    val CAPS_RESUMABLE_UPLOADS = booleanPreferencesKey("caps_resumable_uploads")
-    val CAPS_RECORD_COMPARE = booleanPreferencesKey("caps_record_compare")
-    val CAPS_MAX_UPLOAD_BYTES = longPreferencesKey("caps_max_upload_bytes")
-    val CAPS_MAX_CHUNK_BYTES = longPreferencesKey("caps_max_chunk_bytes")
-    val CAPS_MAX_LINK_DURATION_S = longPreferencesKey("caps_max_link_duration_s")
-    val CAPS_FREE_BYTES = longPreferencesKey("caps_free_bytes")
-
     const val MILLIS_PER_SECOND = 1000.0
 
     fun Preferences.toRecord(): PairingRecord? {
@@ -213,38 +198,6 @@ class DataStorePairingStore @Inject constructor(
 
     fun Preferences.uploadRates(): List<Double> =
       this[UPLOAD_RATES].orEmpty().split(',').mapNotNull { it.toDoubleOrNull()?.takeIf { rate -> rate > 0 } }
-
-    fun Preferences.readCapabilities(): Capabilities? {
-      if (this[CAPS_KNOWN] != true) return null
-      return Capabilities(
-        linkDownloads = this[CAPS_LINK_DOWNLOADS] ?: false,
-        downloaderVersion = this[CAPS_DOWNLOADER_VERSION],
-        dialogueSeparation = this[CAPS_DIALOGUE_SEPARATION] ?: false,
-        renditions = this[CAPS_RENDITIONS] ?: false,
-        phoneVideo = this[CAPS_PHONE_VIDEO] ?: false,
-        resumableUploads = this[CAPS_RESUMABLE_UPLOADS] ?: false,
-        recordCompare = this[CAPS_RECORD_COMPARE] ?: false,
-        maxUploadBytes = this[CAPS_MAX_UPLOAD_BYTES] ?: 0,
-        maxChunkBytes = this[CAPS_MAX_CHUNK_BYTES] ?: 0,
-        maxLinkDurationS = this[CAPS_MAX_LINK_DURATION_S] ?: 0,
-        freeBytes = this[CAPS_FREE_BYTES] ?: 0,
-      )
-    }
-
-    fun MutablePreferences.writeCapabilities(capabilities: Capabilities) {
-      this[CAPS_KNOWN] = true
-      this[CAPS_LINK_DOWNLOADS] = capabilities.linkDownloads
-      capabilities.downloaderVersion?.let { this[CAPS_DOWNLOADER_VERSION] = it } ?: remove(CAPS_DOWNLOADER_VERSION)
-      this[CAPS_DIALOGUE_SEPARATION] = capabilities.dialogueSeparation
-      this[CAPS_RENDITIONS] = capabilities.renditions
-      this[CAPS_PHONE_VIDEO] = capabilities.phoneVideo
-      this[CAPS_RESUMABLE_UPLOADS] = capabilities.resumableUploads
-      this[CAPS_RECORD_COMPARE] = capabilities.recordCompare
-      this[CAPS_MAX_UPLOAD_BYTES] = capabilities.maxUploadBytes
-      this[CAPS_MAX_CHUNK_BYTES] = capabilities.maxChunkBytes
-      this[CAPS_MAX_LINK_DURATION_S] = capabilities.maxLinkDurationS
-      this[CAPS_FREE_BYTES] = capabilities.freeBytes
-    }
 
     /** UTF-8 bytes of a secret without making a `String` of it; the encoder's buffer is wiped. */
     fun CharArray.encodeUtf8(): ByteArray {

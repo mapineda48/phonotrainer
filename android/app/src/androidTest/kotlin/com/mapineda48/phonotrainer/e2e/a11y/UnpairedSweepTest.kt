@@ -284,8 +284,8 @@ class UnpairedSweepTest {
     start()
     ConnectMode.entries.forEach { mode ->
       show(ConnectKey(mode))
-      val found = sweep.awaitConnectSearch(mode)
-      sweep.audit("Connect to your computer ($mode), $found")
+      sweep.waitForTag(ConnectTags.STEPS)
+      sweep.audit("Connect to your computer ($mode)")
       phono.resetStacks()
     }
     sweep.assertClean()

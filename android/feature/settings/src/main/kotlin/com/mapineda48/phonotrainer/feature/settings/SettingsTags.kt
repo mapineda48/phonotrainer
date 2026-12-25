@@ -46,7 +46,6 @@ object SettingsTags {
   const val COMPUTER_FACTS = "settings.computer.facts"
   const val COMPUTER_CHECK = "settings.computer.check"
   const val COMPUTER_DETAILS = "settings.computer.details"
-  const val COMPUTER_NEW_ADDRESS = "settings.computer.newAddress"
   const val COMPUTER_CONNECT_AGAIN = "settings.computer.connectAgain"
   const val COMPUTER_FORGET = "settings.computer.forget"
   const val COMPUTER_FORGET_FAILED = "settings.computer.forgetFailed"

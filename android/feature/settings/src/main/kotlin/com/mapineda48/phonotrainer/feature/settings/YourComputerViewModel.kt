@@ -47,11 +47,15 @@ data class YourComputerUiState(
   val checking: Boolean = false,
   val forgetting: Boolean = false,
   val forget: ForgetOutcome = ForgetOutcome.None,
-)
+) {
+  /** Only a pairing with the old application is one where the phone does the looking. */
+  val looksForTheComputer: Boolean
+    get() = paired?.outdated == true
+}
 
 /**
- * Your computer: the paired computer and its status, when it was last seen and last synced, and the four ways on
- * from here ("Check now", "Connection details", "Enter the new address", "Connect again") plus "Forget this
+ * Your computer: the paired computer and its status, when it was last seen and last synced, and the ways on
+ * from here ("Check now", "Connection details", "Connect again") plus "Forget this
  * computer…" (spec F-22, F-22-AC3). Forgetting goes through [PairingRepository.forget], which removes the credential
  * and keeps every clip and waiting request (architecture 6.3); this page then shows the not-connected state.
  */

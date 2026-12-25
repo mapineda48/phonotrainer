@@ -35,7 +35,6 @@ internal object SettingsDestinations {
   val tour: NavKey = WelcomeKey(restart = true)
 
   val details: NavKey = ConnectionDetailsKey
-  val newAddress: NavKey = ConnectKey(ConnectMode.NEW_ADDRESS)
   val connectAgain: NavKey = ConnectKey(ConnectMode.CONNECT_AGAIN)
   val connect: NavKey = ConnectKey(ConnectMode.FROM_HOME)
 
@@ -43,7 +42,6 @@ internal object SettingsDestinations {
   fun card(action: ConnectionAction): NavKey? = when (action) {
     ConnectionAction.CONNECT -> connect
     ConnectionAction.CONNECT_AGAIN -> connectAgain
-    ConnectionAction.NEW_ADDRESS -> newAddress
     ConnectionAction.WHY, ConnectionAction.DETAILS -> details
     ConnectionAction.SEE_REQUESTS, ConnectionAction.ATTENTION -> RequestsKey
     ConnectionAction.STORAGE -> StorageKey
@@ -98,7 +96,6 @@ internal fun YourComputerRoute(navigator: Navigator, viewModel: YourComputerView
       },
       onCheckNow = viewModel::checkNow,
       onDetails = { navigator.navigate(SettingsDestinations.details) },
-      onNewAddress = { navigator.navigate(SettingsDestinations.newAddress) },
       onConnectAgain = { navigator.navigate(SettingsDestinations.connectAgain) },
       onForget = viewModel::forget,
       onConnect = { navigator.navigate(SettingsDestinations.connect) },

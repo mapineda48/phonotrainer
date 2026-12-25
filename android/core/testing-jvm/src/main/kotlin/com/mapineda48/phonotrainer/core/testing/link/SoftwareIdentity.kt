@@ -56,6 +56,10 @@ class FakePhoneIdentities : PhoneIdentities {
   override suspend fun delete(alias: String) {
     kept.remove(alias)
   }
+
+  override suspend fun deleteAllBut(alias: String?) {
+    kept.keys.removeIf { it != alias }
+  }
 }
 
 /**

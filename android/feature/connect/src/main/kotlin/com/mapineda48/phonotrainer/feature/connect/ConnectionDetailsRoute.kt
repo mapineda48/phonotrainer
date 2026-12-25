@@ -23,7 +23,6 @@ internal object DetailsDestinations {
   fun of(action: ConnectionAction): NavKey? = when (action) {
     ConnectionAction.CONNECT -> ConnectKey(ConnectMode.FROM_HOME)
     ConnectionAction.CONNECT_AGAIN -> ConnectKey(ConnectMode.CONNECT_AGAIN)
-    ConnectionAction.NEW_ADDRESS -> ConnectKey(ConnectMode.NEW_ADDRESS)
     ConnectionAction.SEE_REQUESTS -> RequestsKey
     ConnectionAction.STORAGE -> StorageKey
     ConnectionAction.WHY, ConnectionAction.DETAILS, ConnectionAction.SYNC_NOW, ConnectionAction.ATTENTION,

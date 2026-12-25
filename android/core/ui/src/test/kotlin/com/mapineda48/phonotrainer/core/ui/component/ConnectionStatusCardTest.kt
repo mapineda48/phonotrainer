@@ -108,7 +108,7 @@ class ConnectionStatusCardTest {
       ComputerStatus.ConnectAgain to ConnectionAction.CONNECT_AGAIN,
       ComputerStatus.DifferentComputer("Other PC") to ConnectionAction.DETAILS,
       ComputerStatus.ComputerTooOld to ConnectionAction.WHY,
-      ComputerStatus.NotReachable("Desk PC", now, addressMayHaveChanged = true, ProbeOutcome.NoRoute) to ConnectionAction.NEW_ADDRESS,
+      ComputerStatus.Waiting("Desk PC", now) to ConnectionAction.WHY,
     )
     cases.forEach { (next, action) ->
       status = next
@@ -120,7 +120,7 @@ class ConnectionStatusCardTest {
       ConnectionAction.CONNECT_AGAIN,
       ConnectionAction.DETAILS,
       ConnectionAction.WHY,
-      ConnectionAction.NEW_ADDRESS,
+      ConnectionAction.WHY,
     ).inOrder()
   }
 

@@ -139,6 +139,20 @@ internal class KeystoreIdentityTest {
     assertThat(identities.find(phone.alias)?.pin).isEqualTo(phone.pin)
   }
 
+  /** What a pairing leaves when the system ends the app in the middle of it. */
+  @Test
+  fun theKeysNobodyUsesAreDeletedAndNoOther() = runBlocking<Unit> {
+    val left = List(2) { identities.create() }
+    val store = KeyStore.getInstance(KeystorePhoneIdentities.PROVIDER).apply { load(null) }
+    val others = store.aliases().toList().filterNot { it.startsWith(KeystorePhoneIdentities.PREFIX) }
+
+    identities.deleteAllBut(phone.alias)
+
+    assertThat(left.map { identities.find(it.alias) }).containsExactly(null, null)
+    assertThat(identities.find(phone.alias)?.pin).isEqualTo(phone.pin)
+    assertThat(store.aliases().toList()).containsAtLeastElementsIn(others)
+  }
+
   @Test
   fun noOtherEntryOfTheKeystoreIsTouched() = runBlocking<Unit> {
     val store = KeyStore.getInstance(KeystorePhoneIdentities.PROVIDER).apply { load(null) }

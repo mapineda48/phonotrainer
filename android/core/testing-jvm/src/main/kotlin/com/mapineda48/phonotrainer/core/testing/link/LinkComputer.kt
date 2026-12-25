@@ -37,7 +37,8 @@ import okio.BufferedSink
 
 /**
  * The computer's end of the link (docs/phone-link.md 3) for the tests of the phone's: the TLS server, on a connection
- * that the computer itself opened, serving HTTP/2. It recognizes the phones of [knownPhones] and no other.
+ * that the computer itself opened, serving HTTP/2. It recognizes the phones of [knownPhones] and no other, except while
+ * it shows a pairing code ([showCode]): then it lets anybody in, for the two routes of the pairing (4.2).
  *
  * It answers `hello` by itself; a test says what the other routes answer with [on]. The knobs of the constructor make
  * it a computer the phone must refuse.
@@ -68,6 +69,9 @@ class LinkComputer(
   var computerId: String = "11111111-1111-4111-8111-111111111111"
   var libraryId: String = "22222222-2222-4222-8222-222222222222"
   var deviceId: String = "33333333-3333-4333-8333-333333333333"
+  var name: String = "Study"
+
+  @Volatile private var showsCode = false
 
   /** What happens to the connection once the next answers are complete. */
   @Volatile
@@ -82,6 +86,8 @@ class LinkComputer(
     dispatcher = object : Dispatcher() {
       override fun dispatch(request: RecordedRequest): MockResponse {
         requests += request
+        val stranger = pinOf(request)?.let { it !in knownPhones } ?: false
+        if (stranger && request.url.encodedPath !in PAIRING) return MockResponse(code = 404)
         return routes[request.url.encodedPath]?.invoke(request) ?: MockResponse(code = 404)
       }
 
@@ -99,6 +105,34 @@ class LinkComputer(
     routes[path] = answer
   }
 
+  /**
+   * "Connect a phone": it shows a code, new or with [secret], until [hideCode]. A phone that ends well is known from then
+   * on. [ComputerPairing.person] may block: every phone is answered on a thread of its own connection.
+   */
+  fun showCode(secret: ByteArray? = null): ComputerPairing {
+    val granted = { ComputerPairing.Grant(deviceId, computerId, libraryId, name) }
+    val pairing =
+      if (secret == null) ComputerPairing(identity.pin, grant = granted) else ComputerPairing(identity.pin, secret, granted)
+    on(PAIR_START) { request ->
+      val phone = checkNotNull(pinOf(request)) { "the phone showed no key" }
+      pairing.start(request.connectionIndex, phone, request.body?.utf8().orEmpty()).let { json(it.body, it.code) }
+    }
+    on(PAIR_FINISH) { request ->
+      val answer = pairing.finish(request.connectionIndex, request.body?.utf8().orEmpty())
+      pairing.paired?.let { knownPhones += it }
+      json(answer.body, answer.code)
+    }
+    showsCode = true
+    return pairing
+  }
+
+  fun hideCode() {
+    showsCode = false
+  }
+
+  private fun pinOf(request: RecordedRequest): KeyPin? =
+    (request.handshake?.peerCertificates?.firstOrNull() as? X509Certificate)?.let(KeyPin::of)
+
   /** `GET /api/phone/events` answers with these lines, as they are sent (3.4). */
   fun events(): EventLines {
     val sent = EventLines().also(lines::add)
@@ -111,7 +145,7 @@ class LinkComputer(
   /** The body of `hello` over [transport] (3.3). */
   fun hello(transport: TransportKind): String =
     """{"protocol": 2, "api_version": 8, "computer_id": "$computerId", "library_id": "$libraryId", """ +
-      """"device_id": "$deviceId", "name": "Study", "transport": "${transport.name.lowercase()}", """ +
+      """"device_id": "$deviceId", "name": "$name", "transport": "${transport.name.lowercase()}", """ +
       """"capabilities": {"renditions": true, "resumable_uploads": true, "max_upload_bytes": 1000000000, """ +
       """"max_chunk_bytes": 4194304, "max_link_duration_s": 3600, "free_bytes": 50000000000}}"""
 
@@ -142,7 +176,7 @@ class LinkComputer(
     private fun check(chain: Array<out X509Certificate>) {
       val pin = KeyPin.of(chain.first()) ?: throw CertificateException("Not a key of the link.")
       phonesSeen += pin
-      if (pin !in knownPhones) throw CertificateException("Not a paired phone.")
+      if (pin !in knownPhones && !showsCode) throw CertificateException("Not a paired phone.")
     }
 
     override fun checkClientTrusted(chain: Array<out X509Certificate>, authType: String?) = check(chain)
@@ -169,6 +203,9 @@ class LinkComputer(
   companion object {
     const val HELLO: String = "/api/phone/hello"
     const val EVENTS: String = "/api/phone/events"
+    const val PAIR_START: String = "/api/phone/pair/start"
+    const val PAIR_FINISH: String = "/api/phone/pair/finish"
+    private val PAIRING = setOf(PAIR_START, PAIR_FINISH)
   }
 }
 

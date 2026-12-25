@@ -6,7 +6,6 @@ import com.mapineda48.phonotrainer.core.domain.model.ClipStorage
 import com.mapineda48.phonotrainer.core.domain.model.ColorChoice
 import com.mapineda48.phonotrainer.core.domain.model.ComputerStatus
 import com.mapineda48.phonotrainer.core.domain.model.DeviceId
-import com.mapineda48.phonotrainer.core.domain.model.HostPort
 import com.mapineda48.phonotrainer.core.domain.model.JobId
 import com.mapineda48.phonotrainer.core.domain.model.LibraryId
 import com.mapineda48.phonotrainer.core.domain.model.NotificationPermission
@@ -33,7 +32,6 @@ internal object SettingsSamples {
     name = "Study desk",
     deviceId = DeviceId("device-1"),
     deviceName = "Galaxy phone",
-    address = HostPort("192.0.2.10", 8765),
     libraryId = LibraryId("lib_example1"),
     pairedAt = Instant.parse("2026-10-01T09:00:00Z"),
     lastSeen = now.minusSeconds(120),
@@ -70,7 +68,10 @@ internal object SettingsSamples {
     now = now,
   )
 
-  val unreachable = connected.copy(
+  /** Paired with the old application, whose computer the phone looks for. */
+  val outdated = connected.copy(paired = computer.copy(outdated = true))
+
+  val unreachable = outdated.copy(
     status = ComputerStatus.NotReachable("Study desk", lastSeen = computer.lastSeen, addressMayHaveChanged = true, lastProbe = ProbeOutcome.NoAnswer(3)),
     checking = true,
     forget = ForgetOutcome.Failed("Study desk"),

@@ -17,8 +17,6 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
-import com.mapineda48.phonotrainer.core.domain.model.HostPort
-import com.mapineda48.phonotrainer.core.domain.model.ServerId
 import com.mapineda48.phonotrainer.e2e.PhonoRobot
 import com.mapineda48.phonotrainer.feature.connect.ConnectTags
 import com.mapineda48.phonotrainer.feature.onboarding.OnboardingTags
@@ -26,8 +24,8 @@ import java.util.regex.Pattern
 
 /**
  * The robot of the Welcome, Connect and Connection details (work-plan WP-13; architecture 21.5), on top of the façade
- * [PhonoRobot]. Every action returns once its effect is on screen. WP-19's flows reuse it: walk the Welcome, pair with
- * the fake computer as a learner does (the computer found on the Wi-Fi, or its address typed), read Connection details.
+ * [PhonoRobot]. Every action returns once its effect is on screen. WP-19's flows reuse it: walk the Welcome, type
+ * the code of a computer as a learner does and answer about the digits, read Connection details.
  */
 @OptIn(ExperimentalTestApi::class)
 class ConnectRobot(private val compose: ComposeTestRule, val phono: PhonoRobot) {
@@ -75,36 +73,22 @@ class ConnectRobot(private val compose: ComposeTestRule, val phono: PhonoRobot) 
 
   fun notNow() = tapIn(ConnectTags.NOT_NOW)
 
-  /** The row of the computer with [serverId] answering at [address] (no address is shown; the tag carries it). */
-  fun rowTag(serverId: ServerId, address: HostPort): String = ConnectTags.row("${serverId.value}@${address.host}:${address.port}")
-
-  /** Waits for the computer's row (discovery answers within the 10 s window, F-02-AC1). */
-  fun waitForRow(serverId: ServerId, address: HostPort) {
-    compose.waitUntilAtLeastOneExists(hasTestTag(rowTag(serverId, address)), SEARCH_TIMEOUT_MS)
-  }
-
-  fun isSelected(tag: String): Boolean =
-    compose.onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Selected) == true
-
-  /** "Enter the address instead", the address typed as the computer prints it, and "Check". */
-  fun checkAddress(address: HostPort) {
-    tapIn(ConnectTags.ENTER_ADDRESS)
-    scrollTo(ConnectTags.ADDRESS)
-    // The tag sits on the field's frame; the text goes to the editable node inside it.
-    compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(ConnectTags.ADDRESS)))
-      .performTextReplacement("${address.host}:${address.port}")
-    tapIn(ConnectTags.CHECK)
-  }
-
   /**
-   * Types [code] into the cells (as a paste does) and taps "Connect". The code section is far down the page, so the
-   * list is scrolled to it (a lazy list composes only what is on screen).
+   * Types the code that the computer shows (as a paste does) and taps "Connect". The page is a lazy list, which composes
+   * only what is on screen, so it is scrolled to each.
    */
   fun enterCodeAndConnect(code: String) {
     scrollTo(ConnectTags.CODE)
-    compose.onNodeWithTag(ConnectTags.CODE).performTextReplacement(code)
+    // The tag sits on the field's frame; the text goes to the editable node inside it.
+    compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(ConnectTags.CODE))).performTextReplacement(code)
     compose.waitForIdle()
     tapIn(ConnectTags.CONNECT)
+  }
+
+  /** Waits for the six digits and returns them, as the learner reads them ("482 913"). */
+  fun waitForDigits(): String {
+    compose.waitUntilAtLeastOneExists(hasTestTag(ConnectTags.DIGITS), PAIR_TIMEOUT_MS)
+    return compose.onNodeWithTag(ConnectTags.DIGITS).fetchSemanticsNode().config[SemanticsProperties.Text].single().text
   }
 
   /** Waits until the node tagged [tag] says [words], scrolling the page to it each time (it may be below the fold). */
@@ -120,10 +104,6 @@ class ConnectRobot(private val compose: ComposeTestRule, val phono: PhonoRobot) 
   fun waitForSuccess() {
     compose.waitUntilAtLeastOneExists(hasTestTag(ConnectTags.SUCCESS), PAIR_TIMEOUT_MS)
   }
-
-  /** Whether the code's cells have the input focus (F-02-AC3: they keep it after a wrong code). */
-  fun codeFocused(): Boolean =
-    compose.onNodeWithTag(ConnectTags.CODE).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused) == true
 
   // --- Reading ---
 
@@ -167,10 +147,7 @@ class ConnectRobot(private val compose: ComposeTestRule, val phono: PhonoRobot) 
   }
 
   companion object {
-    /** The discovery window is 10 s (spec 7.3); the fake computer answers at once, so this is a generous bound. */
-    const val SEARCH_TIMEOUT_MS = 15_000L
-
-    /** Pairing is a hello, the pair call, a proof and a signed health against the in-process computer. */
+    /** Pairing is a key made in the keystore, a handshake and two requests against the in-process computer. */
     const val PAIR_TIMEOUT_MS = 20_000L
 
     /** The system's permission dialogs (AOSP and Google builds). */

@@ -1,5 +1,6 @@
 package com.mapineda48.phonotrainer.e2e.connect
 
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -15,7 +16,7 @@ import com.mapineda48.phonotrainer.core.navigation.WelcomeKey
 import com.mapineda48.phonotrainer.core.testing.computer.FakeComputer
 import com.mapineda48.phonotrainer.core.ui.component.ConnectionTags
 import com.mapineda48.phonotrainer.e2e.PhonoRobot
-import com.mapineda48.phonotrainer.e2e.di.FakeDiscovery
+import com.mapineda48.phonotrainer.e2e.support.LinkDesk
 import com.mapineda48.phonotrainer.e2e.support.TestSeeder
 import com.mapineda48.phonotrainer.e2e.support.TestTime
 import com.mapineda48.phonotrainer.feature.connect.ConnectTags
@@ -31,13 +32,12 @@ import org.junit.Test
 
 /**
  * The Welcome, Connect and Connection details on the managed device (work-plan WP-13 Proof, section 6 "GMD area
- * tests"), on the global test set with the real repositories of this baseline (WP-07's connectivity, WP-05b's
- * network client) and the global set's fake computer: the first launch from the launcher shows the Welcome with no
- * permission dialog, "Not now" lands on Home's first run and the Welcome never returns (F-01-AC1, AC2); the computer
- * on this Wi-Fi is found without typing (F-02-AC1) and pairs with its code (F-02-AC2); a wrong code stores nothing
- * (F-02-AC3); a typed address pairs when discovery finds nothing (F-02-AC4); and Connection details shows this
- * phone's address, copies diagnostics without any address or id (F-22-AC4) and says phone access is off in D-42's
- * words (F-02-AC12).
+ * tests"), on the global test set with the real repositories: the first launch from the launcher shows the Welcome with
+ * no permission dialog, "Not now" lands on Home's first run and the Welcome never returns (F-01-AC1, AC2); the code of a
+ * computer that calls connects this phone, over real TLS with a key of the real keystore, once both sides say yes, and a
+ * no keeps nothing (docs/phone-link.md 4.2); and Connection details of a pairing with the old application shows this
+ * phone's address, copies diagnostics without any address or id (F-22-AC4) and says phone access is off in D-42's words
+ * (F-02-AC12).
  */
 @HiltAndroidTest
 class ConnectAreaTest {
@@ -53,7 +53,7 @@ class ConnectAreaTest {
 
   @Inject lateinit var computer: FakeComputer
 
-  @Inject lateinit var discovery: FakeDiscovery
+  @Inject lateinit var desk: LinkDesk
 
   @Inject lateinit var seeder: TestSeeder
 
@@ -125,63 +125,50 @@ class ConnectAreaTest {
     phono.assertNotShown(WelcomeKey())
   }
 
+  /** docs/phone-link.md 4.2, with a typed code: a yes on both sides, and the phone keeps the computer. */
   @Test
-  fun theComputerOnThisWifiIsFoundWithoutTypingAndPairsWithItsCode() {
+  fun theCodeOfTheComputerConnectsThisPhoneOnceBothSidesSayYes() {
     launch(welcomeDone = true)
     phono.assertShown(HomeKey)
     phono.waitForTag(HomeTags.TEACH_CONNECT)
     compose.onNodeWithTag(HomeTags.TEACH_CONNECT).performScrollTo().performClick()
     phono.assertShown(ConnectKey(ConnectMode.FROM_HOME))
 
-    // F-02-AC1: listed without typing an address, and preselected as the only one.
-    val code = computer.newPairingCode()
-    robot.waitForRow(computer.serverId, computer.address)
-    val row = robot.rowTag(computer.serverId, computer.address)
-    assertThat(robot.text(row)).contains(computer.name)
-    assertThat(robot.isSelected(row)).isTrue()
+    val code = desk.connectAPhone()
+    robot.enterCodeAndConnect(code.typed)
+    val shown = robot.waitForDigits()
+    compose.waitUntil(ConnectRobot.PAIR_TIMEOUT_MS) { code.asked.isNotEmpty() }
+    assertThat(shown.replace(" ", "")).isEqualTo(code.asked.single().digits)
+    assertThat(status.paired.value).isNull()
 
-    // F-02-AC2: the code shown on the computer connects, and a sync starts (the status machine reports Connected).
-    robot.enterCodeAndConnect(code)
+    robot.tapIn(ConnectTags.SAME)
     robot.waitForSuccess()
-    assertThat(robot.text(ConnectTags.SUCCESS)).contains("Connected to ${computer.name}")
-    assertThat(status.paired.value?.serverId).isEqualTo(computer.serverId)
-    assertThat(computer.pairedDevices).hasSize(1)
+    assertThat(robot.text(ConnectTags.SUCCESS)).contains("Connected to ${desk.computer.name}")
+    assertThat(status.paired.value?.serverId?.value).isEqualTo(desk.computer.computerId)
+    assertThat(status.paired.value?.outdated).isFalse()
+    assertThat(code.paired).isNotNull()
 
     robot.tapIn(ConnectTags.SUCCESS_ACTION)
     phono.assertShown(HomeKey)
     phono.assertNotShown(ConnectKey())
-    waitForStatus("Connected to ${computer.name}")
+    waitForStatus("Waiting for ${desk.computer.name}")
   }
 
+  /** Somebody who photographed the code can answer in the computer's place: only the learner notices. */
   @Test
-  fun aWrongCodeSaysSoAndStoresNothing() {
+  fun aNoAboutTheDigitsKeepsNothing() {
     launch(welcomeDone = true)
     phono.open(ConnectKey(ConnectMode.FROM_HOME))
-    val code = computer.newPairingCode()
-    val wrong = ((code.toInt() + 1) % 1_000_000).toString().padStart(6, '0')
-    robot.waitForRow(computer.serverId, computer.address)
+    robot.enterCodeAndConnect(desk.connectAPhone().typed)
+    robot.waitForDigits()
 
-    robot.enterCodeAndConnect(wrong)
-    robot.waitForWords(ConnectTags.CODE_ERROR, "That code didn't match. Check the code on your computer.")
-    compose.waitUntil(PhonoRobot.TIMEOUT_MS) { robot.codeFocused() }
-    // F-02-AC3: no credential stored, nothing paired on the computer.
+    robot.tapIn(ConnectTags.DIFFERENT)
+    robot.waitForWords(ConnectTags.FAILED, "somebody else may have seen your code")
     assertThat(status.paired.value).isNull()
-    assertThat(computer.pairedDevices).isEmpty()
-  }
-
-  @Test
-  fun aTypedAddressPairsWhenDiscoveryFindsNothing() {
-    launch(welcomeDone = true)
-    // F-02-AC4: the computer does not answer probes; its address and port are typed as it prints them.
-    discovery.computerAnswers = false
-    phono.open(ConnectKey(ConnectMode.FROM_HOME))
-    robot.waitForWords(ConnectTags.NOTHING_FOUND, "No computer answered.", timeoutMs = ConnectRobot.SEARCH_TIMEOUT_MS)
-
-    robot.checkAddress(computer.address)
-    robot.waitForWords(ConnectTags.ADDRESS_RESULT, "Found ${computer.name}")
-    robot.enterCodeAndConnect(computer.newPairingCode())
-    robot.waitForSuccess()
-    assertThat(status.paired.value?.address).isEqualTo(computer.address)
+    // The code served once: the page asks for another.
+    robot.tapIn(ConnectTags.NEW_CODE)
+    robot.scrollTo(ConnectTags.CONNECT)
+    compose.onNodeWithTag(ConnectTags.CONNECT).assertIsNotEnabled()
   }
 
   @Test
