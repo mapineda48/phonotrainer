@@ -9,12 +9,15 @@ use whisper_rs::DtwModelPreset;
 pub const VAD_MODEL_FILE: &str = "ggml-silero-v6.2.0.bin";
 
 /// Name of a Whisper model in `ggerganov/whisper.cpp` on Hugging Face.
+///
+/// With weights of eight bits: half the size and faster on the CPU, without losing accuracy (the
+/// README has the numbers).
 pub const fn model_file(model: WhisperModel) -> &'static str {
     match model {
-        WhisperModel::Tiny => "ggml-tiny.bin",
-        WhisperModel::Base => "ggml-base.bin",
-        WhisperModel::Small => "ggml-small.bin",
-        WhisperModel::Medium => "ggml-medium.bin",
+        WhisperModel::Tiny => "ggml-tiny-q8_0.bin",
+        WhisperModel::Base => "ggml-base-q8_0.bin",
+        WhisperModel::Small => "ggml-small-q8_0.bin",
+        WhisperModel::Medium => "ggml-medium-q8_0.bin",
     }
 }
 

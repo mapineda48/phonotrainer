@@ -23,6 +23,11 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import host_computer as hc  # noqa: E402
 
+# The fake computer serves the code of the Python application, which stayed on the `legacy-python` branch. Until the
+# desktop application speaks to the phone, the tests that run that code skip on any other branch.
+needs_server = unittest.skipUnless((hc.REPO_ROOT / "phonotrainer" / "__init__.py").is_file(),
+                                   "the Python application is not on this branch")
+
 
 def repo_snapshot() -> dict[str, tuple[int, int]]:
     """What the fake computer must never change: the server package (bytecode included) and the repository root's
@@ -164,6 +169,7 @@ class Interpreter(unittest.TestCase):
 
 
 class Fakes(unittest.TestCase):
+    @needs_server
     def test_every_download_is_refused_before_any_connection(self):
         download_error = hc.repo_module("phonotrainer.download").DownloadError
         with mock.patch.object(socket, "create_connection", no_network), \
@@ -180,6 +186,7 @@ class Fakes(unittest.TestCase):
         address = ipaddress.ip_address(answer[0])
         self.assertTrue(address.is_global and not address.is_multicast)
 
+    @needs_server
     def test_the_synthetic_analysis_writes_the_pipeline_artifacts_with_its_progress_strings(self):
         state = hc.repo_module("phonotrainer.phone.state")
         jobs = hc.repo_module("phonotrainer.jobs")
@@ -211,6 +218,7 @@ class Fakes(unittest.TestCase):
         labels = hc.repo_module("phonotrainer.report").PHENOMENON_LABEL
         self.assertTrue(set(counted) <= set(labels), set(counted) - set(labels))
 
+    @needs_server
     def test_a_cancel_lands_within_one_step(self):
         cancelled = hc.repo_module("phonotrainer.errors").JobCancelled
         seen = []
@@ -233,6 +241,7 @@ class Fakes(unittest.TestCase):
                 hc.SyntheticAnalysis(0.0)(Path(tmp) / "a.wav", gone / "job")
             self.assertFalse(gone.exists())
 
+    @needs_server
     def test_the_store_with_the_fakes_refuses_links_and_analyzes_files(self):
         jobs = hc.repo_module("phonotrainer.jobs")
         with tempfile.TemporaryDirectory() as tmp:
@@ -364,6 +373,7 @@ class Protocol(unittest.TestCase):
 PYTHON = hc.find_python()
 
 
+@needs_server
 @unittest.skipUnless(PYTHON, "no interpreter with the server's packages (the repository's virtual environment)")
 class RunningFakeComputer(unittest.TestCase):
     """A real fake computer, started from an empty directory, on a private parent for its throwaway directory."""

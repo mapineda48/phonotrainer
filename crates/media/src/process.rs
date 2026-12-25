@@ -320,7 +320,10 @@ mod tests {
             }
             // An application with a tool running, for a test to kill.
             "application" => {
-                let _ = output("helper", helper("parent", &heartbeat), &Unmonitored);
+                // The kernel of Linux ends the program, not what it started in turn (see the top of
+                // this module), and that grandchild holds no pipe to lose.
+                let tool = if cfg!(windows) { "parent" } else { "beat" };
+                let _ = output("helper", helper(tool, &heartbeat), &Unmonitored);
             }
             "fail" => {
                 for line in 0..2000 {
