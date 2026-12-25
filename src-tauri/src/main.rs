@@ -23,15 +23,21 @@ mod state;
 mod typescript;
 mod window;
 
-use std::{process::ExitCode, sync::Arc};
+use std::{
+    process::ExitCode,
+    sync::{Arc, OnceLock},
+};
 
 use pt_assets::Store;
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 
 use crate::{settings::Folders, state::AppState};
 
 fn main() -> ExitCode {
+    #[cfg(not(feature = "probe"))]
     let context = tauri::generate_context!();
+    #[cfg(feature = "probe")]
+    let context = probe::apart(tauri::generate_context!());
     // Where Tauri puts the profile of the web view.
     #[cfg(not(feature = "probe"))]
     let data = dirs::data_local_dir().map(|folder| folder.join(&context.config().identifier));
@@ -48,7 +54,9 @@ fn main() -> ExitCode {
     let equipment = Arc::new(pt_engines::Installed::new(store.clone()));
     #[cfg(feature = "probe")]
     let equipment = probe::equipment(store.clone());
-    let state = Arc::new(AppState::new(folders, store, equipment));
+    // Filled once it is known that there is no other PhonoTrainer. Of two that start almost at once,
+    // the one that ends must not have opened the library.
+    let state = Arc::new(OnceLock::<Arc<AppState>>::new());
 
     #[cfg(not(feature = "probe"))]
     let media = media::MediaProtocol::new(Arc::clone(&state));
@@ -56,7 +64,10 @@ fn main() -> ExitCode {
     let media = probe::media(Arc::clone(&state));
 
     let outcome = tauri::Builder::default()
-        .manage(Arc::clone(&state))
+        // In a second PhonoTrainer it ends the process, before `setup`.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            window::bring_back(app);
+        }))
         .register_asynchronous_uri_scheme_protocol(media::SCHEME, media.into_handler())
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
@@ -84,6 +95,9 @@ fn main() -> ExitCode {
         .setup(move |app| {
             #[cfg(feature = "probe")]
             probe::allow(app)?;
+            let opened = Arc::new(AppState::new(folders, store, equipment));
+            let state = state.get_or_init(|| opened);
+            app.manage(Arc::clone(state));
             let handle = app.handle().clone();
             state.start(Box::new(move |news| {
                 if let Err(error) = handle.emit(news.event(), &news) {
@@ -91,7 +105,7 @@ fn main() -> ExitCode {
                 }
             }));
             // An error returned from here would be a panic that nobody sees.
-            if let Err(error) = window::open(app, &state) {
+            if let Err(error) = window::open(app, state) {
                 tracing::error!(%error, "there is no window");
                 dialogs::no_window();
                 app.handle().exit(1);

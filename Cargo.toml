@@ -45,6 +45,7 @@ serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 sha2 = "0.10"
 tauri = "2.13"
 tauri-build = "2.8"
+tauri-plugin-single-instance = "2.5"
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
 thiserror = "2"

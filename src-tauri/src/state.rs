@@ -265,6 +265,13 @@ fn is_same(one: &Path, other: &Path) -> bool {
     real(one) == real(other)
 }
 
+/// Before there is a library, there are no tracks.
+impl MediaLibrary for Arc<OnceLock<Arc<AppState>>> {
+    fn locate(&self, job: &JobId, track: Track) -> Option<PathBuf> {
+        self.get()?.locate(job, track)
+    }
+}
+
 /// The tracks the player can ask for.
 impl MediaLibrary for Arc<AppState> {
     fn locate(&self, job: &JobId, track: Track) -> Option<PathBuf> {

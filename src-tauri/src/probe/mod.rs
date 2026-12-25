@@ -11,13 +11,18 @@
 
 mod replay;
 
-use std::{env, fs, path::PathBuf, sync::Arc};
+use std::{
+    env, fs,
+    hash::{DefaultHasher, Hash, Hasher},
+    path::PathBuf,
+    sync::{Arc, OnceLock},
+};
 
 use pt_app::library::Equipment;
 use pt_assets::Store;
 use pt_domain::job::JobId;
 use pt_engines::Installed;
-use tauri::{App, Manager, Runtime, State, ipc::CapabilityBuilder};
+use tauri::{App, Context, Manager, Runtime, State, ipc::CapabilityBuilder};
 
 use crate::{
     media::{MediaLibrary, MediaProtocol, Track},
@@ -57,6 +62,16 @@ pub(crate) fn data() -> Option<PathBuf> {
     path("PHONOTRAINER_PROBE_DATA")
 }
 
+/// Another application for the system: it runs beside the one of the user and beside other probes,
+/// one for each folder of data.
+pub(crate) fn apart<R: Runtime>(mut context: Context<R>) -> Context<R> {
+    let mut hasher = DefaultHasher::new();
+    data().hash(&mut hasher);
+    let apart = format!(".probe-{:016x}", hasher.finish());
+    context.config_mut().identifier.push_str(&apart);
+    context
+}
+
 /// The recorded engines, or the real ones if there is nothing to replay.
 pub(crate) fn equipment(store: Store) -> Arc<dyn Equipment> {
     let Some(parity) = path("PHONOTRAINER_PROBE_REPLAY") else {
@@ -67,7 +82,7 @@ pub(crate) fn equipment(store: Store) -> Arc<dyn Equipment> {
 }
 
 /// The files of the library, or the samples if there are some.
-pub(crate) fn media(state: Arc<AppState>) -> MediaProtocol {
+pub(crate) fn media(state: Arc<OnceLock<Arc<AppState>>>) -> MediaProtocol {
     let media = match path("PHONOTRAINER_PROBE_MEDIA") {
         Some(folder) => MediaProtocol::new(SampleFolder(folder)),
         None => MediaProtocol::new(state),

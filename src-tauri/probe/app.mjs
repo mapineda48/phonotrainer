@@ -32,28 +32,28 @@ export function options(extra = {}) {
   return values;
 }
 
-/** `again` keeps the profile and the data of the last run, as when the user comes back. `env` is
- *  what src/probe/mod.rs reads. */
-export async function launch({ exe, media, out, port, cap, bypassCsp = false, again = false, env = {} }) {
-  // A profile of its own: the settings of whoever runs this stay as they are.
-  const profile = path.resolve(out, "webview");
-  const data = path.resolve(out, "data");
+// A profile of its own: the settings of whoever runs this stay as they are.
+const profileIn = (out) => path.resolve(out, "webview");
+
+/** Of a process of the application. `env` is what src/probe/mod.rs reads. */
+export const environment = ({ media, out, port, cap, env = {} }) => ({
+  ...process.env,
+  WEBVIEW2_USER_DATA_FOLDER: profileIn(out),
+  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
+    `--remote-debugging-port=${port} --disable-backgrounding-occluded-windows --disable-renderer-backgrounding`,
+  PHONOTRAINER_PROBE_DATA: path.resolve(out, "data"),
+  ...(media ? { PHONOTRAINER_PROBE_MEDIA: path.resolve(media) } : {}),
+  RUST_LOG: "phonotrainer_desktop=debug",
+  NO_COLOR: "1",
+  ...(cap ? { PHONOTRAINER_PROBE_CAP: String(cap) } : {}),
+  ...env,
+});
+
+/** `again` keeps the profile and the data of the last run, as when the user comes back. */
+export async function launch({ exe, port, bypassCsp = false, again = false, ...where }) {
+  const profile = profileIn(where.out);
   if (!again) rmSync(profile, { recursive: true, force: true });
-  const child = spawn(exe, [], {
-    env: {
-      ...process.env,
-      WEBVIEW2_USER_DATA_FOLDER: profile,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
-        `--remote-debugging-port=${port} --disable-backgrounding-occluded-windows --disable-renderer-backgrounding`,
-      PHONOTRAINER_PROBE_DATA: data,
-      ...(media ? { PHONOTRAINER_PROBE_MEDIA: path.resolve(media) } : {}),
-      RUST_LOG: "phonotrainer_desktop=debug",
-      NO_COLOR: "1",
-      ...(cap ? { PHONOTRAINER_PROBE_CAP: String(cap) } : {}),
-      ...env,
-    },
-    stdio: ["ignore", "inherit", "pipe"],
-  });
+  const child = spawn(exe, [], { env: environment({ port, ...where }), stdio: ["ignore", "inherit", "pipe"] });
   const log = [];
   child.stderr.setEncoding("utf8").on("data", (text) => log.push(text));
   const exited = new Promise((resolve) => child.once("exit", resolve));

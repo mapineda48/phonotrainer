@@ -31,7 +31,11 @@ on Windows, next to the web view's own `EBWebView`.
 | `settings.json` | What Rust has to know before there is a page: the folder of the library |
 
 A library of the earlier application is opened only when the user chooses its folder in Settings.
-Two PhonoTrainers cannot have the same library open; the second one says so.
+
+There is one PhonoTrainer for each user of the computer: starting it again brings its window to
+the front (`tauri-plugin-single-instance`; on Linux it needs a session bus, and without one a
+second window opens). Two of them can still meet in the same library, from two computers or two
+users that share its folder: the second one says that it is in use.
 
 The engines come from `crates/engines`, which the command line shares. `cargo run --release -p
 pt-cli -- analyze clip.mp4 -o out` makes the same analysis with the same components, without a
@@ -135,7 +139,13 @@ node src-tauri/probe/library.mjs --parity .local/parity --clips .local/clips --o
 node src-tauri/probe/make-media.mjs .local/shell/media     # once: an hour of each format
 node src-tauri/probe/media.mjs --media .local/shell/media --out .local/shell   # playback and seeking
 node src-tauri/probe/pages.mjs --media .local/shell/media --out .local/shell   # every page, with screenshots
+
+# A second start brings the first window to the front.
+node src-tauri/probe/single.mjs --out .local/single
 ```
+
+A probe is another application for Windows, one for each folder of data, so it runs beside a normal
+PhonoTrainer and beside other probes.
 
 `probe/installer.mjs` installs, starts and uninstalls, and checks that nothing stays. It needs an
 installer with another name and another identifier, which `probe/installer.json` gives:
