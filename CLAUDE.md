@@ -36,10 +36,11 @@ Dependencies point inward, and `pt-domain` depends on no other crate here.
 | `media` | ffmpeg, yt-dlp, WAV files | processes, files |
 | `assets` | catalog of tools and models, verified downloads | network, files |
 | `app` | the analysis pipeline, the job queue, storage | through the others |
-| `cli`, `src-tauri` | thin shells over `app` | — |
+| `engines` | the installed tools and models behind the ports of `app` | through the others |
+| `cli`, `src-tauri` | thin shells over `app` and `engines` | — |
 
-- `app` receives models and media tools as `pt_domain::ports` traits. Only the
-  shells choose the implementations, so the pipeline is tested with fakes.
+- `app` receives models and media tools as `pt_domain::ports` traits. Only
+  `engines` chooses the implementations, so the pipeline is tested with fakes.
 - `analysis.json` is a contract with the Android client and with old analyses:
   add fields, never rename or remove them.
 - States, stages and errors are enums. Never parse a message to learn a state.

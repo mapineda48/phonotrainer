@@ -59,6 +59,20 @@ target/release/phonotrainer --components .local/components install
 python tools/parity/compare.py
 ```
 
+What it said on 2026-12-25:
+
+| Rust against Python | Words | Same labels | Same phones |
+|---|---|---|---|
+| The recorded clips | 727 | 93.5 % | 85.4 % |
+| A film of 12 minutes | 291 | 86.3 % | 64.6 % |
+| The film, when Python is given the phrases Rust found | 328 | 100 % | 100 % |
+
+All of the difference comes from Whisper. The two implementations close some phrases a few
+hundredths of a second apart, or somewhere else, and the phone recognizer hears a phrase
+differently when its edges move. It does so with Python alone too: with 50 ms of silence in front of
+the clips, Python agrees with itself on 92.0 % of the labels and 78.7 % of the phones; with the
+phrases of the film moved by 20 ms, on 93.0 % and 85.0 %.
+
 ## Conventions
 
 - JSON is UTF-8 with LF. Floats keep their full precision unless the application itself
