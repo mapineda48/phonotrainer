@@ -615,6 +615,12 @@ Limits the computer applies to a paired phone too, because a stolen phone is sti
 and rates of the contract's section 4.7, and its restrictions on links (only `http` and `https`, no
 private addresses, only the site's extractors).
 
+The contract watched every socket of yt-dlp from inside. It is another program now, so what a phone
+asks for is downloaded through a proxy that PhonoTrainer opens on loopback while it lasts: the proxy
+finds each host itself, connects only to public addresses and counts what arrives
+(`crates/media/src/gate.rs`). What that does not cover is listed in
+`crates/media/src/yt_dlp/confined.rs`.
+
 What is written to logs: the transport, the phone's short id, durations and error codes. Never keys,
 codes, addresses, titles or links.
 
@@ -698,7 +704,7 @@ Only what is really needed. "Already so" was read in the branches on 2026-12-24.
 | R6 | `create` with a `client_request_id` already used returns the existing job | `app` | To check |
 | R7 | A `library_id` in the workspace, made once. If an old workspace is taken over, its `library.json` stays | `app` | To check |
 | R8 | Failures are an enum, without paths, user names or program output in the text | `app`, `media` | Follows the rules of `CLAUDE.md` |
-| R9 | A download can be **restricted**: only `http` and `https`, no private addresses, no generic extractor, a maximum length and size | `media` | To check |
+| R9 | A download can be **restricted**: only `http` and `https`, no private addresses, no generic extractor, a maximum length and size | `media` | Ready |
 | R10 | One process owns a workspace. A second one is refused, or hands over to the first | `app`, shell | To check. `tauri-plugin-single-instance` 2.5.5 exists |
 
 **Not** needed from them, so that nobody builds it early: checksums of artifacts, `revision`,
@@ -734,8 +740,8 @@ By itself it gives developers a phone or an emulator that pairs and synchronizes
 | **D1** | The crate, the computer's identity, the credential store, the list of phones | `Cargo.toml`, `crates/link/{Cargo.toml,src/lib.rs,identity.rs,secrets.rs,devices.rs}`, `CLAUDE.md` (the table) | The identity survives a restart; a removed phone stays 90 days; a fake store in the tests, no secret in any file |
 | **D2** | The session over any stream: TLS, HTTP/2, `hello`, limits, one session per phone | `crates/link/src/{session.rs,table.rs}`, `crates/link/tests/session.rs` | Over an in-memory pipe: the refusals of 3.1, TLS 1.2, no `h2`, a fifth handshake, a removed phone; the four rules of 3.5 |
 | **D3** | Pairing | `crates/link/src/pairing.rs`, `crates/link/tests/{pairing.rs,vectors.json}` | Fixed vectors for the code, the proofs, the digits; a machine in the middle fails in both modes, and with a known `S` the digits differ; expiry, second use, a sixth start; **reviewed by someone else** |
-| **D4** | Reading: `PhoneLibrary`, listing, jobs, artifacts with ranges, events | `crates/domain/src/ports.rs`, `crates/link/src/{wire.rs,checksums.rs,routes/read.rs,routes/events.rs}`, `crates/app/src/phone.rs` | The contract's examples, byte by byte; a download cut at any point and continued is identical; no path in any answer |
-| **D5** | Writing: links, uploads in pieces, cancel, delete, run again | `crates/link/src/{uploads.rs,routes/write.rs}`, `crates/app/src/phone.rs` | The same id twice makes one job; an upload cut and continued; every limit of 4.7; private links refused |
+| **D4** | Reading: `PhoneLibrary`, listing, jobs, artifacts with ranges, events | `crates/domain/src/ports.rs`, `crates/link/src/{wire.rs,checksums.rs,routes/read.rs,routes/events.rs}`, `crates/app/src/phone/` | The contract's examples, byte by byte; a download cut at any point and continued is identical; no path in any answer |
+| **D5** | Writing: links, uploads in pieces, cancel, delete, run again | `crates/link/src/{uploads.rs,routes/write.rs}`, `crates/app/src/phone/` | The same id twice makes one job; an upload cut and continued; every limit of 4.7; private links refused |
 | **D6** | The page, the switches and the pairing window | `src-tauri/src/{main.rs,commands.rs,events.rs,phone.rs}`, `web/src/features/phone/*` | With no phone paired the process opens no socket (checked by a test); the desktop's tests unchanged |
 | **A1** | The session on the phone | `core/network-api/*`, `core/network/{http,link}/*`; removes `signing`, `guard`, `binding` | On the JVM with Conscrypt, the same cases as D2; on the emulator, with a key from the Keystore |
 | **A2** | Pairing | `core/connectivity/pairing/*`, `core/datastore/pairing/*`, the computer's screens, `AndroidManifest.xml` | `vectors.json` gives the same results as in D3; both codes; an old pairing is explained and replaced |

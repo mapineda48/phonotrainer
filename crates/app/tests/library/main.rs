@@ -14,6 +14,7 @@ mod fakes;
 mod import;
 mod index;
 mod old_workspace;
+mod phone;
 mod processes;
 mod queue;
 mod requests;

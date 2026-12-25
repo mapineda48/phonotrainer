@@ -208,6 +208,10 @@ impl Record {
         self.get("media_facts")
     }
 
+    pub(super) fn set_media_facts(&mut self, known: &KnownMedia) {
+        self.set("media_facts", json!(known));
+    }
+
     pub(super) fn set_id(&mut self, id: &JobId) {
         // The first field, for whoever opens the file.
         self.0.shift_insert(0, "id".to_owned(), json!(id));

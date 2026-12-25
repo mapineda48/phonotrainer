@@ -18,6 +18,7 @@ typescript = [
 ]
 
 [dependencies]
+fs4.workspace = true
 getrandom = { workspace = true, features = ["std"] }
 hound.workspace = true
 indexmap.workspace = true

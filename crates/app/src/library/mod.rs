@@ -480,6 +480,15 @@ impl Library {
         self.shared.work.notify_one();
     }
 
+    /// Keeps what is inside the media of a job with its record.
+    pub(crate) fn keep_facts(&self, id: &JobId, known: &KnownMedia) {
+        if let Some(entry) = lock(&self.shared.state).jobs.get_mut(id) {
+            entry.record.set_media_facts(known);
+        }
+        self.shared.save(id);
+        self.touch(id);
+    }
+
     /// The job that a request made.
     pub(crate) fn made_by(&self, request: &Request) -> Option<Job> {
         let key = request.client_request_id.as_deref()?;
