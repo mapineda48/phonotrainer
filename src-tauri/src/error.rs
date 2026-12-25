@@ -83,7 +83,7 @@ impl CommandError {
     }
 
     /// For a failure of the disk, whose details are for the log.
-    pub(crate) fn storage(what: &'static str, error: &std::io::Error) -> Self {
+    pub(crate) fn storage(what: &'static str, error: &dyn std::error::Error) -> Self {
         tracing::error!(%error, "{what}");
         Self::new(ErrorCode::Storage, what)
     }

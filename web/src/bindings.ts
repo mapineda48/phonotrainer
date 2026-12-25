@@ -1,7 +1,7 @@
 /** Generated from Rust by src-tauri/src/typescript.rs, which says how. Do not edit. */
 
 /** The commands `invoke` can call. */
-export type CommandName = "app_info" | "reference" | "watch_jobs" | "choose_media" | "choose_results" | "create_job" | "import_results" | "cancel_job" | "delete_job" | "rerun_job" | "analysis" | "open_report" | "corpus_stats" | "corpus_analyses" | "corpus_reduction" | "corpus_occurrences" | "corpus_variants" | "review" | "review_sample" | "save_review" | "contour" | "compare_take" | "library_info" | "choose_library" | "use_usual_library" | "reopen_library" | "components" | "install_components" | "cancel_component" | "show_logs";
+export type CommandName = "app_info" | "reference" | "watch_jobs" | "choose_media" | "choose_results" | "create_job" | "import_results" | "cancel_job" | "delete_job" | "rerun_job" | "analysis" | "open_report" | "corpus_stats" | "corpus_analyses" | "corpus_reduction" | "corpus_occurrences" | "corpus_variants" | "review" | "review_sample" | "save_review" | "contour" | "compare_take" | "library_info" | "choose_library" | "use_usual_library" | "reopen_library" | "components" | "install_components" | "cancel_component" | "update_yt_dlp" | "undo_yt_dlp_update" | "show_logs";
 
 /** The event that carries JobsMessage. */
 export const JOBS_EVENT = "jobs";
@@ -40,6 +40,8 @@ export type AppInfo = { version: string,
  */
 rules_version: number, };
 
+export type BeforeUpdate = { "is": "version", version: string, } | { "is": "own" };
+
 /**
  * The one shape in which every command fails: `ApiError` in `web/src/api.ts`.
  */
@@ -76,7 +78,11 @@ source: string,
  * An analysis with the usual options cannot be made without it. There are models that only
  * other options use.
  */
-needed: boolean, state: ComponentState, };
+needed: boolean, state: ComponentState,
+/**
+ * Only of a component that can be brought up to date from here, once it is there.
+ */
+updates: Updates | null, };
 
 export type ComponentState = { "is": "missing" } | { "is": "installed" } | { "is": "own" } | { "is": "waiting" } | { "is": "installing", percent: number, } | { "is": "failed", code: InstallFailure, message: string, };
 
@@ -215,7 +221,7 @@ final_slope_st: number | null, f0_floor: number | null, f0_ceiling: number | nul
 /**
  * Why a job failed. The names are kept in the records: add, never rename.
  */
-export type FailureCode = "interrupted" | "source_missing" | "bad_media" | "unavailable" | "blocked" | "playlist" | "live_stream" | "download_failed" | "storage" | "analysis_failed" | "internal" | "unknown";
+export type FailureCode = "interrupted" | "source_missing" | "bad_media" | "unavailable" | "blocked" | "playlist" | "live_stream" | "download_failed" | "site_changed" | "storage" | "analysis_failed" | "internal" | "unknown";
 
 /**
  * What became of a word-final /t/ before a vowel.
@@ -229,7 +235,7 @@ export type FormScoring = { weak_margin: number, h_drop_margin: number, };
 
 export type GivenVerdict = { segment: number, word_idx: number, verdict: Verdict, note?: string, };
 
-export type InstallFailure = "connection" | "disk_full" | "damaged" | "file";
+export type InstallFailure = "connection" | "disk_full" | "damaged" | "file" | "not_signed" | "does_not_run";
 
 /**
  * A sentence-sized stretch of a segment.
@@ -664,6 +670,24 @@ export type TimeSpan = { start: number, end: number, };
 export type Track = "mix" | "dialogue" | "original";
 
 export type UnitType = "statement" | "yes_no_question" | "wh_question" | "exclamation" | "incomplete";
+
+/**
+ * How the last search for a later version went. Whatever it says, the component can be used.
+ */
+export type UpdateState = { "is": "not_asked" } | { "is": "waiting" } | { "is": "updating", percent: number, } | { "is": "current" } | { "is": "updated" } | { "is": "failed", code: InstallFailure, message: string, };
+
+/**
+ * yt-dlp follows sites that change every few weeks, which the versions of PhonoTrainer cannot.
+ */
+export type Updates = {
+/**
+ * The one in use. Nothing is known of a copy of the user.
+ */
+version: string | null,
+/**
+ * What there was before the last update, to go back to.
+ */
+before: BeforeUpdate | null, last: UpdateState, };
 
 export type VariantRatio = { weak: number, strong: number, uncertain: number, count: number, of: number, pct: number | null, };
 

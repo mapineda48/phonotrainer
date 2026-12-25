@@ -13,6 +13,8 @@ const HELP: Partial<Record<FailureCode, string>> = {
   playlist: "Open the video you want on its own page and copy that link.",
   download_failed:
     "Check the link and your connection. Private, paid or age-restricted videos cannot be downloaded.",
+  site_changed:
+    "Sites change often, and yt-dlp follows them with new versions. Look for a newer one, then run the analysis again. If there is none yet, try in a few days, or get the video some other way and add the file.",
   storage: "Free some space and run it again.",
   analysis_failed: "Settings opens the folder of the log, which says more.",
   internal: "Settings opens the folder of the log, which says more.",

@@ -9,13 +9,17 @@ on:
       - "android/**"
       - "docs/**"
       - "references/**"
-      - "tools/**"
+      - "tools/model-export/**"
+      - "tools/panphon-costs/**"
+      - "tools/parity*/**"
   pull_request:
     paths-ignore:
       - "android/**"
       - "docs/**"
       - "references/**"
-      - "tools/**"
+      - "tools/model-export/**"
+      - "tools/panphon-costs/**"
+      - "tools/parity*/**"
   workflow_dispatch:
 
 # Least privilege: the jobs only read the repository. No secret is used and nothing is published.
@@ -47,6 +51,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      - run: node --test "../tools/licenses/*.test.mjs"
 
   rust:
     name: Rust (${{ matrix.os }})
@@ -88,3 +93,5 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- --deny warnings
       - run: cargo test --workspace --locked
+      # Whether what is compiled in can go under the GPL. The two systems do not compile the same.
+      - run: node tools/licenses/licenses.mjs --check

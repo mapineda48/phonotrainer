@@ -39,6 +39,7 @@ const PhenomenonPage = lazyPage(() => import("./features/learn"), "PhenomenonPag
 const PracticePage = lazyPage(() => import("./features/practice"), "PracticePage");
 const InsightsPage = lazyPage(() => import("./features/insights"), "InsightsPage");
 const SettingsPage = lazyPage(() => import("./shell/SettingsPage"), "SettingsPage");
+const LicensesPage = lazyPage(() => import("./shell/LicensesPage"), "LicensesPage");
 
 /** How long a page may take to arrive before the loading message shows. It is usually much
  *  less, and then nothing flashes and nothing is announced. */
@@ -174,6 +175,11 @@ export function AppRoutes() {
       <Route path={ROUTES.settings}>
         <Titled title="Settings">
           <SettingsPage />
+        </Titled>
+      </Route>
+      <Route path={ROUTES.licenses}>
+        <Titled title="Licenses">
+          <LicensesPage />
         </Titled>
       </Route>
       <Route>

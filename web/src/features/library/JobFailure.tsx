@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { api } from "../../api";
 import { NotStarted } from "../../desktop/NotStarted";
+import { YtDlpUpdateOffer } from "../../desktop/YtDlpUpdate";
 import { useJobsChannel } from "../../jobs/JobsProvider";
 import { failureHelp } from "../../jobs/failures";
 import type { Job } from "../../types";
@@ -17,6 +18,7 @@ export function JobFailureNotice({ job }: { job: Job }) {
     <Notice tone="caution" title="What went wrong">
       <p className="text-ink">{job.error.message}</p>
       {help && <p className="mt-1">{help}</p>}
+      {job.error.code === "site_changed" && <YtDlpUpdateOffer />}
     </Notice>
   );
 }

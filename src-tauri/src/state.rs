@@ -198,17 +198,28 @@ impl AppState {
 
     /// Installs components, telling how it goes.
     pub(crate) fn install(self: &Arc<Self>, ids: &[String]) -> Result<(), CommandError> {
-        let state = Arc::clone(self);
         self.components
-            .install(ids, move |change| {
-                if change == Change::Installed
-                    && let Ok(library) = state.library()
-                {
-                    library.equipment_changed();
-                }
-                state.send_components();
-            })
+            .install(ids, self.tell_changes())
             .map_err(|error| CommandError::storage("The download could not start.", &error))
+    }
+
+    /// Looks for a later yt-dlp and installs it, telling how it goes.
+    pub(crate) fn update_yt_dlp(self: &Arc<Self>) -> Result<(), CommandError> {
+        self.components
+            .update_yt_dlp(self.tell_changes())
+            .map_err(|error| CommandError::storage("The download could not start.", &error))
+    }
+
+    fn tell_changes(self: &Arc<Self>) -> impl Fn(Change) + Send + Sync + 'static {
+        let state = Arc::clone(self);
+        move |change| {
+            if change == Change::Installed
+                && let Ok(library) = state.library()
+            {
+                library.equipment_changed();
+            }
+            state.send_components();
+        }
     }
 
     pub(crate) fn send_components(&self) {
@@ -295,6 +306,13 @@ fn open(
 fn is_same(one: &Path, other: &Path) -> bool {
     let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_owned());
     real(one) == real(other)
+}
+
+/// Before there is a library, there are no tracks.
+impl MediaLibrary for Arc<OnceLock<Arc<AppState>>> {
+    fn locate(&self, job: &JobId, track: Track) -> Option<PathBuf> {
+        self.get()?.locate(job, track)
+    }
 }
 
 /// The tracks the player can ask for.

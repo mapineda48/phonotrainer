@@ -46,6 +46,16 @@ pub enum AssetError {
     BadArchive(#[source] Box<dyn Error + Send + Sync>),
     #[error("the releases of yt-dlp could not be understood: {0}")]
     BadRelease(String),
+    /// Whoever published it does not have the key of yt-dlp, or yt-dlp changed its key.
+    #[error("the checksums of yt-dlp {0} are not signed with its key")]
+    NotSigned(String),
+    /// It is what its authors published, and this computer does not run it.
+    #[error("yt-dlp {version} does not run here")]
+    DoesNotRun {
+        version: String,
+        #[source]
+        source: PortError,
+    },
     #[error("there is no {0} for this computer")]
     UnsupportedPlatform(&'static str),
 }

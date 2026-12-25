@@ -22,6 +22,8 @@ pt-assets = { path = "crates/assets" }
 pt-app = { path = "crates/app" }
 pt-engines = { path = "crates/engines" }
 
+# The one that `rustls` uses here.
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 clap = { version = "4", features = ["derive"] }
 ctrlc = "3"
 hound = "3.5"
@@ -45,6 +47,7 @@ serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 sha2 = "0.10"
 tauri = "2.13"
 tauri-build = "2.8"
+tauri-plugin-single-instance = "2.5"
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
 thiserror = "2"

@@ -141,6 +141,9 @@ pub enum DownloadError {
     Playlist,
     #[error("this is a live or upcoming stream: streams cannot be analyzed")]
     LiveStream,
+    /// The site is not as the downloader knows it. A later version of the downloader may know it.
+    #[error("the downloader does not understand this site as it is now")]
+    SiteChanged(#[source] PortError),
     #[error(transparent)]
     Port(#[from] PortError),
 }

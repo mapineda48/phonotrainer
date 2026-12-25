@@ -204,6 +204,20 @@ pub(crate) fn cancel_component(app: App<'_>, id: String) {
     app.send_components();
 }
 
+/// Looks for a later yt-dlp and installs it. The only thing that does: nobody looks unasked.
+#[tauri::command(async)]
+pub(crate) fn update_yt_dlp(app: App<'_>) -> Result<(), CommandError> {
+    app.update_yt_dlp()
+}
+
+/// Goes back to the yt-dlp there was before the last update.
+#[tauri::command(async)]
+pub(crate) fn undo_yt_dlp_update(app: App<'_>) -> Result<(), CommandError> {
+    let undone = app.components.undo_yt_dlp_update();
+    app.send_components();
+    undone.map_err(|error| CommandError::storage("The new version could not be removed.", &error))
+}
+
 /// Opens the folder of the log in the file manager.
 #[tauri::command(async)]
 pub(crate) fn show_logs(app: App<'_>) -> Result<(), CommandError> {

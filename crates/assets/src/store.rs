@@ -15,12 +15,12 @@ use crate::{
     catalog::{self, Asset, Content, Platform},
     error::{AssetError, checkpoint},
     fetch::{Fetcher, Remote, Size},
-    unpack, yt_dlp,
+    unpack,
 };
 
 /// Downloads in progress and their locks. On the same disk as everything else, so that the final
 /// step is a rename.
-const DOWNLOADS: &str = "downloads";
+pub(crate) const DOWNLOADS: &str = "downloads";
 const LOCK_POLL: Duration = Duration::from_millis(100);
 
 /// A program the application runs.
@@ -99,10 +99,15 @@ impl Store {
         let managed = match tool {
             Tool::Ffmpeg | Tool::Ffprobe => self.program(catalog::FFMPEG, tool),
             Tool::Deno => self.program(catalog::DENO, tool),
-            Tool::YtDlp => self.newest_yt_dlp().map(|(_, path)| path),
+            Tool::YtDlp => self.yt_dlp().map(|in_use| in_use.program),
             Tool::Node => None,
         };
-        managed.or_else(|| on_path(&tool.file_name(), &env::var_os("PATH")?))
+        managed.or_else(|| Self::own_tool(tool))
+    }
+
+    /// The one that the user has on the PATH.
+    pub(crate) fn own_tool(tool: Tool) -> Option<PathBuf> {
+        on_path(&tool.file_name(), &env::var_os("PATH")?)
     }
 
     fn program(&self, id: &str, tool: Tool) -> Option<PathBuf> {
@@ -190,16 +195,6 @@ impl Store {
         let download = downloads.join(format!("{}.part", remote.sha256));
         self.fetcher.fetch(remote, &download, monitor)?;
         install(&download)
-    }
-
-    /// Installs the current release of yt-dlp if it is newer than the installed one.
-    ///
-    /// Sites change and old versions stop working, so this cannot wait for a release of this
-    /// application. The new version is checked against the checksums its project publishes, and it
-    /// takes the place of the one in the catalog: [`Store::tool`] finds it, while
-    /// [`Store::installed`] only knows the version of the catalog.
-    pub fn update_yt_dlp(&self, monitor: &dyn Monitor) -> Result<yt_dlp::Update, AssetError> {
-        self.update_yt_dlp_from(yt_dlp::RELEASES, monitor)
     }
 }
 

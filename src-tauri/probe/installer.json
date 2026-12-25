@@ -1,0 +1,5 @@
+{
+  "$schema": "../../web/node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "PhonoTrainer Probe",
+  "identifier": "com.mapineda48.phonotrainer.installer-probe"
+}

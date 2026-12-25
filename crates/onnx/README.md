@@ -124,8 +124,9 @@ What it asks for:
 | To build | MSVC build tools, network the first time | GCC, network the first time |
 | To run | Windows 10 2004 or later, Visual C++ runtime 14.44 | glibc 2.38: Ubuntu 24.04, Debian 13 |
 
-- **The installer must bring the Visual C++ runtime** (`msvcp140.dll`,
-  `msvcp140_1.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`): a clean Windows has none.
+- **The installer brings the Visual C++ runtime** (`msvcp140.dll`, `msvcp140_1.dll`,
+  `vcruntime140.dll`, `vcruntime140_1.dll`): a clean Windows has none. It cannot be linked
+  statically, because this library was not. `src-tauri/README.md` says how it is installed.
 - The library for Windows is always built with DirectML. The executable therefore
   imports `DirectML.dll`, `d3d12.dll` and `dxgi.dll`, which are part of Windows, even
   though only the CPU is used.

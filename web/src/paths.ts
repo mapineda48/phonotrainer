@@ -35,6 +35,7 @@ export const paths = {
       practice: query.practice,
     }),
   settings: () => "/settings",
+  licenses: () => "/settings/licenses",
 } as const;
 
 /** Route patterns, in matching order (wouter syntax). */
@@ -49,4 +50,5 @@ export const ROUTES = {
   practice: "/practice",
   insights: "/insights",
   settings: "/settings",
+  licenses: "/settings/licenses",
 } as const;

@@ -3,7 +3,7 @@
 use std::{
     collections::{HashMap, VecDeque},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, MutexGuard,
         atomic::{AtomicBool, Ordering},
     },
     thread,
@@ -11,8 +11,8 @@ use std::{
 
 use pt_app::library::Needs;
 use pt_assets::{
-    Asset, AssetError, Platform, Store,
-    catalog::{self, MODELS, TOOLS},
+    Asset, AssetError, Before, Platform, Store, Update,
+    catalog::{self, MODELS, TOOLS, YT_DLP},
 };
 use pt_domain::{job::AnalysisOptions, ports::Monitor};
 use pt_engines::Installed;
@@ -39,6 +39,48 @@ pub(crate) struct ComponentView {
     /// other options use.
     needed: bool,
     state: ComponentState,
+    /// Only of a component that can be brought up to date from here, once it is there.
+    updates: Option<Updates>,
+}
+
+/// yt-dlp follows sites that change every few weeks, which the versions of PhonoTrainer cannot.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct Updates {
+    /// The one in use. Nothing is known of a copy of the user.
+    version: Option<String>,
+    /// What there was before the last update, to go back to.
+    before: Option<BeforeUpdate>,
+    last: UpdateState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub(crate) enum BeforeUpdate {
+    Version { version: String },
+    Own,
+}
+
+/// How the last search for a later version went. Whatever it says, the component can be used.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub(crate) enum UpdateState {
+    /// Nobody looked since PhonoTrainer started.
+    #[default]
+    NotAsked,
+    Waiting,
+    Updating {
+        percent: u8,
+    },
+    /// There is none.
+    Current,
+    Updated,
+    Failed {
+        code: InstallFailure,
+        message: &'static str,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -69,6 +111,10 @@ pub(crate) enum InstallFailure {
     /// What arrived is not what was expected, or could not be put in its place.
     Damaged,
     File,
+    /// An update that yt-dlp did not sign.
+    NotSigned,
+    /// An update that this computer does not run.
+    DoesNotRun,
 }
 
 impl InstallFailure {
@@ -79,6 +125,8 @@ impl InstallFailure {
             AssetError::Connection { .. } | AssetError::Refused { .. } => Self::Connection,
             AssetError::DiskFull { .. } => Self::DiskFull,
             AssetError::File { .. } => Self::File,
+            AssetError::NotSigned(_) => Self::NotSigned,
+            AssetError::DoesNotRun { .. } => Self::DoesNotRun,
             AssetError::WrongSize { .. }
             | AssetError::WrongHash { .. }
             | AssetError::MissingMember { .. }
@@ -96,6 +144,13 @@ impl InstallFailure {
             Self::DiskFull => "There is not enough space on the disk.",
             Self::Damaged => "What was downloaded is not what was expected, so it was not used.",
             Self::File => "It could not be put in its place. Is something else using it?",
+            Self::NotSigned => {
+                "The new version does not carry the signature of its makers, so it was not used. \
+                 A later version of PhonoTrainer may be needed."
+            }
+            Self::DoesNotRun => {
+                "The new version does not run on this computer, so the one you had stays."
+            }
         }
     }
 }
@@ -109,10 +164,49 @@ pub(crate) struct Components {
 
 #[derive(Debug, Default)]
 struct Work {
-    queue: VecDeque<&'static Asset>,
+    queue: VecDeque<Task>,
     /// The last thing known of those that were asked for and are not installed.
     states: HashMap<&'static str, ComponentState>,
+    update: UpdateState,
     current: Option<(&'static str, Arc<AtomicBool>)>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Task {
+    Install(&'static Asset),
+    /// Looking for a later yt-dlp.
+    Update,
+}
+
+impl Task {
+    const fn component(self) -> &'static str {
+        match self {
+            Self::Install(asset) => asset.id,
+            Self::Update => YT_DLP,
+        }
+    }
+}
+
+impl Work {
+    fn advance(&mut self, task: Task, percent: u8) -> bool {
+        match task {
+            Task::Install(asset) => {
+                let now = ComponentState::Installing { percent };
+                self.states.insert(asset.id, now) != Some(now)
+            }
+            Task::Update => {
+                let now = UpdateState::Updating { percent };
+                std::mem::replace(&mut self.update, now) != now
+            }
+        }
+    }
+
+    const fn is_updating(&self) -> bool {
+        matches!(
+            self.update,
+            UpdateState::Waiting | UpdateState::Updating { .. }
+        )
+    }
 }
 
 /// Something about the components is different.
@@ -133,7 +227,10 @@ impl Components {
 
     /// Those that exist for this computer.
     pub(crate) fn list(&self) -> Vec<ComponentView> {
-        let states = lock(&self.work).states.clone();
+        let (states, update) = {
+            let work = lock(&self.work);
+            (work.states.clone(), work.update)
+        };
         let usual = Needs {
             options: &AnalysisOptions::default(),
             download: true,
@@ -144,21 +241,36 @@ impl Components {
             .iter()
             .chain(MODELS)
             .filter(|asset| asset.platform.is_none() || asset.platform == Platform::current())
-            .map(|asset| ComponentView {
-                id: asset.id,
-                name: asset.name,
-                purpose: asset.purpose,
-                size: asset.size,
-                version: asset.version,
-                license: asset.license,
-                source: asset.source,
-                needed: needed.iter().any(|component| component.id == asset.id),
-                state: match states.get(asset.id) {
+            .map(|asset| {
+                let yt_dlp = (asset.id == YT_DLP).then(|| self.store.yt_dlp()).flatten();
+                let is_here = yt_dlp.is_some() || self.store.installed(asset).is_some();
+                let state = match states.get(asset.id) {
                     Some(state) => *state,
-                    None if self.store.installed(asset).is_some() => ComponentState::Installed,
+                    None if is_here => ComponentState::Installed,
                     None if installed.has(asset) => ComponentState::Own,
                     None => ComponentState::Missing,
-                },
+                };
+                let can_be_updated = asset.id == YT_DLP
+                    && matches!(state, ComponentState::Installed | ComponentState::Own);
+                ComponentView {
+                    id: asset.id,
+                    name: asset.name,
+                    purpose: asset.purpose,
+                    size: asset.size,
+                    version: asset.version,
+                    license: asset.license,
+                    source: asset.source,
+                    needed: needed.iter().any(|component| component.id == asset.id),
+                    state,
+                    updates: can_be_updated.then(|| Updates {
+                        version: yt_dlp.as_ref().map(|yt_dlp| yt_dlp.version.clone()),
+                        before: yt_dlp.and_then(|yt_dlp| yt_dlp.before).map(|it| match it {
+                            Before::Version(version) => BeforeUpdate::Version { version },
+                            Before::Own => BeforeUpdate::Own,
+                        }),
+                        last: update,
+                    }),
+                }
             })
             .collect()
     }
@@ -178,9 +290,41 @@ impl Components {
             );
             if !asked_for && self.store.installed(asset).is_none() {
                 work.states.insert(asset.id, ComponentState::Waiting);
-                work.queue.push_back(asset);
+                work.queue.push_back(Task::Install(asset));
             }
         }
+        self.start(work, changed)
+    }
+
+    /// Looks for a later yt-dlp, after what was already asked for.
+    pub(crate) fn update_yt_dlp(
+        self: &Arc<Self>,
+        changed: impl Fn(Change) + Send + Sync + 'static,
+    ) -> std::io::Result<()> {
+        let mut work = lock(&self.work);
+        if !work.is_updating() {
+            work.update = UpdateState::Waiting;
+            work.queue.push_back(Task::Update);
+        }
+        self.start(work, changed)
+    }
+
+    /// Goes back to the yt-dlp there was before the last update.
+    pub(crate) fn undo_yt_dlp_update(&self) -> Result<(), AssetError> {
+        // Held to the end, so that no update starts meanwhile.
+        let mut work = lock(&self.work);
+        if !work.is_updating() {
+            self.store.undo_yt_dlp_update()?;
+            work.update = UpdateState::NotAsked;
+        }
+        Ok(())
+    }
+
+    fn start(
+        self: &Arc<Self>,
+        mut work: MutexGuard<'_, Work>,
+        changed: impl Fn(Change) + Send + Sync + 'static,
+    ) -> std::io::Result<()> {
         if work.current.is_some() || work.queue.is_empty() {
             drop(work);
             changed(Change::Progress);
@@ -199,77 +343,106 @@ impl Components {
         Ok(())
     }
 
-    /// Stops installing a component. What was downloaded of it is kept.
+    /// Stops installing or updating a component. What was downloaded of it is kept.
     pub(crate) fn cancel(&self, id: &str) {
         let mut work = lock(&self.work);
-        work.queue.retain(|asset| asset.id != id);
+        work.queue.retain(|task| task.component() != id);
         match &work.current {
             Some((current, stop)) if *current == id => stop.store(true, Ordering::Relaxed),
-            _ => drop(work.states.remove(id)),
+            _ => {
+                work.states.remove(id);
+                if id == YT_DLP {
+                    work.update = UpdateState::NotAsked;
+                }
+            }
         }
     }
 
     fn work_until_done(&self, changed: &(dyn Fn(Change) + Sync)) {
         loop {
-            let (asset, stop) = {
+            let (task, stop) = {
                 let mut work = lock(&self.work);
-                let Some(asset) = work.queue.pop_front() else {
+                let Some(task) = work.queue.pop_front() else {
                     work.current = None;
                     break;
                 };
                 let stop = Arc::<AtomicBool>::default();
-                work.current = Some((asset.id, Arc::clone(&stop)));
-                let start = ComponentState::Installing { percent: 0 };
-                work.states.insert(asset.id, start);
-                (asset, stop)
+                work.current = Some((task.component(), Arc::clone(&stop)));
+                work.advance(task, 0);
+                (task, stop)
             };
             changed(Change::Progress);
-            let monitor = Install {
+            let monitor = Working {
                 components: self,
-                asset,
+                task,
                 stop: &stop,
                 changed,
             };
-            let outcome = self.store.install(asset, &monitor);
-            let failure = outcome.as_ref().err().and_then(|error| {
-                let code = InstallFailure::of(error)?;
-                tracing::error!(asset = asset.id, %error, ?error, "not installed");
-                Some(ComponentState::Failed {
-                    code,
-                    message: code.message(),
-                })
-            });
-            {
-                let mut work = lock(&self.work);
-                match failure {
-                    Some(state) => work.states.insert(asset.id, state),
-                    None => work.states.remove(asset.id),
-                };
-            }
-            changed(match outcome {
-                Ok(_) => Change::Installed,
-                Err(_) => Change::Progress,
-            });
+            let news = match task {
+                Task::Install(asset) => self.install_one(asset, &monitor),
+                Task::Update => self.update_one(&monitor),
+            };
+            changed(news);
         }
+    }
+
+    fn install_one(&self, asset: &'static Asset, monitor: &dyn Monitor) -> Change {
+        let outcome = self.store.install(asset, monitor);
+        let failure = outcome.as_ref().err().and_then(|error| {
+            let code = InstallFailure::of(error)?;
+            tracing::error!(asset = asset.id, %error, ?error, "not installed");
+            Some(ComponentState::Failed {
+                code,
+                message: code.message(),
+            })
+        });
+        let mut work = lock(&self.work);
+        match failure {
+            Some(state) => work.states.insert(asset.id, state),
+            None => work.states.remove(asset.id),
+        };
+        match outcome {
+            Ok(_) => Change::Installed,
+            Err(_) => Change::Progress,
+        }
+    }
+
+    fn update_one(&self, monitor: &dyn Monitor) -> Change {
+        let outcome = Installed::new(self.store.clone()).update_yt_dlp(monitor);
+        let (state, news) = match &outcome {
+            Ok(Update::Installed { version, .. }) => {
+                tracing::info!(version, "yt-dlp was updated");
+                (UpdateState::Updated, Change::Installed)
+            }
+            Ok(Update::AlreadyCurrent { .. }) => (UpdateState::Current, Change::Progress),
+            Err(error) => {
+                let state = InstallFailure::of(error).map_or(UpdateState::NotAsked, |code| {
+                    tracing::error!(%error, ?error, "yt-dlp was not updated");
+                    UpdateState::Failed {
+                        code,
+                        message: code.message(),
+                    }
+                });
+                (state, Change::Progress)
+            }
+        };
+        lock(&self.work).update = state;
+        news
     }
 }
 
-struct Install<'a> {
+struct Working<'a> {
     components: &'a Components,
-    asset: &'static Asset,
+    task: Task,
     stop: &'a AtomicBool,
     changed: &'a (dyn Fn(Change) + Sync),
 }
 
-impl Monitor for Install<'_> {
+impl Monitor for Working<'_> {
     fn progress(&self, fraction: f32) {
-        let state = ComponentState::Installing {
-            percent: (fraction.clamp(0.0, 1.0) * 100.0) as u8,
-        };
-        let before = lock(&self.components.work)
-            .states
-            .insert(self.asset.id, state);
-        if before != Some(state) {
+        let percent = (fraction.clamp(0.0, 1.0) * 100.0) as u8;
+        let is_news = lock(&self.components.work).advance(self.task, percent);
+        if is_news {
             (self.changed)(Change::Progress);
         }
     }
@@ -283,7 +456,7 @@ impl Monitor for Install<'_> {
 mod tests {
     use std::sync::mpsc;
 
-    use pt_assets::catalog::{WHISPER_VAD, YT_DLP};
+    use pt_assets::catalog::WHISPER_VAD;
 
     use super::*;
 
@@ -337,5 +510,58 @@ mod tests {
         }
         components.cancel(WHISPER_VAD);
         assert_eq!(state(&components, WHISPER_VAD), ComponentState::Missing);
+    }
+
+    fn updates(components: &Components) -> Option<Updates> {
+        let list = components.list();
+        let yt_dlp = list.into_iter().find(|component| component.id == YT_DLP);
+        yt_dlp.unwrap().updates
+    }
+
+    #[test]
+    fn an_update_can_be_undone_and_is_no_other_component() {
+        let (folder, components) = components();
+        let pinned = catalog::find(YT_DLP).unwrap().version;
+        for version in [pinned, "2099.01.05"] {
+            let folder = folder.path().join("tools/yt-dlp").join(version);
+            std::fs::create_dir_all(&folder).unwrap();
+            let program = format!("yt-dlp{}", std::env::consts::EXE_SUFFIX);
+            std::fs::write(folder.join(program), "").unwrap();
+        }
+        assert_eq!(state(&components, YT_DLP), ComponentState::Installed);
+        assert_eq!(
+            updates(&components),
+            Some(Updates {
+                version: Some("2099.01.05".into()),
+                before: Some(BeforeUpdate::Version {
+                    version: pinned.into()
+                }),
+                last: UpdateState::NotAsked,
+            })
+        );
+        components.undo_yt_dlp_update().unwrap();
+        let now = updates(&components).unwrap();
+        assert_eq!((now.version.as_deref(), now.before), (Some(pinned), None));
+        let others = components.list().into_iter().filter(|c| c.id != YT_DLP);
+        assert!(others.into_iter().all(|other| other.updates.is_none()));
+    }
+
+    /// What it finds, or that it finds nothing, depends on the network: it is cancelled before.
+    #[test]
+    fn an_update_waits_for_its_turn_and_can_be_cancelled() {
+        let (_folder, components) = components();
+        // As if something else was being installed.
+        lock(&components.work).current = Some((WHISPER_VAD, Arc::default()));
+        components.update_yt_dlp(|_| ()).unwrap();
+        components.update_yt_dlp(|_| ()).unwrap();
+        {
+            let work = lock(&components.work);
+            assert_eq!(work.update, UpdateState::Waiting);
+            assert_eq!(work.queue.len(), 1);
+        }
+        components.cancel(YT_DLP);
+        let work = lock(&components.work);
+        assert_eq!(work.update, UpdateState::NotAsked);
+        assert!(work.queue.is_empty());
     }
 }

@@ -41,6 +41,11 @@ impl Folders {
         self.0.join("logs")
     }
 
+    #[cfg(feature = "probe")]
+    pub(crate) fn web_view(&self) -> PathBuf {
+        self.0.join("webview")
+    }
+
     pub(crate) fn settings(&self) -> PathBuf {
         self.0.join("settings.json")
     }

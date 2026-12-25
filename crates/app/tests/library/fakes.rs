@@ -160,6 +160,10 @@ impl MediaDownloader for Fake {
         if request.url.contains("broken") {
             return Err(PortError::failed("yt-dlp did not finish", "HTTP 403").into());
         }
+        if request.url.contains("changed") {
+            let reason = PortError::failed("yt-dlp did not finish", "HTTP 403");
+            return Err(DownloadError::SiteChanged(reason));
+        }
         let piece = request.directory.join("A title.mp4.part");
         fs::write(piece, "a piece").unwrap();
         self.go_on(request.url, &|| monitor.is_cancelled())?;

@@ -31,5 +31,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "components",
     "install_components",
     "cancel_component",
+    "update_yt_dlp",
+    "undo_yt_dlp_update",
     "show_logs",
 ];

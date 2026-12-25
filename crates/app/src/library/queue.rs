@@ -283,6 +283,7 @@ fn fetch(
             let failure = match &error {
                 DownloadError::Playlist => Stopped::Failed(FailureCode::Playlist),
                 DownloadError::LiveStream => Stopped::Failed(FailureCode::LiveStream),
+                DownloadError::SiteChanged(_) => Stopped::Failed(FailureCode::SiteChanged),
                 DownloadError::Port(error) => engine_failure(error, FailureCode::DownloadFailed),
             };
             if matches!(failure, Stopped::Failed(_)) {

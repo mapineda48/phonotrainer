@@ -107,6 +107,10 @@ export const api = {
   components: () => command<Component[]>("components"),
   installComponents: (ids: string[]) => command<void>("install_components", { ids }),
   cancelComponent: (id: string) => command<void>("cancel_component", { id }),
+  /** Looks for a later yt-dlp and installs it. How it goes arrives with the components. */
+  updateYtDlp: () => command<void>("update_yt_dlp"),
+  /** Goes back to the yt-dlp there was before the last update. */
+  undoYtDlpUpdate: () => command<void>("undo_yt_dlp_update"),
 
   /** Opens the folder of the log in the file manager. */
   showLogs: () => command<void>("show_logs"),

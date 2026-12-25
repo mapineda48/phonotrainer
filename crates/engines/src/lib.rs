@@ -3,7 +3,7 @@
 //! The one place that knows which crates the engines come from. The window and the command line
 //! share it, so that both make the same analysis.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use pt_app::{
     library::{Analyze, Component, Equipment, Needs, NotReady},
@@ -11,12 +11,12 @@ use pt_app::{
 };
 use pt_asr::{Compute, WhisperCpp};
 use pt_assets::{
-    Asset, Store, Tool,
+    Asset, AssetError, Store, Tool, Update,
     catalog::{
         self, DENO, DIALOGUE_SEPARATOR, FFMPEG, GPU_PROVIDER, PHONE_RECOGNIZER, WHISPER_VAD, YT_DLP,
     },
 };
-use pt_domain::ports::{DialogueSeparator, MediaDownloader, PortError};
+use pt_domain::ports::{DialogueSeparator, MediaDownloader, Monitor, PortError};
 use pt_media::{Ffmpeg, JsRuntime, YtDlp};
 use pt_onnx::{GPU_PROVIDER_FILE, HtDemucs, Wav2Vec2};
 
@@ -59,6 +59,17 @@ impl Installed {
             DENO => self.js_runtime().is_some(),
             _ => self.0.installed(asset).is_some(),
         }
+    }
+
+    /// Looks for a later yt-dlp, installs it if there is one and it runs here, and uses it from
+    /// then on. `Store::undo_yt_dlp_update` goes back.
+    pub fn update_yt_dlp(&self, monitor: &dyn Monitor) -> Result<Update, AssetError> {
+        let says_its_version = |program: &Path| {
+            // It only needs ffmpeg to download.
+            let version = YtDlp::new(program, "ffmpeg").version(monitor);
+            version.map_err(PortError::from)
+        };
+        self.0.update_yt_dlp(&says_its_version, monitor)
     }
 
     /// The engines of an analysis. They read their models when they are first used.

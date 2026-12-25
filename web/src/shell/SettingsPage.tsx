@@ -2,7 +2,7 @@
  *  size, motion, lesson guidance, the library folder, the components, tour and shortcuts.
  *  Every change applies at once and is remembered on this computer. */
 
-import { FileText, FolderOpen, Keyboard, Route } from "lucide-react";
+import { FileText, FolderOpen, Keyboard, Route, Scale } from "lucide-react";
 import { useState } from "react";
 
 import { api, messageOf } from "../api";
@@ -10,10 +10,11 @@ import { ComponentList } from "../desktop/ComponentList";
 import { TOUR } from "../didactic/tour-ids";
 import { startTour } from "../features/tour";
 import { useAppInfo, useComponents, useLibraryInfo } from "../hooks/useDesktop";
+import { paths } from "../paths";
 import { useSettings } from "../settings/SettingsProvider";
 import { cvdFilterId, type CvdKind } from "../settings/CvdFilterDefs";
 import type { LessonGuidance, MotionPref, TextSize } from "../settings/settings";
-import { Button, Card, Notice, PageHeader, RadioCard, RadioCardGroup, Segmented, Switch } from "../ui";
+import { Button, Card, LinkButton, Notice, PageHeader, RadioCard, RadioCardGroup, Segmented, Switch } from "../ui";
 import { APPEARANCE_OPTIONS } from "./DisplayPopover";
 import { FamilyPreview } from "./FamilyPreview";
 import { ShortcutsDialog } from "./HelpDialogs";
@@ -38,11 +39,17 @@ function About() {
     <Card title="About">
       <div className="flex flex-col gap-3">
         <p className="text-sm text-ink-2">
-          PhonoTrainer {info.version}, labeling rules version {info.rules_version}.
+          PhonoTrainer {info.version}, labeling rules version {info.rules_version}. Free software under the GNU
+          General Public License, version 3 or later.
         </p>
-        <Button icon={FileText} className="w-fit" onPress={showLogs}>
-          Open the folder of the log
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <LinkButton href={paths.licenses()} icon={Scale}>
+            Licenses
+          </LinkButton>
+          <Button icon={FileText} onPress={showLogs}>
+            Open the folder of the log
+          </Button>
+        </div>
         {problem && <p className="text-sm text-ink">{problem}</p>}
       </div>
     </Card>

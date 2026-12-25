@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use tauri::{
-    App, DragDropEvent, Runtime, Url, WebviewWindowBuilder, WindowEvent,
+    App, AppHandle, DragDropEvent, Manager, Runtime, Url, WebviewWindowBuilder, WindowEvent,
     webview::{NewWindowResponse, PermissionKind, PermissionResponse},
 };
 
@@ -18,7 +18,11 @@ pub(crate) fn open<R: Runtime>(app: &App<R>, state: &Arc<AppState>) -> tauri::Re
     let dev_url = config.build.dev_url.clone().filter(|_| tauri::is_dev());
     for window in &config.app.windows {
         let dev_url = dev_url.clone();
-        let window = WebviewWindowBuilder::from_config(app, window)?
+        let window = WebviewWindowBuilder::from_config(app, window)?;
+        // Tauri makes the folder of the web view among the data of the user, even if it is not used.
+        #[cfg(feature = "probe")]
+        let window = window.data_directory(state.folders.web_view());
+        let window = window
             .on_navigation(move |url| is_ours(url, dev_url.as_ref()))
             .on_new_window(|url, _| {
                 open_in_browser(&url);
@@ -34,6 +38,20 @@ pub(crate) fn open<R: Runtime>(app: &App<R>, state: &Arc<AppState>) -> tauri::Re
         });
     }
     Ok(())
+}
+
+/// Shows the window that is already open to whoever started the application again.
+pub(crate) fn bring_back<R: Runtime>(app: &AppHandle<R>) {
+    // There is none yet when the two starts are almost at once: it is about to appear.
+    for window in app.webview_windows().values() {
+        let shown = window
+            .unminimize()
+            .and_then(|()| window.show())
+            .and_then(|()| window.set_focus());
+        if let Err(error) = shown {
+            tracing::warn!(%error, "the window could not be brought to the front");
+        }
+    }
 }
 
 /// Tells the page about files over the window. It never learns their paths.
