@@ -19,7 +19,7 @@ import { lookupGlossary, type GlossaryEntry } from "./glossary";
 interface ExplainProps {
   /** Glossary key: "weak-form", ipaTerm("ɾ"), metricTerm("deviate")… */
   term?: string;
-  /** A backend phenomenon key: explained from /api/reference (+ practice advice). */
+  /** A backend phenomenon key: explained from the reference (+ practice advice). */
   phenomenon?: string;
   /** Inline content instead of a glossary key. */
   entry?: GlossaryEntry;

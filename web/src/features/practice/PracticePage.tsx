@@ -2,7 +2,7 @@
  *
  *  A session is 10 items; the item types rotate (which pronunciation? / which change? /
  *  how many words?). Answers by click or keys 1–4, Enter for the next item. Accuracy per
- *  phenomenon is kept in this browser only; "Focus on my weak spots" draws more often from
+ *  phenomenon is kept on this computer only; "Focus on my weak spots" draws more often from
  *  the changes the learner gets wrong. */
 
 import {
@@ -45,7 +45,7 @@ import {
   Switch,
   TextLink,
 } from "../../ui";
-import { capitalize, displayWord, stripStress, useLoad } from "../learn/corpus";
+import { capitalize, displayWord, filledCorpus, stripStress, useLoad } from "../learn/corpus";
 import { FOCUS_PARAM, practiceHref } from "./links";
 import {
   accuracy,
@@ -72,8 +72,8 @@ import {
 const PER_PHENOMENON = 80;
 
 /** Load every phenomenon present in the corpus, a few dozen occurrences each. */
-async function loadPool(names: readonly string[]): Promise<PoolEntry[]> {
-  const stats = await api.corpusStats();
+async function loadPool(names: readonly string[], signal: AbortSignal): Promise<PoolEntry[]> {
+  const stats = await filledCorpus(signal);
   const present = stats.phenomena.filter((row) => row.count > 0 && names.includes(row.phenomenon));
   const lists = await Promise.all(
     present.map(async (row) => {
@@ -116,7 +116,7 @@ export function PracticePage() {
   const focusKnown = focus && focus in reference.labels ? focus : null;
 
   const names = useMemo(() => quizPhenomena(reference), [reference]);
-  const pool = useLoad(`practice-pool:${names.join(",")}`, () => loadPool(names));
+  const pool = useLoad(`practice-pool:${names.join(",")}`, (signal) => loadPool(names, signal));
 
   const [stats, setStats] = useState<Stats>(() => loadStats());
   const [weakSpots, setWeakSpots] = useState(false);
@@ -408,7 +408,7 @@ export function PracticePage() {
           setStats({});
         }}
       >
-        Your accuracy per change is stored only in this browser. This clears it; your clips are not touched.
+        Your accuracy per change is stored only on this computer. This clears it; your clips are not touched.
       </ConfirmDialog>
     </Shell>
   );
@@ -667,7 +667,7 @@ function StatsCard({ stats, onReset }: { stats: Stats; onReset: () => void }) {
     <Card
       title="Your accuracy so far"
       level={2}
-      description="Kept only in this browser."
+      description="Kept only on this computer."
       actions={
         rows.length > 0 ? (
           <Button size="sm" variant="quiet" onPress={onReset}>

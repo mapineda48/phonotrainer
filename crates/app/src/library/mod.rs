@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! callers ──► Library ──► Shared ◄── thread of the queue ──► Equipment (engines, downloader)
-//!                           │                            └─► LibraryIndex
+//!                           │                            └─► LibraryIndex, if it is given one
 //!                           └──► Subscription, one per listener
 //! ```
 //!
@@ -115,11 +115,7 @@ impl fmt::Debug for Library {
 impl Library {
     /// Opens the library of a folder, which is created if needed, or refuses if another process
     /// has it open. What was waiting still waits. What was running failed, and can run again.
-    pub fn open(
-        root: &Path,
-        equipment: Arc<dyn Equipment>,
-        index: Option<Arc<dyn LibraryIndex>>,
-    ) -> Result<Self, OpenError> {
+    pub fn open(root: &Path, equipment: Arc<dyn Equipment>) -> Result<Self, OpenError> {
         let workspace = Workspace::open(root)?;
         let contents = workspace.read()?;
         let mut state = State {
@@ -144,7 +140,7 @@ impl Library {
         state.queue = waiting.into_iter().map(|(_, id)| id).collect();
         state.to_bury.retain(|id| !workspace.bury(id));
 
-        let shared = Arc::new(Shared::new(workspace, equipment, index, state));
+        let shared = Arc::new(Shared::new(workspace, equipment, state));
         let queue = thread::Builder::new().name("queue".to_owned()).spawn({
             let shared = Arc::clone(&shared);
             move || queue::work(&shared)
@@ -162,6 +158,29 @@ impl Library {
 
     pub fn root(&self) -> &Path {
         self.shared.workspace.root()
+    }
+
+    /// Keeps `index` up to date from now on, beginning with what it lacks and what it has in
+    /// excess. It comes after opening because where it is may depend on [`Library::id`], and
+    /// because only who has the library open should touch it.
+    pub fn set_index(&self, index: Arc<dyn LibraryIndex>) {
+        lock(&self.shared.state).index = Some(index);
+        self.shared.check_index();
+    }
+
+    /// For an index to call when it may have lost what it had. It holds nothing open.
+    pub fn index_checker(&self) -> impl Fn() + Send + Sync + use<> {
+        let shared = Arc::downgrade(&self.shared);
+        move || {
+            if let Some(shared) = shared.upgrade() {
+                shared.check_index();
+            }
+        }
+    }
+
+    /// How many finished analyses the index may lack, because their turn has not come yet.
+    pub fn unindexed(&self) -> usize {
+        lock(&self.shared.state).unindexed()
     }
 
     /// Every job, the newest first.

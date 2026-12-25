@@ -14,7 +14,7 @@ mod queries;
 mod tests;
 mod writing;
 
-use std::{collections::BTreeSet, path::Path};
+use std::{collections::BTreeSet, path::PathBuf};
 
 use pt_domain::{Analysis, job::JobId};
 
@@ -32,19 +32,23 @@ use database::Database;
 
 /// The index of the library. It can be shared between threads: queries do not wait for each other
 /// nor for an analysis being indexed.
+///
+/// Its file is opened, and created when missing, the first time it is needed. One that is of
+/// another version, or that turns out to be damaged, is set aside and the corpus starts empty, for
+/// the library to fill it again. One that is locked or cannot be read is an error for whoever asks,
+/// it is left as it is, and the next one to ask tries again.
 #[derive(Debug)]
 pub struct Corpus {
     database: Database,
 }
 
 impl Corpus {
-    /// Opens the file, which is created when missing. One that is damaged or of another version is
-    /// set aside and the corpus starts empty, for the library to fill it again. One that is locked
-    /// or cannot be read is left as it is.
-    pub fn open(path: &Path) -> Result<Self, CorpusError> {
-        Ok(Self {
-            database: Database::open(path)?,
-        })
+    /// `opened` is called each time the file is opened: until then the corpus heard nothing of what
+    /// the library did, and it may be empty. See [`crate::library::Library::index_checker`].
+    pub fn new(path: impl Into<PathBuf>, opened: impl Fn() + Send + Sync + 'static) -> Self {
+        Self {
+            database: Database::new(path.into(), Box::new(opened)),
+        }
     }
 }
 

@@ -52,7 +52,7 @@ impl Comparison {
 fn compare(export: &Export) {
     let mut theirs: Answers = export.read("corpus.json");
     let folder = tempfile::tempdir().unwrap();
-    let corpus = Corpus::open(&folder.path().join("corpus.db")).unwrap();
+    let corpus = Corpus::new(folder.path().join("corpus.db"), || {});
     let index = |(job, document): &(JobId, String)| {
         let document = export.root.join(document);
         let folder = AnalysisFolder::new(document.parent().unwrap());

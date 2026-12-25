@@ -1,11 +1,10 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import type { invoke } from "@tauri-apps/api/core";
+import { describe, expect, it, vi } from "vitest";
 
 import { api, ApiError } from "./api";
 import { insideDesktop } from "./test/desktop";
 
 const failure = (promise: Promise<unknown>) => promise.then(() => null, (error: unknown) => error);
-
-afterEach(() => vi.unstubAllGlobals());
 
 describe("commands", () => {
   it("reach the Rust side and bring its answer", async () => {
@@ -22,7 +21,7 @@ describe("commands", () => {
     });
     const error = await failure(api.appInfo());
     expect(error).toBeInstanceOf(ApiError);
-    expect(error).toMatchObject({ code: "unavailable", message: "ffmpeg is not available", status: 0 });
+    expect(error).toMatchObject({ code: "unavailable", message: "ffmpeg is not available" });
   });
 
   it("say what has to be installed first", async () => {
@@ -57,8 +56,16 @@ describe("media", () => {
   });
 });
 
-it("an endpoint nothing answers yet fails as no_backend, not as bad JSON", async () => {
-  const page = () => new Response("<!doctype html>", { headers: { "Content-Type": "text/html" } });
-  vi.stubGlobal("fetch", async () => page());
-  expect(await failure(api.corpusStats())).toMatchObject({ name: "ApiError", code: "no_backend" });
+it("a recording goes as the bytes of its samples, and what it is of, in a header", async () => {
+  const answer = vi.fn(() => ({}));
+  insideDesktop(answer);
+  const { __TAURI_INTERNALS__: tauri } = window as unknown as { __TAURI_INTERNALS__: { invoke: typeof invoke } };
+  const call = vi.spyOn(tauri, "invoke");
+  const request = { id: "a", span: { start: 0.5, end: 1.25 }, sample_rate: 16_000 };
+  // a part of a longer recording
+  await api.compareTake(request, new Float32Array([9, 0.5, -1]).subarray(1));
+  const [command, body, options] = call.mock.calls[0];
+  expect(command).toBe("compare_take");
+  expect([...(body as Uint8Array)]).toEqual([0, 0, 0, 0x3f, 0, 0, 0x80, 0xbf]);
+  expect(JSON.parse(new Headers(options?.headers).get("take")!)).toEqual(request);
 });

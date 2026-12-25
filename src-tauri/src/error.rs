@@ -1,10 +1,16 @@
 //! What a command answers when it cannot do what it was asked.
 
+use std::error::Error;
+
 use pt_app::{
+    corpus::CorpusError,
     library::{LibraryError, NotReady, OpenError},
+    practice::PracticeError,
+    review::ReviewError,
     store::StoreError,
 };
 use pt_domain::ports::PortError;
+use pt_dsp::learner::TakeError;
 use serde::Serialize;
 
 /// Why a command failed, for code to act on. The message is for people and may change.
@@ -42,6 +48,18 @@ pub(crate) enum ErrorCode {
     NotALibrary,
     /// Not while an analysis runs or waits.
     Busy,
+    /// The index of the library cannot be used. The library can.
+    CorpusUnavailable,
+    /// There is something in the place of the review that is not one. It stays there.
+    NotAReview,
+    /// The stretch of the clip cannot be measured.
+    BadSpan,
+    /// The recording of the learner cannot be measured.
+    NoVoice,
+    TooShort,
+    TooLong,
+    /// The analysis has no sound to compare with.
+    NoAudio,
 }
 
 /// The one shape in which every command fails: `ApiError` in `web/src/api.ts`.
@@ -150,6 +168,62 @@ impl From<StoreError> for CommandError {
     }
 }
 
+impl From<CorpusError> for CommandError {
+    fn from(error: CorpusError) -> Self {
+        tracing::error!(source = error.source(), "{error}");
+        Self::new(
+            ErrorCode::CorpusUnavailable,
+            format!("{} Your analyses are not affected.", sentence(&error)),
+        )
+    }
+}
+
+impl From<ReviewError> for CommandError {
+    fn from(error: ReviewError) -> Self {
+        match error {
+            ReviewError::Store(error) => error.into(),
+            ReviewError::NotAReview { ref source, .. } => {
+                tracing::error!(error = %source, "{error}");
+                Self::new(
+                    ErrorCode::NotAReview,
+                    "The file with the review of this analysis cannot be read. It stays as it is.",
+                )
+            }
+            ReviewError::NoSuchWord { .. } => Self::new(
+                ErrorCode::BadInput,
+                "The analysis has changed since these words were chosen. Take another sample.",
+            ),
+        }
+    }
+}
+
+impl From<PracticeError> for CommandError {
+    fn from(error: PracticeError) -> Self {
+        let code = match &error {
+            PracticeError::Take(error) => match error {
+                TakeError::SpanOrder
+                | TakeError::SpanTooLong
+                | TakeError::SpanTooShort
+                | TakeError::SpanOutsideAudio => ErrorCode::BadSpan,
+                TakeError::TooLong => ErrorCode::TooLong,
+                TakeError::TooShort | TakeError::Analysis(_) => ErrorCode::TooShort,
+                TakeError::NoVoice => ErrorCode::NoVoice,
+            },
+            PracticeError::NoAudio => ErrorCode::NoAudio,
+            PracticeError::Store(_)
+            | PracticeError::UnreadableAudio { .. }
+            | PracticeError::UnexpectedAudio { .. } => {
+                tracing::error!(source = error.source(), "{error}");
+                return Self::new(
+                    ErrorCode::Storage,
+                    "The files of this analysis cannot be read.",
+                );
+            }
+        };
+        Self::new(code, sentence(&error))
+    }
+}
+
 impl From<tauri::Error> for CommandError {
     fn from(error: tauri::Error) -> Self {
         Self::new(ErrorCode::Internal, error.to_string())
@@ -176,6 +250,22 @@ mod tests {
                 "components": [],
             })
         );
+    }
+
+    /// The page chooses its words by the code.
+    #[test]
+    fn what_is_wrong_with_a_recording_keeps_its_code() {
+        for error in [
+            PracticeError::Take(TakeError::SpanOutsideAudio),
+            PracticeError::Take(TakeError::TooLong),
+            PracticeError::Take(TakeError::TooShort),
+            PracticeError::Take(TakeError::NoVoice),
+            PracticeError::NoAudio,
+        ] {
+            let code = error.code();
+            let error = serde_json::to_value(CommandError::from(error)).unwrap();
+            assert_eq!(error["code"], code);
+        }
     }
 
     #[test]

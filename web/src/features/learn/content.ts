@@ -1,5 +1,5 @@
 /** What Learn adds to each phenomenon beyond the backend's one-line description and the
- *  report's practice advice (both come from /api/reference and are never copied here):
+ *  report's practice advice (both come from the reference and are never copied here):
  *  how to HEAR it, a short demonstration for the mouth, and — only where the reductions
  *  report says something specific — a tip for Spanish speakers or a usage note.
  *

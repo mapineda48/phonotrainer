@@ -3,57 +3,78 @@
 
 import { useEffect, useState } from "react";
 
-import { api } from "../../api";
+import { api, messageOf } from "../../api";
 import { bareSymbol } from "../../articulation/phones";
-import type { CorpusStats, Occurrence } from "../../types";
+import type { OccurrenceQuery } from "../../bindings";
+import type { CorpusSummary, Occurrence } from "../../types";
 
 export type Loadable<T> =
   | { status: "loading" }
   | { status: "ready"; data: T }
   | { status: "error"; message: string };
 
-/** Run `load` once per `key`; a newer key wins over a slower older request. */
-export function useLoad<T>(key: string, load: () => Promise<T>): Loadable<T> {
+/** Run `load` once per `key`; a newer key wins over a slower older request, whose signal says
+ *  that nobody waits for it any more. */
+export function useLoad<T>(key: string, load: (signal: AbortSignal) => Promise<T>): Loadable<T> {
   const [state, setState] = useState<Loadable<T>>({ status: "loading" });
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     setState({ status: "loading" });
-    load().then(
-      (data) => active && setState({ status: "ready", data }),
-      (error: unknown) =>
-        active && setState({ status: "error", message: error instanceof Error ? error.message : String(error) }),
+    load(signal).then(
+      (data) => signal.aborted || setState({ status: "ready", data }),
+      (error: unknown) => signal.aborted || setState({ status: "error", message: messageOf(error) }),
     );
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
     // `load` is described by `key`
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return state;
 }
 
-export function useCorpusStats(): Loadable<CorpusStats> {
-  return useLoad("corpus-stats", () => api.corpusStats());
+/** How long the corpus is left alone while it is being filled (ms). */
+const PAUSE_MS = 500;
+
+/** The size of the corpus, once it has something. It is empty for a moment while the library
+ *  fills it (the first time it is opened, or when its index has to be made again), and that must
+ *  not be taken for a library without analyses. */
+export async function filledCorpus(signal: AbortSignal): Promise<CorpusSummary> {
+  for (;;) {
+    const stats = await api.corpusStats();
+    if (stats.analyses > 0 || stats.pending === 0 || signal.aborted) return stats;
+    await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
+  }
+}
+
+export function useCorpusStats(): Loadable<CorpusSummary> {
+  return useLoad("corpus-stats", filledCorpus);
+}
+
+export function useOccurrences(key: string, query: OccurrenceQuery): Loadable<Occurrence[]> {
+  return useLoad(key, async (signal) => {
+    await filledCorpus(signal);
+    return (await api.corpusOccurrences(query)).items;
+  });
 }
 
 /** How many times each phenomenon was found, or an empty map while loading/on error. */
-export function phenomenonCounts(stats: Loadable<CorpusStats>): Map<string, number> {
+export function phenomenonCounts(stats: Loadable<CorpusSummary>): Map<string, number> {
   const counts = new Map<string, number>();
   if (stats.status === "ready") for (const row of stats.data.phenomena) counts.set(row.phenomenon, row.count);
   return counts;
 }
 
-/** Can this occurrence be played and trusted as an example? */
-export function isPlayable(occurrence: Occurrence): occurrence is Occurrence & { job_id: string } {
-  return Boolean(occurrence.job_id) && !occurrence.low_confidence && !occurrence.too_short;
+/** Can this occurrence be trusted as an example? */
+export function isClear(occurrence: Occurrence): boolean {
+  return !occurrence.low_confidence && !occurrence.too_short;
 }
 
-/** Up to `limit` clean examples: playable, one per word, clearest alignment first (the
+/** Up to `limit` clean examples: one per word, clearest alignment first (the
  *  occurrences arrive most divergent first, and the most divergent are mostly noise). */
 export function pickExamples(occurrences: readonly Occurrence[], limit = 8): Occurrence[] {
   const seen = new Set<string>();
   const out: Occurrence[] = [];
-  const sorted = occurrences.filter(isPlayable).sort((a, b) => a.diff_cost - b.diff_cost);
+  const sorted = occurrences.filter(isClear).sort((a, b) => a.diff_cost - b.diff_cost);
   for (const occurrence of sorted) {
     const key = occurrence.word.toLowerCase().replace(/[^a-z']/g, "");
     if (!key || seen.has(key)) continue;

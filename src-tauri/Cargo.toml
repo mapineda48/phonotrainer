@@ -19,6 +19,7 @@ tauri-build.workspace = true
 pt-app.workspace = true
 pt-assets.workspace = true
 pt-domain.workspace = true
+pt-dsp.workspace = true
 pt-engines.workspace = true
 dirs.workspace = true
 http.workspace = true

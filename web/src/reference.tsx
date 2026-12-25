@@ -6,6 +6,7 @@
 
 import { createContext, useContext } from "react";
 
+import type { Phenomenon } from "./bindings";
 import type { LinkType, Practice, Reference } from "./types";
 
 const ReferenceContext = createContext<Reference | null>(null);
@@ -18,13 +19,17 @@ export function useReference(): Reference {
   return reference;
 }
 
+/** Whether a name that comes from a link is one of a phenomenon. */
+export const isPhenomenon = (reference: Reference, name: string): name is Phenomenon =>
+  Object.hasOwn(reference.labels, name);
+
 export const phenomenonLabel = (reference: Reference, name: string): string =>
   reference.labels[name] ?? name;
 
 export const phenomenonDescription = (reference: Reference, name: string): string =>
   reference.descriptions?.[name] ?? "";
 
-/** The report's advice for a phenomenon (absent on older servers). */
+/** The report's advice for a phenomenon (some have none). */
 export const phenomenonPractice = (reference: Reference, name: string): Practice | null =>
   reference.practice?.[name] ?? null;
 

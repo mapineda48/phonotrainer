@@ -10,8 +10,8 @@ pub enum CorpusError {
     /// Another program holds the file. Trying again later may work.
     #[error("the index of the library is in use by another program")]
     Busy(#[source] rusqlite::Error),
-    /// Found after opening it. Opening it again makes it anew.
-    #[error("the index of the library is damaged; it is rebuilt when the application starts")]
+    /// The one made again in its place was damaged too, more than once.
+    #[error("the index of the library gets damaged again and again: the disk may be failing")]
     Damaged(#[source] rusqlite::Error),
     /// The file cannot be read or written: permissions, a full disk.
     #[error("the index of the library cannot be used")]

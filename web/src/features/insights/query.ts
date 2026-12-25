@@ -4,21 +4,25 @@
 import { useCallback, useMemo } from "react";
 import { useLocation, useSearch } from "wouter";
 
+import type { Phenomenon } from "../../bindings";
 import { paths, type InsightsQuery } from "../../paths";
+import { isPhenomenon, useReference } from "../../reference";
+import type { Reference } from "../../types";
 
 export type PracticeFilter = "produce" | "understand";
 
 export interface InsightsFilters {
-  phenomenon: string | null;
+  phenomenon: Phenomenon | null;
   word: string;
   practice: PracticeFilter | null;
 }
 
-export function parseFilters(search: string): InsightsFilters {
+export function parseFilters(search: string, reference: Reference): InsightsFilters {
   const params = new URLSearchParams(search);
+  const phenomenon = params.get("phenomenon") ?? "";
   const practice = params.get("practice");
   return {
-    phenomenon: params.get("phenomenon") || null,
+    phenomenon: isPhenomenon(reference, phenomenon) ? phenomenon : null,
     word: (params.get("word") ?? "").trim(),
     practice: practice === "produce" || practice === "understand" ? practice : null,
   };
@@ -27,7 +31,8 @@ export function parseFilters(search: string): InsightsFilters {
 export function useInsightsFilters(): [InsightsFilters, (patch: Partial<InsightsFilters>) => void] {
   const search = useSearch();
   const [, navigate] = useLocation();
-  const filters = useMemo(() => parseFilters(search), [search]);
+  const reference = useReference();
+  const filters = useMemo(() => parseFilters(search, reference), [search, reference]);
   const update = useCallback(
     (patch: Partial<InsightsFilters>) => {
       const next = { ...filters, ...patch };

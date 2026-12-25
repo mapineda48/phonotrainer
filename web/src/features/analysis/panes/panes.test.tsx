@@ -3,10 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api } from "../../../api";
+import { api, ApiError } from "../../../api";
+import type { Phenomenon, ReviewSample } from "../../../bindings";
 import { analysis, fakePlayer, jobAt, metrics } from "../../../test/fixtures";
 import { renderPage } from "../../../test/render";
-import type { Job } from "../../../types";
+import type { Job, Review, SampleItem, Word } from "../../../types";
 import { SyncedVideo } from "../player/VideoDock";
 import { JobProgressView } from "./JobProgressView";
 import { ReviewMode } from "./ReviewMode";
@@ -92,12 +93,24 @@ describe("SummaryTab", () => {
   });
 });
 
-const sample = {
+/** As the application sends it: with the fields that the documents of earlier versions lack. */
+const whole = (word: Word): SampleItem["word"] => ({
+  canonical_text: null,
+  no_canonical: false,
+  boundary_link_type: null,
+  lexical_expansion: null,
+  form: null,
+  ...word,
+  phenomena: word.phenomena as Phenomenon[],
+  variant_labels: [],
+});
+
+const sample: ReviewSample = {
   seed: 48,
   n: 20,
   items: [
-    { segment: 0, word_idx: 1, word: analysis.segments[0].words[1], segment_text: "does that work", segment_start: 0, segment_end: 1.2 },
-    { segment: 1, word_idx: 0, word: analysis.segments[1].words[0], segment_text: "wanna go", segment_start: 2, segment_end: 3 },
+    { segment: 0, word_idx: 1, word: whole(analysis.segments[0].words[1]), segment_text: "does that work", segment_start: 0, segment_end: 1.2 },
+    { segment: 1, word_idx: 0, word: whole(analysis.segments[1].words[0]), segment_text: "wanna go", segment_start: 2, segment_end: 3 },
   ],
 };
 
@@ -112,6 +125,8 @@ describe("ReviewMode", () => {
   });
 
   const renderReview = () => renderPage(<ReviewMode jobId="j1" />, { player: fakePlayer() });
+  /** The verdicts of the first save. */
+  const sent = () => vi.mocked(api.saveReview).mock.calls[0][1].verdicts;
   const verdicts = (word: string) => within(screen.getByRole("radiogroup", { name: `Verdict for “${word}”` }));
 
   it("shows the prioritized sample with its phonetic context", async () => {
@@ -138,7 +153,7 @@ describe("ReviewMode", () => {
     await userEvent.click(verdicts("that").getByRole("radio", { name: "ok" }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(api.saveReview).toHaveBeenCalled());
-    expect(vi.mocked(api.saveReview).mock.calls[0][2]).toEqual([{ segment: 0, word_idx: 1, verdict: "ok", note: "" }]);
+    expect(sent()).toEqual([{ segment: 0, word_idx: 1, verdict: "ok", note: "" }]);
     expect(await screen.findByText(/accuracy 100 %/)).toBeInTheDocument();
   });
 
@@ -160,18 +175,17 @@ describe("ReviewMode", () => {
   });
 
   /** Someone who asked for 20 words listened to "that", which is drawn after "wanna", and left. */
-  const unfinished = {
+  const unfinished: Review = {
     seed: 7, n: 20, sampled: 1, ok: 0, wrong: 1, unsure: 0, accuracy: 0, outdated: 0,
     items: [
       {
         segment: 0, word_idx: 1, word: "that", t_start: 0.4, t_end: 0.5, phenomena: ["t_deletion"],
-        attracted_count: 0, low_confidence: false, verdict: "wrong" as const, note: "",
+        attracted_count: 0, low_confidence: false, verdict: "wrong", note: "",
       },
     ],
   };
   const that = { segment: 0, word_idx: 1, verdict: "wrong", note: "" };
   const wanna = { segment: 1, word_idx: 0, verdict: "ok", note: "" };
-  const sent = () => vi.mocked(api.saveReview).mock.calls[0][2];
 
   it("reopens an unfinished review with every word that has a verdict", async () => {
     vi.mocked(api.review).mockResolvedValue(unfinished);
@@ -211,7 +225,20 @@ describe("ReviewMode", () => {
     await userEvent.type(screen.getByRole("spinbutton", { name: "Seed" }), "9");
     await userEvent.click(verdicts("that").getByRole("radio", { name: "wrong" }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(api.saveReview).toHaveBeenCalledWith("j1", { n: 20, seed: 48 }, [that]));
+    await waitFor(() => expect(api.saveReview).toHaveBeenCalledWith("j1", { n: 20, seed: 48, verdicts: [that] }));
+  });
+
+  it("says why a review could not be opened, and does not let it be written over", async () => {
+    vi.mocked(api.review).mockRejectedValueOnce(new ApiError("It cannot be read.", "not_a_review"));
+    vi.mocked(api.reviewSample).mockClear();
+    renderReview();
+    expect(await screen.findByText("It cannot be read.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    expect(api.reviewSample).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("that")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
   });
 
   it("re-samples with a different seed", async () => {

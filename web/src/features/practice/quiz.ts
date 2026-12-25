@@ -8,7 +8,7 @@
  *    count  — hear a short phrase; how many words were in it? */
 
 import type { Occurrence, Reference, Segment, Word, WordVariant } from "../../types";
-import { displayWord, isPlayable, stripStress } from "../learn/corpus";
+import { displayWord, isClear, stripStress } from "../learn/corpus";
 
 export type ItemKind = "form" | "change" | "count";
 
@@ -66,7 +66,7 @@ export interface QuizItem {
   answer: string;
   /** The phenomenon this item trains: stats and the explanation link. */
   phenomenon: string;
-  occurrence: Occurrence & { job_id: string };
+  occurrence: Occurrence;
   /** count items: the words of the phrase, marking the ones that changed. */
   phrase?: { text: string; changed: boolean }[];
 }
@@ -74,7 +74,7 @@ export interface QuizItem {
 /** Occurrences a quiz can use, each tagged with the phenomenon it was fetched for. */
 export interface PoolEntry {
   phenomenon: string;
-  occurrence: Occurrence & { job_id: string };
+  occurrence: Occurrence;
 }
 
 /** Phenomena that make sense in a quiz: every labelled change except "elided word"
@@ -87,7 +87,7 @@ export function buildPool(byPhenomenon: Record<string, readonly Occurrence[]>): 
   const pool: PoolEntry[] = [];
   for (const [phenomenon, occurrences] of Object.entries(byPhenomenon)) {
     for (const occurrence of occurrences) {
-      if (isPlayable(occurrence) && occurrence.realized_ipa) pool.push({ phenomenon, occurrence });
+      if (isClear(occurrence) && occurrence.realized_ipa) pool.push({ phenomenon, occurrence });
     }
   }
   return pool;
@@ -190,7 +190,7 @@ export const entryKey = (entry: PoolEntry): string =>
 
 /* ---- Clips ---------------------------------------------------------------------------- */
 
-export function wordClip(occurrence: Occurrence & { job_id: string }, family: string | null): ClipSpan {
+export function wordClip(occurrence: Occurrence, family: string | null): ClipSpan {
   return {
     jobId: occurrence.job_id,
     start: occurrence.start,
@@ -200,7 +200,7 @@ export function wordClip(occurrence: Occurrence & { job_id: string }, family: st
   };
 }
 
-export function contextClip(occurrence: Occurrence & { job_id: string }): ClipSpan {
+export function contextClip(occurrence: Occurrence): ClipSpan {
   return { jobId: occurrence.job_id, start: occurrence.start, end: occurrence.end, padBefore: 1.2, padAfter: 1.2 };
 }
 
@@ -214,7 +214,7 @@ export function changeOptions(
   rng: Rng,
   candidates: readonly string[] = quizPhenomena(reference),
 ): QuizOption[] {
-  const present = new Set(entry.occurrence.phenomena);
+  const present = new Set<string>(entry.occurrence.phenomena);
   present.add(entry.phenomenon);
   const family = (name: string) => reference.family_of[name] ?? "lexical";
   const others = shuffle(

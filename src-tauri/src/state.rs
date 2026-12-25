@@ -7,7 +7,10 @@ use std::{
     time::Duration,
 };
 
-use pt_app::library::{Equipment, JobEvent, Library, accepts};
+use pt_app::{
+    corpus::Corpus,
+    library::{Equipment, JobEvent, Library, accepts},
+};
 use pt_assets::Store;
 use pt_domain::job::{JobId, JobStatus};
 
@@ -27,6 +30,15 @@ const PAUSE_BETWEEN_CHANGES: Duration = Duration::from_millis(50);
 
 type Announcer = Box<dyn Fn(Announcement) + Send + Sync>;
 
+/// A library and its index.
+#[derive(Clone, Debug)]
+pub(crate) struct OpenLibrary {
+    pub(crate) library: Arc<Library>,
+    /// Its file is opened when it is first needed, so there is always one, even if it can only
+    /// answer that something is wrong with it.
+    pub(crate) corpus: Arc<Corpus>,
+}
+
 pub(crate) struct AppState {
     pub(crate) folders: Folders,
     pub(crate) components: Arc<Components>,
@@ -34,7 +46,7 @@ pub(crate) struct AppState {
     equipment: Arc<dyn Equipment>,
     /// Locked for as long as it takes to change of library.
     settings: Mutex<Settings>,
-    library: Mutex<Result<Arc<Library>, CommandError>>,
+    library: Mutex<Result<OpenLibrary, CommandError>>,
     /// Held from reading something to sending it, so that what is sent last is what is true.
     sending: Mutex<()>,
     announcer: OnceLock<Announcer>,
@@ -75,6 +87,10 @@ impl AppState {
     }
 
     pub(crate) fn library(&self) -> Result<Arc<Library>, CommandError> {
+        Ok(self.open_library()?.library)
+    }
+
+    pub(crate) fn open_library(&self) -> Result<OpenLibrary, CommandError> {
         lock(&self.library).clone()
     }
 
@@ -143,13 +159,14 @@ impl AppState {
         }
         let mut wanted = settings.clone();
         wanted.library = folder;
-        let library = open(&self.folders, &wanted, &self.equipment)?;
+        let open = open(&self.folders, &wanted, &self.equipment)?;
+        let library = Arc::clone(&open.library);
         wanted
             .write(&self.folders.settings())
             .map_err(|error| CommandError::storage("The settings could not be saved.", &error))?;
         *settings = wanted;
         // The one that was open closes at the end, once nobody uses it.
-        let _before = std::mem::replace(&mut *lock(&self.library), Ok(Arc::clone(&library)));
+        let _before = std::mem::replace(&mut *lock(&self.library), Ok(open));
         let info = self.info(&settings);
         self.announce(Announcement::Library(info.clone()));
         self.send_jobs();
@@ -161,9 +178,8 @@ impl AppState {
     pub(crate) fn reopen_library(self: &Arc<Self>) -> LibraryInfo {
         let settings = lock(&self.settings);
         if self.library().is_err() {
-            let library = open(&self.folders, &settings, &self.equipment);
-            *lock(&self.library) = library.clone();
-            if let Ok(library) = library {
+            *lock(&self.library) = open(&self.folders, &settings, &self.equipment);
+            if let Ok(library) = self.library() {
                 self.follow(&library);
             }
             self.announce(Announcement::Library(self.info(&settings)));
@@ -243,7 +259,7 @@ fn open(
     folders: &Folders,
     settings: &Settings,
     equipment: &Arc<dyn Equipment>,
-) -> Result<Arc<Library>, CommandError> {
+) -> Result<OpenLibrary, CommandError> {
     let folder = match &settings.library {
         // Making it would hide that a disk is not connected.
         Some(folder) if !folder.is_dir() => {
@@ -255,9 +271,17 @@ fn open(
         Some(folder) => folder.clone(),
         None => folders.library(),
     };
-    // The index of the corpus goes here once there is one.
-    let library = Library::open(&folder, Arc::clone(equipment), None)?;
-    Ok(Arc::new(library))
+    let library = Library::open(&folder, Arc::clone(equipment))?;
+    // After it: whoever has the library open is the only one who uses its index.
+    let corpus = Arc::new(Corpus::new(
+        folders.corpus(library.id()),
+        library.index_checker(),
+    ));
+    library.set_index(Arc::clone(&corpus) as _);
+    Ok(OpenLibrary {
+        library: Arc::new(library),
+        corpus,
+    })
 }
 
 fn is_same(one: &Path, other: &Path) -> bool {
@@ -300,7 +324,10 @@ mod tests {
         time::Instant,
     };
 
-    use pt_app::library::{Analyze, Needs, NotReady};
+    use pt_app::{
+        corpus::CorpusError,
+        library::{Analyze, Needs, NotReady},
+    };
     use pt_domain::ports::{MediaDownloader, PortError};
     use serde_json::json;
     use tempfile::TempDir;
@@ -390,10 +417,19 @@ mod tests {
             ("has_audio", json!(true)),
             ("has_dialogue_audio", json!(true)),
             ("has_video", json!(false)),
+            ("has_review", json!(false)),
             ("can_rerun", json!(false)),
         ] {
             assert_eq!(job[key], value, "{key}");
         }
+
+        fs::write(library.analysis(&id).unwrap().review(), "{}").unwrap();
+        library.touch(&id);
+        let JobsMessage::Job { job } = next_jobs(&announced) else {
+            panic!("a review changes a job");
+        };
+        assert_eq!(serde_json::to_value(job).unwrap()["has_review"], true);
+
         library.delete(&id).unwrap();
         assert_eq!(next_jobs(&announced), JobsMessage::Deleted { id });
     }
@@ -437,7 +473,7 @@ mod tests {
         );
         assert_eq!(state.library().unwrap().root(), other);
         // Nobody holds the first one: another process could open it.
-        assert!(Library::open(&state.folders.library(), Arc::new(Nothing), None).is_ok());
+        assert!(Library::open(&state.folders.library(), Arc::new(Nothing)).is_ok());
 
         // Another PhonoTrainer has it.
         drop(announced);
@@ -454,6 +490,60 @@ mod tests {
                 .unwrap()
                 .contains("other")
         );
+    }
+
+    /// The analyses in the corpus of the open library, once it has them all.
+    fn indexed(state: &AppState) -> Vec<JobId> {
+        let OpenLibrary { library, corpus } = state.open_library().unwrap();
+        let patience = Instant::now() + Duration::from_secs(20);
+        while library.unindexed() > 0 {
+            assert!(Instant::now() < patience, "never indexed");
+            thread::sleep(Duration::from_millis(5));
+        }
+        let items = corpus.analyses().unwrap().items.into_iter();
+        items.map(|analysis| analysis.job_id).collect()
+    }
+
+    #[test]
+    fn each_library_has_its_own_corpus() {
+        let folder = tempfile::tempdir().unwrap();
+        let (state, _announced) = state_in(&folder);
+        let import = |name| {
+            let analysis = an_analysis(&folder, name);
+            state.library().unwrap().import(&analysis).unwrap().id
+        };
+        let first = import("first");
+        assert_eq!(indexed(&state), std::slice::from_ref(&first));
+
+        let other = folder.path().join("other");
+        fs::create_dir(&other).unwrap();
+        state.change_library(Some(other)).unwrap();
+        assert!(indexed(&state).is_empty());
+        let second = import("second");
+        assert_eq!(indexed(&state), [second]);
+
+        state.change_library(None).unwrap();
+        assert_eq!(indexed(&state), [first]);
+    }
+
+    #[test]
+    fn a_library_opens_even_if_its_corpus_cannot() {
+        let folder = tempfile::tempdir().unwrap();
+        let data = folder.path().join("data");
+        fs::create_dir(&data).unwrap();
+        // Where the folder of the corpus should be.
+        fs::write(data.join("corpus"), "").unwrap();
+        let (state, _announced) = state_in(&folder);
+        let OpenLibrary { library, corpus } = state.open_library().unwrap();
+        let id = library.import(&an_analysis(&folder, "out")).unwrap().id;
+        let stats = corpus.stats();
+        assert!(
+            matches!(stats, Err(CorpusError::Unavailable(_))),
+            "{stats:?}"
+        );
+        fs::remove_file(data.join("corpus")).unwrap();
+        corpus.stats().unwrap();
+        assert_eq!(indexed(&state), [id]);
     }
 
     #[test]

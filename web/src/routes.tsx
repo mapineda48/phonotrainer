@@ -16,8 +16,7 @@ import { paths, ROUTES } from "./paths";
 import { useDocumentTitle } from "./shell/useDocumentTitle";
 import { Button, EmptyState, LinkButton } from "./ui";
 
-/** React.lazy for a named export. If the chunk cannot be fetched (the interface was
- *  rebuilt or the server stopped since this tab opened), the page becomes
+/** React.lazy for a named export. If the chunk cannot be read, the page becomes
  *  <PageLoadFailed> instead of blanking the whole app. */
 function lazyPage<M extends Record<K, ComponentType<any>>, K extends keyof M>(load: () => Promise<M>, name: K) {
   return lazy(() =>
@@ -41,8 +40,8 @@ const PracticePage = lazyPage(() => import("./features/practice"), "PracticePage
 const InsightsPage = lazyPage(() => import("./features/insights"), "InsightsPage");
 const SettingsPage = lazyPage(() => import("./shell/SettingsPage"), "SettingsPage");
 
-/** How long a page may take to arrive before the loading message shows. From the local
- *  server it is usually much less, and then nothing flashes and nothing is announced. */
+/** How long a page may take to arrive before the loading message shows. It is usually much
+ *  less, and then nothing flashes and nothing is announced. */
 const LOADING_DELAY_MS = 300;
 
 /** Stands in for a page whose code is on its way. The status region is in place from the
@@ -76,7 +75,7 @@ function PageLoadFailed() {
       className="mt-16"
       actions={<Button onPress={() => window.location.reload()}>Reload</Button>}
     >
-      The interface may have been updated, or the server stopped, since this tab was opened.
+      If it keeps failing after reloading, close PhonoTrainer and open it again.
     </EmptyState>
   );
 }

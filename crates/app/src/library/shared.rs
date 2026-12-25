@@ -33,7 +33,6 @@ use crate::{index::LibraryIndex, store::AnalysisFolder};
 pub(super) struct Shared {
     pub(super) workspace: Workspace,
     pub(super) equipment: Arc<dyn Equipment>,
-    pub(super) index: Option<Arc<dyn LibraryIndex>>,
     pub(super) creating: Mutex<Clock>,
     disk: Mutex<()>,
     pub(super) state: Mutex<State>,
@@ -48,6 +47,11 @@ pub(super) struct State {
     pub(super) jobs: HashMap<JobId, Entry>,
     pub(super) queue: VecDeque<JobId>,
     pub(super) running: Option<Running>,
+    pub(super) index: Option<Arc<dyn LibraryIndex>>,
+    /// Which comparison of the index with the jobs was asked for last, and which was made.
+    pub(super) index_check: u64,
+    pub(super) index_checked: u64,
+    /// What the last comparison found missing. Each leaves once it has been indexed.
     pub(super) to_index: VecDeque<JobId>,
     pub(super) to_bury: Vec<JobId>,
     /// Grows when the engines have to be loaded again.
@@ -95,6 +99,21 @@ impl Entry {
 }
 
 impl State {
+    pub(super) fn finished(&self) -> impl Iterator<Item = &JobId> {
+        let done = |entry: &Entry| entry.record.status() == JobStatus::Done;
+        let jobs = self.jobs.iter().filter(move |(_, entry)| done(entry));
+        jobs.map(|(id, _)| id)
+    }
+
+    pub(super) fn unindexed(&self) -> usize {
+        match &self.index {
+            None => 0,
+            // Nobody knows what it has.
+            Some(_) if self.index_checked != self.index_check => self.finished().count(),
+            Some(_) => self.to_index.len(),
+        }
+    }
+
     fn job(&self, id: &JobId, position: Option<usize>) -> Option<Job> {
         let Entry { record, progress } = self.jobs.get(id)?;
         let state = match record.status() {
@@ -138,16 +157,10 @@ impl State {
 }
 
 impl Shared {
-    pub(super) fn new(
-        workspace: Workspace,
-        equipment: Arc<dyn Equipment>,
-        index: Option<Arc<dyn LibraryIndex>>,
-        state: State,
-    ) -> Self {
+    pub(super) fn new(workspace: Workspace, equipment: Arc<dyn Equipment>, state: State) -> Self {
         Self {
             workspace,
             equipment,
-            index,
             creating: Mutex::new(Clock::new()),
             disk: Mutex::default(),
             state: Mutex::new(state),
@@ -264,8 +277,18 @@ impl Shared {
         }
     }
 
+    /// Has the thread of the queue compare the index with the jobs.
+    pub(super) fn check_index(&self) {
+        lock(&self.state).index_check += 1;
+        self.work.notify_one();
+    }
+
+    pub(super) fn index(&self) -> Option<Arc<dyn LibraryIndex>> {
+        lock(&self.state).index.clone()
+    }
+
     pub(super) fn index_analysis(&self, id: &JobId, folder: &AnalysisFolder, analysis: &Analysis) {
-        let Some(index) = &self.index else { return };
+        let Some(index) = self.index() else { return };
         match guarded(|| index.index(id, folder, analysis)) {
             Some(Ok(())) => {}
             Some(Err(error)) => tracing::warn!(%id, error = chain(&error), "not indexed"),
@@ -278,7 +301,7 @@ impl Shared {
     }
 
     pub(super) fn forget(&self, id: &JobId) {
-        if let Some(index) = &self.index
+        if let Some(index) = self.index()
             && let Some(Err(error)) = guarded(|| index.forget(id))
         {
             tracing::warn!(%id, error = chain(&error), "still in the index");

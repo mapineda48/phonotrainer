@@ -2,9 +2,9 @@
 
 use std::{
     ffi::OsString,
-    fs, io,
+    fmt, fs, io,
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard, PoisonError, TryLockError},
+    sync::{Mutex, MutexGuard, PoisonError, RwLock, TryLockError},
 };
 
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
@@ -18,40 +18,139 @@ const APPLICATION_ID: i32 = 0x5054_636F;
 const SCHEMA_VERSION: i32 = 1;
 const SCHEMA: &str = include_str!("schema.sql");
 
-/// Ends the name of an empty file that says the corpus was found damaged while in use. Looking for
-/// damage every time it is opened would read the whole file: more than a second for a thousand
-/// clips of a few minutes, against the 2 ms that opening takes.
-const DAMAGED: &str = ".damaged";
+/// How many times a file found damaged is made again until the application ends. On a disk that
+/// fails it would never stop.
+const RENEWALS: u32 = 3;
 
 /// Connections kept open between queries. More are opened when more are needed at once.
 const IDLE_READERS: usize = 4;
 
+/// The file, which is opened when it is first needed. If that fails, whoever needs it next tries
+/// again.
+///
+/// It is not looked over for damage when it opens: that would read it whole, more than a second for
+/// a thousand clips of a few minutes, against the 2 ms that opening takes. A query that finds some
+/// has the file made again.
+pub(super) struct Database {
+    path: PathBuf,
+    file: RwLock<File>,
+    /// Told each time the file is opened, when it may lack what it had before.
+    opened: Box<dyn Fn() + Send + Sync>,
+}
+
+#[derive(Debug, Default)]
+struct File {
+    open: Option<Connections>,
+    /// How many times it has been opened, and how many of them because it was damaged.
+    openings: u32,
+    renewals: u32,
+}
+
 /// One connection that writes and as many as it takes to read. With SQLite's write-ahead log a
 /// reader sees the last finished write and never waits for the one in progress.
 #[derive(Debug)]
-pub(super) struct Database {
+struct Connections {
     path: PathBuf,
-    writer: Mutex<Connection>,
+    // Closed first: whoever closes last puts the log into the file, and a reader cannot.
     readers: Mutex<Vec<Connection>>,
+    writer: Mutex<Connection>,
 }
 
-enum Opened {
-    Ready(Connection),
-    /// Not a corpus, or one of another version.
-    OtherSchema,
+impl fmt::Debug for Database {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Database")
+            .field("path", &self.path)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Database {
-    pub(super) fn open(path: &Path) -> Result<Self, CorpusError> {
+    pub(super) fn new(path: PathBuf, opened: Box<dyn Fn() + Send + Sync>) -> Self {
+        Self {
+            path,
+            file: RwLock::default(),
+            opened,
+        }
+    }
+
+    /// Runs queries that see one same state of the corpus.
+    pub(super) fn read<T>(
+        &self,
+        queries: impl Fn(&Transaction<'_>) -> rusqlite::Result<T>,
+    ) -> Result<T, CorpusError> {
+        self.with(|file| file.read(&queries))
+    }
+
+    /// Makes every change or none.
+    pub(super) fn write(
+        &self,
+        changes: impl Fn(&Transaction<'_>) -> rusqlite::Result<()>,
+    ) -> Result<(), CorpusError> {
+        self.with(|file| write(&mut lock(&file.writer), &changes))
+    }
+
+    /// [`Database::write`], unless another write is in progress: then it does nothing.
+    pub(super) fn write_if_idle(
+        &self,
+        changes: impl Fn(&Transaction<'_>) -> rusqlite::Result<()>,
+    ) -> Result<(), CorpusError> {
+        self.with(|file| {
+            let mut writer = match file.writer.try_lock() {
+                Ok(writer) => writer,
+                Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+                Err(TryLockError::WouldBlock) => return Ok(()),
+            };
+            write(&mut writer, &changes)
+        })
+    }
+
+    /// Does some work on the file, once more on a new one if it turns out to be damaged.
+    fn with<T>(
+        &self,
+        work: impl Fn(&Connections) -> rusqlite::Result<T>,
+    ) -> Result<T, CorpusError> {
+        loop {
+            let file = self.file.read().unwrap_or_else(PoisonError::into_inner);
+            let openings = file.openings;
+            let damage = match &file.open {
+                None => None,
+                Some(connections) => match work(connections).map_err(CorpusError::from) {
+                    Err(CorpusError::Damaged(error)) if file.renewals < RENEWALS => Some(error),
+                    answer => return answer,
+                },
+            };
+            drop(file);
+            self.open(openings, damage)?;
+        }
+    }
+
+    /// Opens the file, or makes it again if it is damaged, unless another thread has done it since
+    /// it had been opened `openings` times.
+    fn open(&self, openings: u32, damage: Option<rusqlite::Error>) -> Result<(), CorpusError> {
+        // Nobody is using it from here on.
+        let mut file = self.file.write().unwrap_or_else(PoisonError::into_inner);
+        if file.openings != openings {
+            return Ok(());
+        }
+        // Windows does not rename a file that is open.
+        file.open = None;
+        if let Some(error) = damage {
+            tracing::error!(%error, "the corpus is damaged");
+            set_aside(&self.path)?;
+            file.renewals += 1;
+        }
+        file.open = Some(Connections::open(&self.path)?);
+        file.openings += 1;
+        drop(file);
+        (self.opened)();
+        Ok(())
+    }
+}
+
+impl Connections {
+    fn open(path: &Path) -> Result<Self, CorpusError> {
         if let Some(folder) = path.parent() {
             fs::create_dir_all(folder)?;
-        }
-        let mark = with_suffix(path, DAMAGED);
-        if mark.exists() {
-            if path.exists() {
-                set_aside(path)?;
-            }
-            fs::remove_file(mark)?;
         }
         let writer = match open_writer(path) {
             Ok(Opened::Ready(writer)) => writer,
@@ -74,68 +173,33 @@ impl Database {
         })
     }
 
-    /// Runs queries that see one same state of the corpus.
-    pub(super) fn read<T>(
+    fn read<T>(
         &self,
-        queries: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<T>,
-    ) -> Result<T, CorpusError> {
-        self.noting_damage(|| {
-            let idle = lock(&self.readers).pop();
-            let mut reader = match idle {
-                Some(reader) => reader,
-                None => Connection::open_with_flags(
-                    &self.path,
-                    OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-                )?,
-            };
-            let snapshot = reader.transaction()?;
-            let answer = queries(&snapshot)?;
-            snapshot.finish()?;
-            let mut readers = lock(&self.readers);
-            if readers.len() < IDLE_READERS {
-                readers.push(reader);
-            }
-            Ok(answer)
-        })
-    }
-
-    /// Makes every change or none.
-    pub(super) fn write(
-        &self,
-        changes: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<()>,
-    ) -> Result<(), CorpusError> {
-        self.noting_damage(|| write(&mut lock(&self.writer), changes))
-    }
-
-    /// [`Database::write`], unless another write is in progress: then it does nothing.
-    pub(super) fn write_if_idle(
-        &self,
-        changes: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<()>,
-    ) -> Result<(), CorpusError> {
-        let mut writer = match self.writer.try_lock() {
-            Ok(writer) => writer,
-            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-            Err(TryLockError::WouldBlock) => return Ok(()),
+        queries: impl Fn(&Transaction<'_>) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        let idle = lock(&self.readers).pop();
+        let mut reader = match idle {
+            Some(reader) => reader,
+            None => Connection::open_with_flags(
+                &self.path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )?,
         };
-        self.noting_damage(|| write(&mut writer, changes))
+        let snapshot = reader.transaction()?;
+        let answer = queries(&snapshot)?;
+        snapshot.finish()?;
+        let mut readers = lock(&self.readers);
+        if readers.len() < IDLE_READERS {
+            readers.push(reader);
+        }
+        Ok(answer)
     }
+}
 
-    /// Leaves a mark when the file turns out to be damaged, for it to be set aside the next time.
-    /// It cannot be done now: other threads are using it.
-    fn noting_damage<T>(
-        &self,
-        work: impl FnOnce() -> rusqlite::Result<T>,
-    ) -> Result<T, CorpusError> {
-        work().map_err(|error| {
-            let error = CorpusError::from(error);
-            if matches!(error, CorpusError::Damaged(_))
-                && let Err(error) = fs::write(with_suffix(&self.path, DAMAGED), "")
-            {
-                tracing::warn!(%error, "the damaged corpus could not be marked");
-            }
-            error
-        })
-    }
+enum Opened {
+    Ready(Connection),
+    /// Not a corpus, or one of another version.
+    OtherSchema,
 }
 
 /// A thread that panicked left no half-made change: its transaction was rolled back.

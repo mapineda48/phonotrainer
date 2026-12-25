@@ -9,7 +9,6 @@ import { useMemo } from "react";
 import { Dialog, Modal, ModalOverlay } from "react-aria-components";
 import { useLocation, useSearch } from "wouter";
 
-import { api } from "../../api";
 import { lookupPhone } from "../../articulation/phones";
 import { ipaTerm, lookupGlossary } from "../../didactic/glossary";
 import { SYMBOL_PHENOMENON } from "../../didactic/glossary/ipa";
@@ -17,7 +16,7 @@ import { BREAKPOINTS, useMediaQuery } from "../../hooks/useMediaQuery";
 import { paths } from "../../paths";
 import { phenomenonLabel, useReference } from "../../reference";
 import { Card, cn, EmptyState, IconButton, Ipa, Notice, PageHeader, RichText, TextLink } from "../../ui";
-import { capitalize, containsSymbol, isPlayable, pickExamples, useLoad } from "./corpus";
+import { capitalize, containsSymbol, pickExamples, useOccurrences } from "./corpus";
 import { ExampleList } from "./ExampleList";
 import {
   ALLOPHONE_PLACES,
@@ -159,14 +158,14 @@ function SymbolDetail({ symbol }: { symbol: string }) {
   const phone = lookupPhone(symbol);
   const entry = lookupGlossary(ipaTerm(symbol));
   const phenomenon = SYMBOL_PHENOMENON[symbol];
-  const tagged = useLoad("ipa-tagged-words", () => api.corpusOccurrences({ limit: 1000 }));
+  const tagged = useOccurrences("ipa-tagged-words", { limit: 1000 });
 
   const examples = useMemo(() => {
     if (tagged.status !== "ready") return [];
-    const withSymbol = tagged.data.items.filter((item) =>
+    const withSymbol = tagged.data.filter((item) =>
       containsSymbol(item.realized_ipa, symbol, reference.ipa_tokens),
     );
-    return pickExamples(withSymbol, 6).filter(isPlayable);
+    return pickExamples(withSymbol, 6);
   }, [tagged, symbol, reference.ipa_tokens]);
 
   if (!phone) return null;
@@ -263,7 +262,8 @@ export function IpaChart() {
         title="IPA chart"
         lede="Every sound the analyzer can write. Select a symbol to see the mouth make it and to hear it in your own clips."
       />
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]">
+      {/* the eight columns of the consonants need the width first: the panel grows after them */}
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="flex min-w-0 flex-col gap-6">
           <Card
             title="Consonants"

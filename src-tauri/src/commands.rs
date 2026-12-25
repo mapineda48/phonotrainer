@@ -4,6 +4,8 @@
 //! They are all `async`, which here means that they run on a thread of their own: they read files,
 //! wait for locks and open dialogs, and the window must not stop meanwhile.
 
+pub(crate) mod study;
+
 use std::sync::Arc;
 
 use pt_app::{

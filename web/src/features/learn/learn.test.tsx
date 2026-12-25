@@ -8,7 +8,7 @@ import { ipaTerm, lookupGlossary } from "../../didactic/glossary";
 import { expectNoAxeViolations } from "../../test/axe";
 import { phoneScreen } from "../../test/media";
 import { fullReference, renderPage } from "../../test/render";
-import type { CorpusStats, Occurrence } from "../../types";
+import type { CorpusSummary, Occurrence } from "../../types";
 import { LESSONS } from "./content";
 import { containsSymbol, pickExamples, tokenizeIpa } from "./corpus";
 import { IpaChartPage, LearnHomePage, PhenomenonPage } from "./index";
@@ -22,7 +22,8 @@ vi.mock("../../api", async (importOriginal) => {
   };
 });
 
-const stats: CorpusStats = {
+const stats: CorpusSummary = {
+  pending: 0,
   analyses: 2,
   sources: 2,
   materials: 2,
@@ -51,7 +52,7 @@ function occurrence(over: Partial<Occurrence>): Occurrence {
     dict_ipa: "ɡˈɛt",
     canonical_ipa: "ɡɛt",
     realized_ipa: "ɡɛɾ",
-    realized_raw_ipa: null,
+    realized_raw_ipa: "",
     diff_cost: 0.2,
     attracted_count: 0,
     low_confidence: false,
@@ -68,7 +69,6 @@ const flaps = [
   occurrence({ word: "water", word_idx: 7, dict_ipa: "wˈɔtɚ", realized_ipa: "wɔɾɚ", diff_cost: 0.1 }),
   occurrence({ word: "Get", word_idx: 9, diff_cost: 0.05 }), // same word: shown once
   occurrence({ word: "lot", word_idx: 11, low_confidence: true }), // not trustworthy
-  occurrence({ word: "it", word_idx: 12, job_id: null }), // cannot be played
 ];
 
 beforeEach(() => {
@@ -177,6 +177,15 @@ describe("PhenomenonPage", () => {
     expect(screen.getByRole("button", { name: /hold \[ɾ\].*the sound that changes/i })).toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "Dictionary form" }));
     expect(screen.getByRole("button", { name: /hold \[t\].*the sound that changes/i })).toBeInTheDocument();
+  });
+
+  it("waits for a corpus that is still being filled", async () => {
+    vi.mocked(api.corpusStats).mockResolvedValueOnce({ ...stats, analyses: 0, phenomena: [], pending: 2 });
+    vi.mocked(api.corpusOccurrences).mockClear();
+    renderPage(<PhenomenonPage name="flapping" />, { path: "/learn/flapping", reference: fullReference });
+    await waitFor(() => expect(api.corpusStats).toHaveBeenCalled());
+    expect(api.corpusOccurrences).not.toHaveBeenCalled();
+    expect(await screen.findByRole("list", { name: /examples of flapping/i })).toBeInTheDocument();
   });
 
   it("says so when there are no examples yet", async () => {

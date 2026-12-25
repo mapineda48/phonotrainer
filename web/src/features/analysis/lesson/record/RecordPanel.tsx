@@ -1,10 +1,9 @@
 /** Record yourself and compare — the second half of the lesson's Practice step.
  *
- *  The learner records the same span they shadow; the local server measures the take
+ *  The learner records the same span they shadow; the application measures the take
  *  exactly as it measured the clip and describes how the two differ (how each ends,
  *  where the pitch peaks, the range, the length, pauses). There is no score. The take
- *  lives in memory until the learner leaves the word; the server deletes its copy as
- *  soon as it has measured it.
+ *  lives in memory until the learner leaves the word, and is never written to disk.
  *
  *  One main button carries every state (Record → Cancel → Stop → Record again), so
  *  keyboard focus never jumps; one polite live region says what happens. */
@@ -13,12 +12,12 @@ import { ArrowRightLeft, CircleDot, Lock, Mic, Play, Square, Trash2, X } from "l
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Toolbar } from "react-aria-components";
 
-import { api, ApiError } from "../../../../api";
+import { api, ApiError, messageOf } from "../../../../api";
 import { useHotkeys } from "../../../../hooks/useHotkeys";
 import type { Clock } from "../../../../player/clock";
 import type { Span } from "../../../../player/PlayerProvider";
 import { useReference } from "../../../../reference";
-import type { NativePitchContour, TakeComparison } from "../../../../types";
+import type { NativeContour, TakeComparison } from "../../../../types";
 import { Button, Disclosure, Kbd, Notice, ProgressBar, Switch, ToggleButton } from "../../../../ui";
 import { ContourOverlay } from "./ContourOverlay";
 import { Observations } from "./Observations";
@@ -27,18 +26,19 @@ import {
   fmtClock,
   levelPercent,
   levelWord,
+  canRecord,
   MIC_COPY,
   measureCopy,
   nativeSummary,
-  privacyCopy,
   QUIET_DBFS,
   QUIET_HINT_AFTER_S,
-  recordingSupport,
   takeGainDb,
   takeRange,
   type Copy,
   type Level,
+  type TakeProblem,
 } from "./recording";
+import { samplesOf, type Samples } from "./samples";
 import { TakeSound } from "./takeSound";
 import { useRecorder, type RecordedTake } from "./useRecorder";
 
@@ -80,7 +80,7 @@ const ALTERNATE_ROUNDS = 3;
 /** Keys that would start the clip while the microphone is open. */
 const PLAYBACK_KEYS = new Set([" ", "p", "P", "s", "S", "l", "L"]);
 
-/** "Play the original first" is remembered (a per-browser convenience, nothing more). */
+/** "Play the original first" is remembered (a convenience, nothing more). */
 const PLAY_FIRST_KEY = "phonotrainer:record-play-first";
 
 function readPlayFirst(): boolean {
@@ -104,8 +104,7 @@ export function RecordPanel({ jobId, span, isSingleWord, original, onBusyChange,
   const limits = reference.recording;
   const headingId = useId();
   const buttonBox = useRef<HTMLDivElement>(null);
-  const support = recordingSupport();
-  const privacy = privacyCopy(window.location.hostname);
+  const supported = canRecord();
 
   const [stage, setStageState] = useState<Stage>({ kind: "idle" });
   const stageRef = useRef(stage);
@@ -113,12 +112,11 @@ export function RecordPanel({ jobId, span, isSingleWord, original, onBusyChange,
     stageRef.current = next;
     setStageState(next);
   }, []);
-  const [native, setNative] = useState<NativePitchContour | null>(null);
+  const [native, setNative] = useState<NativeContour | null>(null);
   const [playFirst, setPlayFirst] = useState(readPlayFirst);
   const [playing, setPlaying] = useState<Playing>(null);
   const [alternating, setAlternating] = useState(false);
   const [said, setSaid] = useState("");
-  const request = useRef<AbortController | null>(null);
   const timer = useRef<number | null>(null);
   const playingRef = useRef<Playing>(null);
   const originalRef = useRef(original);
@@ -226,31 +224,31 @@ export function RecordPanel({ jobId, span, isSingleWord, original, onBusyChange,
         ? `Stopped at ${Math.round(limits.max_seconds)} seconds, the longest a take can be. Measuring.`
         : "Measuring",
     );
-    if (recorded.blob.size === 0 || recorded.seconds < limits.min_seconds) {
-      const copy = measureCopy(recorded.blob.size === 0 ? "empty" : "too_short", "nothing was recorded", limits.max_seconds);
-      setStage({ kind: "error", copy, take: recorded.blob.size ? take : null });
+    /** The learner may have moved on: to another take, or to another word. */
+    const isWaiting = () => stageRef.current.kind === "processing" && stageRef.current.take === take;
+    const fail = (problem: TakeProblem, detail: string, heard: TakeSound | null = take) => {
+      if (!isWaiting()) return;
+      const copy = measureCopy(problem, detail, limits.max_seconds);
+      setStage({ kind: "error", copy, take: heard });
       announce(copy.title);
-      return;
-    }
-    const controller = new AbortController();
-    request.current = controller;
+    };
+    if (recorded.blob.size === 0) return fail("empty", "nothing was recorded", null);
+    if (recorded.seconds < limits.min_seconds) return fail("too_short", "");
+    let sound: Samples;
     try {
-      const result = await api.compareTake(jobId, recorded.blob, span, controller.signal);
-      if (controller.signal.aborted || stageRef.current.kind !== "processing" || stageRef.current.take !== take) return;
+      sound = await samplesOf(recorded.blob);
+    } catch (error) {
+      return fail("undecodable", messageOf(error));
+    }
+    try {
+      const result = await api.compareTake({ id: jobId, span, sample_rate: sound.rate }, sound.samples);
+      if (!isWaiting()) return;
       setStage({ kind: "result", take, result, auto: recorded.auto });
       setNative(result.native);
       const first = result.comparison.observations[0];
       announce(`Comparison ready. ${first ? first.text : ""}`.trim());
     } catch (error) {
-      if (controller.signal.aborted || stageRef.current.kind !== "processing" || stageRef.current.take !== take) return;
-      const copy =
-        error instanceof ApiError
-          ? measureCopy(error.code, error.message, limits.max_seconds)
-          : measureCopy(null, error instanceof Error ? error.message : String(error), limits.max_seconds);
-      setStage({ kind: "error", copy, take });
-      announce(copy.title);
-    } finally {
-      if (request.current === controller) request.current = null;
+      fail(error instanceof ApiError ? error.code : "internal", messageOf(error));
     }
   };
 
@@ -263,7 +261,7 @@ export function RecordPanel({ jobId, span, isSingleWord, original, onBusyChange,
         originalRef.current.stop();
         setNowPlaying(null);
       }
-      if (phase === "asking") announce("Waiting for microphone permission");
+      if (phase === "asking") announce("Waiting for the microphone");
       else if (phase === "listening") announce("Listen to the original");
       else if (phase === "recording") announce("Recording. Speak now.");
     },
@@ -276,8 +274,6 @@ export function RecordPanel({ jobId, span, isSingleWord, original, onBusyChange,
 
   /** Forget the current take (and any measurement still running). */
   const dropTake = () => {
-    request.current?.abort();
-    request.current = null;
     stopPlayback();
     takeOf(stageRef.current)?.dispose();
     setStage({ kind: "idle" });
@@ -322,21 +318,22 @@ export function RecordPanel({ jobId, span, isSingleWord, original, onBusyChange,
 
   // the clip of the span, before there is a take
   useEffect(() => {
-    if (support !== "ok") return;
-    const controller = new AbortController();
+    if (!supported) return;
+    let here = true;
     api
-      .contour(jobId, span, controller.signal)
+      .contour(jobId, span)
       .then((contour) => {
-        if (!controller.signal.aborted) setNative((current) => current ?? contour);
+        if (here) setNative((current) => current ?? contour);
       })
       .catch(() => undefined); // no preview: recording still works
-    return () => controller.abort();
-  }, [jobId, span.start, span.end, support]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => {
+      here = false;
+    };
+  }, [jobId, span.start, span.end, supported]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // leaving the word (or the lesson) forgets everything
   useEffect(
     () => () => {
-      request.current?.abort();
       if (timer.current !== null) window.clearTimeout(timer.current);
       if (playingRef.current === "original") originalRef.current.stop();
       takeOf(stageRef.current)?.dispose();
@@ -367,21 +364,19 @@ export function RecordPanel({ jobId, span, isSingleWord, original, onBusyChange,
       ...(hasTake && !busy ? { a: toggleOriginal, b: toggleTake, B: toggleTake } : {}),
       ...(stage.kind === "result" && !busy ? { A: toggleAlternate } : {}),
     },
-    support === "ok",
+    supported,
   );
 
   /* ---- render ------------------------------------------------------------------ */
 
-  if (support !== "ok") {
+  if (!supported) {
     return (
       <section aria-labelledby={headingId} className="flex flex-col gap-3 border-t border-line pt-4">
         <h4 id={headingId} className="text-base font-semibold text-ink">
           Record yourself
         </h4>
         <Notice title="Recording isn't available here">
-          {support === "insecure"
-            ? "Browsers only allow the microphone on a secure page. Open PhonoTrainer at http://127.0.0.1 or http://localhost on this computer. Shadowing above works the same."
-            : "This browser doesn't let pages use the microphone. Shadowing above works the same."}
+          PhonoTrainer cannot use the microphone on this system. Shadowing above works the same.
         </Notice>
       </section>
     );
@@ -416,7 +411,8 @@ export function RecordPanel({ jobId, span, isSingleWord, original, onBusyChange,
       <p className="flex gap-2 text-sm text-ink-2">
         <Lock size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
         <span>
-          <strong className="font-semibold text-ink">{privacy.strong}</strong> {privacy.rest}
+          <strong className="font-semibold text-ink">Stays on this computer.</strong> Your recording is measured in
+          memory and never saved. You can replay it until you leave this word.
         </span>
       </p>
       {isSingleWord && <Notice>Pitch shapes need a few syllables. For intonation, record the whole phrase.</Notice>}
@@ -447,12 +443,7 @@ export function RecordPanel({ jobId, span, isSingleWord, original, onBusyChange,
         )}
       </div>
 
-      {recorder.phase === "idle" && stage.kind === "idle" && (
-        <p className="text-xs text-ink-muted">The first time, your browser will ask to use the microphone.</p>
-      )}
-      {recorder.phase === "asking" && (
-        <p className="text-sm text-ink">Waiting for the microphone… Your browser is asking whether PhonoTrainer may use it.</p>
-      )}
+      {recorder.phase === "asking" && <p className="text-sm text-ink">Waiting for the microphone…</p>}
       {recorder.phase === "listening" && (
         <p className="text-sm text-ink">Listen… recording starts when the original ends.</p>
       )}

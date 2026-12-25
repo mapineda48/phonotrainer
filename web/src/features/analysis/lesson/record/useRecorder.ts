@@ -1,7 +1,7 @@
 /** The microphone side of "Record yourself": permission, an optional listen-first
  *  lead-in, MediaRecorder, the input level, the timer and the automatic stop at the
- *  server's limit. The microphone is released after every take, so the browser's
- *  recording indicator never stays on. */
+ *  time limit. The microphone is released after every take, so the system's recording
+ *  indicator never stays on. */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -191,7 +191,7 @@ export function useRecorder(handlers: RecorderHandlers) {
         return;
       }
       if (own !== token.current || !mounted.current) {
-        media.getTracks().forEach((track) => track.stop()); // cancelled while the browser asked
+        media.getTracks().forEach((track) => track.stop()); // cancelled meanwhile
         return;
       }
       stream.current = media;

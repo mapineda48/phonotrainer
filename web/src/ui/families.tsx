@@ -3,7 +3,7 @@
  *  Color alone never identifies a family. Each one also has an icon, an underline
  *  style and a text label; pattern emphasis adds a fourth cue (an icon after each
  *  marked word, thicker strokes, hatched chart fills). Labels come from
- *  /api/reference; only the visual vocabulary lives here. */
+ *  the reference; only the visual vocabulary lives here. */
 
 import {
   ChevronsDown,

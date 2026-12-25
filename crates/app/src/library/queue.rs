@@ -9,7 +9,7 @@ use std::{
 
 use pt_domain::{
     Analysis,
-    job::{JobId, JobStatus, Progress, Stage},
+    job::{JobId, Progress, Stage},
     ports::{DownloadError, DownloadRequest, Monitor, PortError},
 };
 use time::OffsetDateTime;
@@ -23,6 +23,7 @@ use super::{
     workspace::timestamp,
 };
 use crate::{
+    index::{IndexError, LibraryIndex},
     pipeline::{AnalysisMonitor, AnalyzeError, Failure},
     store::AnalysisFolder,
 };
@@ -34,6 +35,7 @@ const BURY_PAUSE: Duration = Duration::from_secs(2);
 
 enum Task {
     Run(Running),
+    CheckIndex(Arc<dyn LibraryIndex>),
     Index(JobId),
     Bury(Vec<JobId>),
     RestEngines,
@@ -56,10 +58,10 @@ struct Bench {
 /// Until the library closes.
 pub(super) fn work(shared: &Shared) {
     let mut bench = Bench::default();
-    reconcile(shared);
     loop {
         match next(shared, &mut bench) {
             Task::Run(job) => run(shared, &job, &mut bench),
+            Task::CheckIndex(index) => check_index(shared, &*index),
             Task::Index(id) => {
                 if let Some(folder) = shared.analysis_folder(&id) {
                     match folder.read() {
@@ -67,6 +69,7 @@ pub(super) fn work(shared: &Shared) {
                         Err(error) => tracing::debug!(%id, error = chain(&error), "not indexed"),
                     }
                 }
+                lock(&shared.state).to_index.pop_front();
             }
             Task::Bury(ids) => ids.iter().for_each(|id| shared.bury(id)),
             Task::RestEngines => bench.analyzer = None,
@@ -76,32 +79,31 @@ pub(super) fn work(shared: &Shared) {
 }
 
 /// The documents are the truth: the index forgets what is not here and receives what it lacks.
-fn reconcile(shared: &Shared) {
-    let Some(index) = &shared.index else { return };
-    let indexed = match guarded(|| index.jobs()) {
-        Some(Ok(indexed)) => indexed,
-        Some(Err(error)) => {
+fn check_index(shared: &Shared, index: &dyn LibraryIndex) {
+    let check = lock(&shared.state).index_check;
+    let answer = guarded(|| index.jobs()).unwrap_or_else(|| Err(IndexError("it panicked".into())));
+    let indexed = match answer {
+        Ok(indexed) => indexed,
+        Err(error) => {
             tracing::warn!(error = chain(&error), "the index cannot be read");
+            lock(&shared.state).index_checked = check;
             return;
         }
-        None => return,
     };
-    let done: BTreeSet<JobId> = {
-        let state = lock(&shared.state);
-        let done = |id: &&JobId| state.jobs[*id].record.status() == JobStatus::Done;
-        state.jobs.keys().filter(done).cloned().collect()
-    };
+    let done: BTreeSet<JobId> = lock(&shared.state).finished().cloned().collect();
     for id in indexed.difference(&done) {
         // It may have been finished, and indexed, since `done` was made.
         if !shared.contains(id) {
             shared.forget(id);
         }
     }
-    let missing = done.difference(&indexed).cloned();
-    lock(&shared.state).to_index.extend(missing);
+    let mut state = lock(&shared.state);
+    state.to_index = done.difference(&indexed).cloned().collect();
+    state.index_checked = check;
 }
 
-/// Jobs come first, then what the index lacks, then the rest.
+/// What the index lacks comes first: each takes some milliseconds, and a job minutes. Then the
+/// jobs, then the rest.
 fn next(shared: &Shared, bench: &mut Bench) -> Task {
     // Files that were in use a moment ago probably still are.
     let mut waited = false;
@@ -114,6 +116,14 @@ fn next(shared: &Shared, bench: &mut Bench) -> Task {
             bench.version = state.equipment_version;
             return Task::RestEngines;
         }
+        if state.index_checked != state.index_check
+            && let Some(index) = &state.index
+        {
+            return Task::CheckIndex(Arc::clone(index));
+        }
+        if let Some(id) = state.to_index.front() {
+            return Task::Index(id.clone());
+        }
         if let Some(id) = state.queue.pop_front() {
             let job = Running {
                 id,
@@ -124,9 +134,6 @@ fn next(shared: &Shared, bench: &mut Bench) -> Task {
                 entry.record.start(&timestamp(OffsetDateTime::now_utc()));
             }
             return Task::Run(job);
-        }
-        if let Some(id) = state.to_index.pop_front() {
-            return Task::Index(id);
         }
         if waited && !state.to_bury.is_empty() {
             return Task::Bury(std::mem::take(&mut state.to_bury));

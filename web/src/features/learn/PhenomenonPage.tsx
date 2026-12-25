@@ -4,11 +4,11 @@
 
 import { ArrowLeft, BookOpen, Ear, Headphones, Info, Lightbulb } from "lucide-react";
 
-import { api } from "../../api";
 import { Explain } from "../../didactic/Explain";
 import { ipaTerm } from "../../didactic/glossary";
 import { paths } from "../../paths";
-import { phenomenonDescription, phenomenonLabel, phenomenonPractice, useReference } from "../../reference";
+import type { Phenomenon } from "../../bindings";
+import { isPhenomenon, phenomenonDescription, phenomenonLabel, phenomenonPractice, useReference } from "../../reference";
 import { useDocumentTitle } from "../../shell/useDocumentTitle";
 import {
   Card,
@@ -25,7 +25,7 @@ import {
 } from "../../ui";
 import { practiceHref } from "../practice/links";
 import { lessonFor } from "./content";
-import { capitalize, isPlayable, pickExamples, useLoad } from "./corpus";
+import { capitalize, pickExamples, useOccurrences } from "./corpus";
 import { ExampleList } from "./ExampleList";
 import { MouthDemo } from "./MouthDemo";
 
@@ -37,33 +37,35 @@ const REGISTER_MEANING = {
 
 export function PhenomenonPage({ name }: { name: string }) {
   const reference = useReference();
-  const known = name in reference.labels;
-  const label = known ? capitalize(phenomenonLabel(reference, name)) : name;
-  useDocumentTitle(known ? `${label} · Learn` : "Learn");
+  return isPhenomenon(reference, name) ? <PhenomenonLesson name={name} /> : <NoLesson />;
+}
 
-  const examples = useLoad(`learn-examples:${name}`, () =>
-    known ? api.corpusOccurrences({ phenomenon: name, limit: 200 }) : Promise.resolve({ phenomenon: null, word: null, total: 0, items: [] }),
+/** The name comes from the address, which may be anything. */
+function NoLesson() {
+  useDocumentTitle("Learn");
+  return (
+    <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
+      <EmptyState
+        icon={BookOpen}
+        title="There is no lesson with that name"
+        actions={<LinkButton href={paths.learn()}>See every change</LinkButton>}
+      >
+        The link may be out of date. Every change the analyzer can find is listed in Learn.
+      </EmptyState>
+    </div>
   );
+}
 
-  if (!known) {
-    return (
-      <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
-        <EmptyState
-          icon={BookOpen}
-          title="There is no lesson with that name"
-          actions={<LinkButton href={paths.learn()}>See every change</LinkButton>}
-        >
-          The link may be out of date. Every change the analyzer can find is listed in Learn.
-        </EmptyState>
-      </div>
-    );
-  }
+function PhenomenonLesson({ name }: { name: Phenomenon }) {
+  const reference = useReference();
+  const label = capitalize(phenomenonLabel(reference, name));
+  useDocumentTitle(`${label} · Learn`);
 
+  const examples = useOccurrences(`learn-examples:${name}`, { phenomenon: name, limit: 200 });
   const lesson = lessonFor(name);
   const practice = phenomenonPractice(reference, name);
   const description = phenomenonDescription(reference, name);
-  const picked = examples.status === "ready" ? pickExamples(examples.data.items) : [];
-  const playable = picked.filter(isPlayable);
+  const picked = examples.status === "ready" ? pickExamples(examples.data) : [];
 
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
@@ -165,8 +167,8 @@ export function PhenomenonPage({ name }: { name: string }) {
           </Notice>
         )}
         {examples.status === "ready" &&
-          (playable.length > 0 ? (
-            <ExampleList examples={playable} phenomenon={name} label={`Examples of ${label.toLowerCase()}`} />
+          (picked.length > 0 ? (
+            <ExampleList examples={picked} phenomenon={name} label={`Examples of ${label.toLowerCase()}`} />
           ) : (
             <EmptyState
               icon={Headphones}

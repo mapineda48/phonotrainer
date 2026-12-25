@@ -34,7 +34,7 @@ describe("useJobs", () => {
     expect(result.current.error).toBeNull();
   });
 
-  it("applies the events the server pushes", async () => {
+  it("applies the events that are pushed", async () => {
     tools = fakeJobsChannel([]);
     const { result } = renderHook(() => useJobs(), { wrapper: wrapper(tools.channel) });
     await waitFor(() => expect(result.current.loaded).toBe(true));

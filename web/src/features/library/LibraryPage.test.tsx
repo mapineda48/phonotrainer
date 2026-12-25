@@ -198,7 +198,7 @@ describe("LibraryPage", () => {
     };
     await open();
     await waitFor(() => expect(api.openReport).toHaveBeenCalledWith("a"));
-    vi.mocked(api.openReport).mockRejectedValue(new ApiError("The disk is full.", 0, "storage"));
+    vi.mocked(api.openReport).mockRejectedValue(new ApiError("The disk is full.", "storage"));
     await open();
     expect(await screen.findByText("The disk is full.")).toBeInTheDocument();
   });
@@ -214,7 +214,7 @@ describe("LibraryPage", () => {
   });
 
   it("says why it cannot run again", async () => {
-    vi.mocked(api.rerunJob).mockRejectedValue(new ApiError("The original video is gone.", 0, "source_gone"));
+    vi.mocked(api.rerunJob).mockRejectedValue(new ApiError("The original video is gone.", "source_gone"));
     renderPage(<LibraryPage />, { jobs: [failed] });
     await screen.findByRole("grid");
     await userEvent.click(screen.getByRole("button", { name: "Run again" }));

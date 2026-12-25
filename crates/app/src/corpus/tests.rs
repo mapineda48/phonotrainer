@@ -1,7 +1,11 @@
 use std::{
     fs,
-    path::PathBuf,
-    sync::{Arc, Barrier, mpsc},
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Barrier,
+        atomic::{AtomicU32, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -14,6 +18,13 @@ use tempfile::TempDir;
 use super::{database::set_aside, queries::*, *};
 use crate::test_support::{analysis, job, word};
 
+/// A corpus whose file is open already.
+fn open(path: &Path) -> Result<Corpus, CorpusError> {
+    let corpus = Corpus::new(path, || {});
+    corpus.stats()?;
+    Ok(corpus)
+}
+
 struct Library {
     folder: TempDir,
     corpus: Corpus,
@@ -22,7 +33,7 @@ struct Library {
 impl Library {
     fn new() -> Self {
         let folder = tempfile::tempdir().unwrap();
-        let corpus = Corpus::open(&folder.path().join("corpus.db")).unwrap();
+        let corpus = open(&folder.path().join("corpus.db")).unwrap();
         Self { folder, corpus }
     }
 
@@ -442,7 +453,7 @@ fn the_corpus_is_there_the_next_time() {
     library.index(1, &analysis("ep1.webm"));
     let Library { folder, corpus } = library;
     drop(corpus);
-    let corpus = Corpus::open(&folder.path().join("corpus.db")).unwrap();
+    let corpus = open(&folder.path().join("corpus.db")).unwrap();
     assert_eq!(corpus.stats().unwrap().words, 5);
     let files = fs::read_dir(folder.path()).unwrap();
     let names = files.map(|file| file.unwrap().file_name().into_string().unwrap());
@@ -452,7 +463,7 @@ fn the_corpus_is_there_the_next_time() {
 #[test]
 fn the_folder_is_created() {
     let folder = tempfile::tempdir().unwrap();
-    Corpus::open(&folder.path().join("a/b/corpus.db")).unwrap();
+    open(&folder.path().join("a/b/corpus.db")).unwrap();
 }
 
 /// What `open` must set aside, and what it must leave where the file was.
@@ -461,7 +472,7 @@ fn is_made_again(spoil: impl FnOnce(&std::path::Path)) {
     let path = folder.path().join("corpus.db");
     spoil(&path);
     let before = fs::read(&path).unwrap();
-    let corpus = Corpus::open(&path).unwrap();
+    let corpus = open(&path).unwrap();
     assert!(corpus.jobs().unwrap().is_empty());
     let analysis = analysis("ep1.webm");
     let place = AnalysisFolder::new(folder.path());
@@ -490,44 +501,78 @@ fn a_database_of_something_else_is_set_aside() {
 #[test]
 fn a_corpus_of_another_version_is_set_aside() {
     is_made_again(|path| {
-        drop(Corpus::open(path).unwrap());
+        drop(open(path).unwrap());
         let other = Connection::open(path).unwrap();
         other.pragma_update(None, "user_version", 99).unwrap();
         other.pragma_update(None, "journal_mode", "delete").unwrap();
     });
 }
 
-/// Reading the whole file to look for damage takes too long to do it every time.
-#[test]
-fn damage_found_while_in_use_is_repaired_the_next_time() {
+/// Overwrites everything but the first pages, which hold the schema.
+fn damage(path: &Path) -> Vec<u8> {
+    let mut contents = fs::read(path).unwrap();
+    let length = contents.len();
+    contents[length / 4..].fill(0xA5);
+    fs::write(path, &contents).unwrap();
+    contents
+}
+
+/// A corpus of twenty analyses, closed, and its file.
+fn twenty_analyses() -> (TempDir, PathBuf) {
     let library = Library::new();
     for number in 0..20 {
         library.index(number, &analysis("ep.webm"));
     }
-    let Library { folder, corpus } = library;
-    drop(corpus);
-    let path = folder.path().join("corpus.db");
-    let mut contents = fs::read(&path).unwrap();
-    // Everything but the first pages, which hold the schema.
-    let length = contents.len();
-    contents[length / 4..].fill(0xA5);
-    fs::write(&path, &contents).unwrap();
+    let path = library.file();
+    (library.folder, path)
+}
 
-    let corpus = Corpus::open(&path).unwrap();
+/// Reading the whole file to look for damage takes too long to do it every time.
+#[test]
+fn damage_found_while_in_use_has_the_file_made_again() {
+    let (folder, path) = twenty_analyses();
+    let contents = damage(&path);
+    let openings = Arc::new(AtomicU32::new(0));
+    let corpus = Corpus::new(&path, {
+        let openings = Arc::clone(&openings);
+        move || {
+            openings.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+    // Several at once, as a page asks: only one of them makes it again.
+    thread::scope(|threads| {
+        for _ in 0..4 {
+            threads.spawn(|| {
+                let found = corpus.occurrences(&OccurrenceQuery::default()).unwrap();
+                assert_eq!(found.total, 0);
+            });
+        }
+    });
+    assert_eq!(openings.load(Ordering::Relaxed), 2);
+    let old = folder.path().join("corpus.db.old");
+    assert_eq!(fs::read(old).unwrap(), contents);
+    let place = AnalysisFolder::new(folder.path());
+    corpus.index(&job(1), &place, &analysis("a.wav")).unwrap();
+    assert_eq!(corpus.stats().unwrap().analyses, 1);
+}
+
+#[test]
+fn a_file_damaged_again_and_again_is_an_error() {
+    let (_folder, path) = twenty_analyses();
+    damage(&path);
+    let damaged = fs::read(&path).unwrap();
+    let corpus = Corpus::new(&path, {
+        let path = path.clone();
+        // Before the query that had it made again has its answer.
+        move || {
+            let file = Connection::open(&path).unwrap();
+            let empty_log = "PRAGMA wal_checkpoint(TRUNCATE)";
+            file.query_row(empty_log, [], |_| Ok(())).unwrap();
+            fs::write(&path, &damaged).unwrap();
+        }
+    });
     let found = corpus.occurrences(&OccurrenceQuery::default());
     assert!(matches!(found, Err(CorpusError::Damaged(_))), "{found:?}");
-    drop(corpus);
-    let corpus = Corpus::open(&path).unwrap();
-    assert_eq!(corpus.stats().unwrap().analyses, 0);
-    assert_eq!(
-        fs::read(folder.path().join("corpus.db.old")).unwrap(),
-        contents
-    );
-    drop(corpus);
-    // Once is enough.
-    fs::remove_file(folder.path().join("corpus.db.old")).unwrap();
-    drop(Corpus::open(&path).unwrap());
-    assert!(!folder.path().join("corpus.db.old").exists());
 }
 
 #[test]
@@ -554,7 +599,7 @@ fn a_file_set_aside_takes_the_place_of_the_one_before() {
 fn a_log_without_its_database_is_not_read() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("corpus.db");
-    let corpus = Corpus::open(&path).unwrap();
+    let corpus = open(&path).unwrap();
     let place = AnalysisFolder::new(folder.path());
     corpus.index(&job(1), &place, &analysis("a.wav")).unwrap();
     let log = fs::read(folder.path().join("corpus.db-wal")).unwrap();
@@ -562,7 +607,7 @@ fn a_log_without_its_database_is_not_read() {
     drop(corpus);
     fs::remove_file(&path).unwrap();
     fs::write(folder.path().join("corpus.db-wal"), log).unwrap();
-    assert_eq!(Corpus::open(&path).unwrap().stats().unwrap().analyses, 0);
+    assert_eq!(open(&path).unwrap().stats().unwrap().analyses, 0);
 }
 
 #[test]
@@ -576,17 +621,17 @@ fn a_locked_corpus_is_an_error_and_stays() {
     other
         .execute_batch("PRAGMA locking_mode = exclusive; BEGIN EXCLUSIVE")
         .unwrap();
-    assert!(matches!(Corpus::open(&path), Err(CorpusError::Busy(_))));
+    assert!(matches!(open(&path), Err(CorpusError::Busy(_))));
     assert!(!folder.path().join("corpus.db.old").exists());
     drop(other);
-    assert_eq!(Corpus::open(&path).unwrap().stats().unwrap().words, 5);
+    assert_eq!(open(&path).unwrap().stats().unwrap().words, 5);
 }
 
 #[test]
 fn a_corpus_that_cannot_be_opened_is_an_error() {
     let folder = tempfile::tempdir().unwrap();
     let unavailable = |path: PathBuf| {
-        let error = Corpus::open(&path).unwrap_err();
+        let error = open(&path).unwrap_err();
         assert!(matches!(error, CorpusError::Unavailable(_)), "{error:?}");
     };
     // A folder with its name, and a file where its folder should be.
@@ -608,7 +653,7 @@ fn a_corpus_that_cannot_be_written_still_answers() {
         fs::set_permissions(&path, permissions).unwrap();
     };
     set_read_only(true);
-    let corpus = Corpus::open(&path);
+    let corpus = open(&path);
     set_read_only(false);
     let corpus = corpus.unwrap();
     assert_eq!(corpus.stats().unwrap().words, 5);

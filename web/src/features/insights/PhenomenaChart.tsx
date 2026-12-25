@@ -5,15 +5,16 @@
 import { Button as AriaButton } from "react-aria-components";
 
 import { Explain } from "../../didactic/Explain";
+import type { Phenomenon } from "../../bindings";
 import { phenomenonLabel, useReference } from "../../reference";
-import type { CorpusStats } from "../../types";
+import type { CorpusSummary } from "../../types";
 import { ChartFrame, cn, DataTable, familyFillClass, isFamilyKey, PhenomenonIcon } from "../../ui";
 import { count } from "./ReductionSection";
 
 interface Props {
-  phenomena: CorpusStats["phenomena"];
+  phenomena: CorpusSummary["phenomena"];
   selected: string | null;
-  onSelect: (phenomenon: string | null) => void;
+  onSelect: (phenomenon: Phenomenon | null) => void;
 }
 
 export function PhenomenaChart({ phenomena, selected, onSelect }: Props) {

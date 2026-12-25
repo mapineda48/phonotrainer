@@ -1,11 +1,11 @@
-/** What the comparison found, in the server's own words, grouped by whether the two
+/** What the comparison found, in the application's own words, grouped by whether the two
  *  recordings differ, are alike, or could not be measured. Icons name the topic (the
  *  ending, the peak…), never a verdict: there are no ticks, crosses or status colors. */
 
 import { CircleHelp, Flag, Mountain, MoveVertical, Pause, Timer, type LucideIcon } from "lucide-react";
 import { useId } from "react";
 
-import type { ObservationKey, TakeObservation } from "../../../../types";
+import type { ObservationKey, Observation } from "../../../../types";
 import { groupObservations } from "./recording";
 
 const TOPIC_ICON: Record<ObservationKey, LucideIcon> = {
@@ -16,7 +16,7 @@ const TOPIC_ICON: Record<ObservationKey, LucideIcon> = {
   pauses: Pause,
 };
 
-function Group({ title, items }: { title: string; items: TakeObservation[] }) {
+function Group({ title, items }: { title: string; items: Observation[] }) {
   const id = useId();
   if (items.length === 0) return null;
   return (
@@ -39,7 +39,7 @@ function Group({ title, items }: { title: string; items: TakeObservation[] }) {
   );
 }
 
-export function Observations({ observations }: { observations: TakeObservation[] }) {
+export function Observations({ observations }: { observations: Observation[] }) {
   const groups = groupObservations(observations);
   return (
     <div className="flex flex-col gap-3">
