@@ -2,10 +2,15 @@
 //!
 //! Each trait is implemented by one crate (`pt-asr`, `pt-onnx`, `pt-media`) and by the fakes the
 //! tests use. Calls block: the application runs them on threads of its own, one model at a time.
+//!
+//! [`PhoneLibrary`] is the exception: `pt-link` needs it, and the application implements it.
+
+pub mod phone_library;
 
 use std::path::{Path, PathBuf};
 
 use crate::{Audio, Emissions, Transcript, job::WhisperModel};
+pub use phone_library::PhoneLibrary;
 
 /// How a long call reports back, and how it learns it should stop.
 pub trait Monitor: Sync {

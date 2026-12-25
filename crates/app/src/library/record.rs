@@ -7,14 +7,14 @@ use std::path::{Path, PathBuf};
 
 use pt_domain::{
     Analysis,
-    job::{AnalysisOptions, JobId, JobStatus, Stage},
+    job::{AnalysisOptions, JobId, JobStatus, JobSummary, Stage},
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use super::{
     Request,
-    job::{FailureCode, JobSummary, Source},
+    job::{FailureCode, Source},
 };
 
 /// The folder, inside that of a job, of what it downloaded.

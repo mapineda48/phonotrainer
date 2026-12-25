@@ -2,8 +2,7 @@
 
 use std::path::PathBuf;
 
-use indexmap::IndexMap;
-use pt_domain::job::{AnalysisOptions, JobId, JobStatus, Progress, Stage};
+use pt_domain::job::{AnalysisOptions, JobId, JobStatus, JobSummary, Progress, Stage};
 use serde::{Deserialize, Serialize};
 
 /// One analysis of the library, or on its way there. It is a picture: the library gives a new one
@@ -80,18 +79,6 @@ impl JobState {
             Self::Cancelled { .. } => JobStatus::Cancelled,
         }
     }
-}
-
-/// What a list shows of an analysis without opening it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
-pub struct JobSummary {
-    pub segments: u32,
-    pub words: u32,
-    pub duration: Option<f64>,
-    /// By the key of the phenomenon, which may be one that only earlier versions had.
-    #[cfg_attr(feature = "typescript", ts(type = "Record<string, number>"))]
-    pub phenomena_counts: IndexMap<String, u32>,
 }
 
 /// Why a job failed. The names are kept in the records: add, never rename.

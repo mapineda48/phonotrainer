@@ -30,10 +30,11 @@ use time::OffsetDateTime;
 
 use crate::{index::LibraryIndex, store::AnalysisFolder};
 pub use equipment::{Analyze, Component, Equipment, Needs, NotReady};
-pub use job::{FailureCode, Job, JobState, JobSummary, Source};
+pub use job::{FailureCode, Job, JobState, Source};
+pub use pt_domain::job::{JobEvent, JobSummary};
 use record::Record;
 use shared::{Entry, Shared, State};
-pub use subscribers::{JobEvent, Subscription};
+pub use subscribers::Subscription;
 pub use workspace::{OpenError, accepts};
 use workspace::{Workspace, timestamp};
 

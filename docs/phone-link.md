@@ -647,17 +647,11 @@ src-tauri  joins them, holds the switches, shows the page
 - The link runs on its own Tokio runtime. Whatever it does, the window never waits for it, and it
   starts only if a phone is paired and a switch is on.
 
-What `PhoneLibrary` offers, in the words of the domain:
-
-```rust
-fn library_id(&self) -> LibraryId;
-fn jobs(&self) -> Vec<JobSummary>;                      // the listing; without artifacts it is the snapshot
-fn job(&self, id: &JobId) -> Option<JobDetail>;         // with artifacts: name, size, sha256, state
-fn open(&self, id: &JobId, name: ArtifactName) -> Result<ArtifactFile, LibraryError>;
-fn create(&self, request: PhoneRequest) -> Result<JobId, LibraryError>;   // idempotent
-fn cancel / delete / rerun (&self, id: &JobId, …) -> Result<…, LibraryError>;
-fn subscribe(&self) -> Receiver<JobChange>;             // Changed(JobId) | Deleted(JobId)
-```
+What `PhoneLibrary` offers is in `crates/domain/src/ports/phone_library.rs`, in the words of the domain:
+the listing and one job as a phone sees them, its files opened and never named by a path, what a phone may
+ask for with the ownership rules of the contract, and one error for each of the contract's codes. The link
+adds what is not the library's (section 11), the names of the wire, the limit of deletions per phone and
+the line of the log that says who deleted what.
 
 New dependencies, all compatible with GPL-3.0-or-later [24]: `rustls` 0.23.49, `tokio-rustls` 0.26.6,
 `hyper` 1.13.1, `hyper-util` 0.1.22, `rcgen` 0.14.12, `aws-lc-rs` 1.20.0, `x509-parser` 0.18.1,

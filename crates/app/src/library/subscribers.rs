@@ -10,16 +10,9 @@ use std::{
 };
 
 use indexmap::IndexMap;
-use pt_domain::job::JobId;
+use pt_domain::job::{JobEvent, JobId};
 
 use super::lock;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum JobEvent {
-    /// Created, or anything in it is different.
-    Changed(JobId),
-    Deleted(JobId),
-}
 
 #[derive(Debug, Default)]
 struct Mailbox {
