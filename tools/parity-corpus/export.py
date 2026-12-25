@@ -1,5 +1,5 @@
 """Export what the Python application answers about a corpus, its reviews and the comparison of a
-learner's take, for crates/app/tests/library to compare with.
+learner's take, for crates/app/tests/parity to compare with.
 
     cd <checkout of the legacy-python branch>
     PYTHONUTF8=1 <its python> -B <this repository>/tools/parity-corpus/export.py [<main checkout>/.local]
@@ -12,7 +12,7 @@ reads) and altered copies of them, and writes `.local/parity-corpus`:
 - `practice.json`: contours of spans, and takes compared with them.
 - `documents/`: the altered copies.
 
-The first two also over a few made-up documents, in `crates/app/tests/library/fixtures`: those are
+The first two also over a few made-up documents, in `crates/app/tests/parity/fixtures`: those are
 committed, so nothing recorded and no local path may go there. Without an argument it writes only
 those.
 """
@@ -36,7 +36,7 @@ from phonotrainer.server import create_app  # noqa: E402
 SEED = 20261224
 LOCAL = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
 TESTS = Path(__file__).resolve().parents[2] / "crates/app/tests"
-SYNTHETIC = TESTS / "library/fixtures"
+SYNTHETIC = TESTS / "parity/fixtures"
 PHENOMENA = sorted(report.PHENOMENON_LABEL)
 
 rng = random.Random(SEED)

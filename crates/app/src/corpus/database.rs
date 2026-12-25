@@ -19,8 +19,8 @@ const SCHEMA_VERSION: i32 = 1;
 const SCHEMA: &str = include_str!("schema.sql");
 
 /// Ends the name of an empty file that says the corpus was found damaged while in use. Looking for
-/// damage every time it is opened would read the whole file: 60 ms for a thousand short clips,
-/// against 2 ms without it.
+/// damage every time it is opened would read the whole file: more than a second for a thousand
+/// clips of a few minutes, against the 2 ms that opening takes.
 const DAMAGED: &str = ".damaged";
 
 /// Connections kept open between queries. More are opened when more are needed at once.

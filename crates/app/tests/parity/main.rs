@@ -33,7 +33,7 @@ struct Export {
 
 impl Export {
     fn synthetic() -> Self {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/library/fixtures");
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/parity/fixtures");
         Self {
             root: folder.clone(),
             folder,

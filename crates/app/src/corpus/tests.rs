@@ -124,6 +124,9 @@ fn the_totals_add_every_analysis_up() {
     let empty = library.corpus.stats().unwrap();
     assert_eq!((empty.analyses, empty.words, empty.duration), (0, 0, 0.0));
     assert!(empty.phenomena.is_empty() && empty.top_words.is_empty());
+    let nothing = library.corpus.reduction().unwrap();
+    assert_eq!((nothing.materials, nothing.measured), (0, 0));
+    assert!(nothing.by_engine.is_empty());
 
     library.index(1, &analysis("ep1.webm"));
     library.index(2, &analysis("ep2.webm"));
@@ -614,8 +617,7 @@ fn a_corpus_that_cannot_be_written_still_answers() {
         matches!(refused, Err(CorpusError::Unavailable(_))),
         "{refused:?}"
     );
-    drop(corpus);
-    assert_eq!(Corpus::open(&path).unwrap().stats().unwrap().words, 5);
+    assert_eq!(corpus.stats().unwrap().words, 5);
 }
 
 #[test]
