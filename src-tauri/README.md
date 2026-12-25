@@ -26,6 +26,7 @@ on Windows, next to the web view's own `EBWebView`.
 | | |
 |---|---|
 | `library/` | The analyses, unless Settings names another folder. Its layout is in `crates/app/src/library/workspace.rs` |
+| `corpus/` | An index of each library that was opened, `<id of the library>.sqlite`. Only a copy: one that is gone or damaged is made again from the analyses |
 | `components/` | The tools and models that were installed from Settings |
 | `logs/` | A file per day, a week of them. Settings opens the folder |
 | `settings.json` | What Rust has to know before there is a page: the folder of the library |
@@ -41,11 +42,18 @@ window or a library; `-- install` downloads what is missing.
 
 | From the interface | In Rust | |
 |---|---|---|
-| `api.*` in `web/src/api.ts` | `src/commands.rs` | answers `Result<T, CommandError>`; the error becomes an `ApiError` with its `code` |
+| `api.*` in `web/src/api.ts` | `src/commands.rs`, `src/commands/` | answers `Result<T, CommandError>`; the error becomes an `ApiError` with its `code` |
 | `web/src/jobs/desktop.ts` | `src/events.rs` | the event `jobs` carries the list and then each change |
 | `web/src/hooks/useDesktop.ts` | `src/events.rs` | `library` and `components`, complete each time |
 | `web/src/desktop/PickedFile.tsx` | `src/window.rs`, `src/picked.rs` | `drop`: files over the window and dropped on it |
 | `api.audioUrl`, `api.videoUrl` | `src/media/` | the `media` protocol: `<job id>/<track>`, in ranges |
+
+While a library is being indexed, `corpus_stats` says how many analyses are `pending`, and the pages
+that study the corpus wait or read it again.
+
+A recording of the learner never touches the disk. The page decodes it to samples of one channel at
+16 kHz, which are the body of `compare_take` (32-bit floats, little-endian); what it is a take of goes
+as JSON in the header `take`.
 
 The sound of the player is always the WAV that was analyzed, never the original: the times of an
 MP3 drift. The original is served only when it has a picture.
@@ -69,6 +77,8 @@ UPDATE_BINDINGS=1 cargo test -p phonotrainer-desktop bindings
   events: no shell, file system or window control.
 - It never sees a path it could use. The user chooses files in a dialog that Rust opens, or drops
   them on the window; the page gets a name and a handle, and gives the handle back.
+- It may use the microphone, which it opens only while the learner records, and nothing else that a
+  web view asks permission for (`src/window.rs`). The question of the web view is not shown.
 - The window never leaves the interface; an `https` link opens in the browser.
 - The developer tools exist in debug builds only.
 
@@ -84,6 +94,10 @@ cd web && npm run tauri build -- --no-bundle --features probe && cd ..
 # A round through the library: add, watch, play, cancel, delete, close, come back, crash.
 # It needs the recordings of tools/parity.
 node src-tauri/probe/library.mjs --parity .local/parity --clips .local/clips --out .local/library
+
+# Insights, Learn, a practice session, a review saved and opened again, and takes compared with the
+# clip, through a microphone that plays a file. It needs the same recordings.
+node src-tauri/probe/study.mjs --parity .local/parity --clips .local/clips --out .local/study
 
 node src-tauri/probe/make-media.mjs .local/shell/media     # once: an hour of each format
 node src-tauri/probe/media.mjs --media .local/shell/media --out .local/shell   # playback and seeking

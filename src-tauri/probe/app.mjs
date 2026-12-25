@@ -33,8 +33,8 @@ export function options(extra = {}) {
 }
 
 /** `again` keeps the profile and the data of the last run, as when the user comes back. `env` is
- *  what src/probe/mod.rs reads. */
-export async function launch({ exe, media, out, port, cap, bypassCsp = false, again = false, env = {} }) {
+ *  what src/probe/mod.rs reads, and `flags` are Chromium's. */
+export async function launch({ exe, media, out, port, cap, bypassCsp = false, again = false, env = {}, flags = [] }) {
   // A profile of its own: the settings of whoever runs this stay as they are.
   const profile = path.resolve(out, "webview");
   const data = path.resolve(out, "data");
@@ -43,8 +43,12 @@ export async function launch({ exe, media, out, port, cap, bypassCsp = false, ag
     env: {
       ...process.env,
       WEBVIEW2_USER_DATA_FOLDER: profile,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
-        `--remote-debugging-port=${port} --disable-backgrounding-occluded-windows --disable-renderer-backgrounding`,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: [
+        `--remote-debugging-port=${port}`,
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
+        ...flags,
+      ].join(" "),
       PHONOTRAINER_PROBE_DATA: data,
       ...(media ? { PHONOTRAINER_PROBE_MEDIA: path.resolve(media) } : {}),
       RUST_LOG: "phonotrainer_desktop=debug",
@@ -204,6 +208,9 @@ async function connect(url, { bypassCsp }) {
     see: (text) => waitUntil(`“${text}”`, () => evaluate((t) => document.body.innerText.includes(t), text)),
     notSee: (text) => waitUntil(`no “${text}”`, () => evaluate((t) => !document.body.innerText.includes(t), text)),
     waitUntil,
+    /** The page as in a window of this size. */
+    size: (width, height) =>
+      send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }),
     async screenshot(file) {
       const { data } = await send("Page.captureScreenshot", { format: "png" });
       writeFileSync(file, Buffer.from(data, "base64"));
