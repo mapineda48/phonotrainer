@@ -9,11 +9,10 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use data_encoding::BASE32_NOPAD;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    identity::Pin,
+    identity::{Pin, id},
     secrets::{NoRandomness, Secret, SecretError, SecretStore, random},
 };
 
@@ -64,7 +63,8 @@ pub struct DeviceId(String);
 
 impl DeviceId {
     fn random() -> Result<Self, NoRandomness> {
-        Ok(Self(id("dev", &random()?)))
+        let bytes: [u8; 16] = random()?;
+        Ok(Self(id("dev", &bytes)))
     }
 
     pub fn as_str(&self) -> &str {
@@ -75,11 +75,6 @@ impl DeviceId {
     pub(crate) fn short(&self) -> &str {
         self.0.get(..12).unwrap_or(&self.0)
     }
-}
-
-/// The identifiers that `android/docs/server-contract.md`, 6.1, defines.
-pub(crate) fn id(prefix: &str, bytes: &[u8; 16]) -> String {
-    format!("{prefix}_{}", BASE32_NOPAD.encode(bytes).to_lowercase())
 }
 
 /// Dates are seconds since 1970, UTC.
@@ -359,7 +354,7 @@ fn is_in_use(error: &io::Error) -> bool {
 mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    use data_encoding::{BASE64, BASE64URL_NOPAD, HEXLOWER, HEXUPPER};
+    use data_encoding::{BASE32_NOPAD, BASE64, BASE64URL_NOPAD, HEXLOWER, HEXUPPER};
 
     use super::*;
     use crate::memory_secrets::MemorySecrets;

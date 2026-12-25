@@ -3,7 +3,7 @@
 use std::{fmt, sync::Arc};
 
 use aws_lc_rs::digest;
-use data_encoding::HEXLOWER;
+use data_encoding::{BASE32_NOPAD, HEXLOWER};
 use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair, PKCS_ECDSA_P256_SHA256};
 use rustls::{
     crypto::aws_lc_rs::sign::any_ecdsa_type,
@@ -72,6 +72,11 @@ pub(crate) fn sha256(parts: &[&[u8]]) -> [u8; 32] {
     hash
 }
 
+/// The form of the identifiers in `android/docs/server-contract.md`, 6.1, for 16 bytes.
+pub(crate) fn id(prefix: &str, bytes: &[u8]) -> String {
+    format!("{prefix}_{}", BASE32_NOPAD.encode(bytes).to_lowercase())
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum IdentityError {
     #[error("the key of this computer cannot be kept")]
@@ -133,6 +138,11 @@ impl Identity {
         self.pin
     }
 
+    /// Whoever has another key is another computer, so its name comes from the key.
+    pub fn computer_id(&self) -> String {
+        id("srv", &self.pin.0[..16])
+    }
+
     pub(crate) fn certified(&self) -> Arc<CertifiedKey> {
         Arc::clone(&self.certified)
     }
@@ -153,6 +163,10 @@ mod tests {
         assert_eq!(first.pin(), second.pin());
         let other = Identity::load_or_create(&MemorySecrets::default()).unwrap();
         assert_ne!(first.pin(), other.pin());
+        assert_eq!(first.computer_id(), second.computer_id());
+        assert_ne!(first.computer_id(), other.computer_id());
+        assert!(first.computer_id().starts_with("srv_"));
+        assert_eq!(first.computer_id().len(), 30);
     }
 
     #[test]
