@@ -272,3 +272,37 @@ internal data class ChannelFrameDto(
   val job: JobDto? = null,
   val id: String? = null,
 )
+
+// --- The link of docs/phone-link.md: hello (3.3) and pairing (4.2) ------------------------------------------------
+
+@Serializable
+internal data class LinkHelloDto(
+  val protocol: Int? = null,
+  @SerialName("api_version") val apiVersion: Int? = null,
+  @SerialName("computer_id") val computerId: String? = null,
+  @SerialName("library_id") val libraryId: String? = null,
+  @SerialName("device_id") val deviceId: String? = null,
+  val name: String? = null,
+  val transport: String? = null,
+  val capabilities: CapabilitiesDto? = null,
+)
+
+// Bytes are unpadded base64url. The requests have no defaults: a field equal to its default would not be sent.
+
+@Serializable
+internal data class PairStartDto(val protocol: Int, val seal: String)
+
+@Serializable
+internal data class PairChallengeDto(val nonce: String? = null, val proof: String? = null)
+
+@Serializable
+internal data class PairFinishDto(val nonce: String, val proof: String, val name: String)
+
+@Serializable
+internal data class LinkGrantDto(
+  @SerialName("device_id") val deviceId: String? = null,
+  @SerialName("computer_id") val computerId: String? = null,
+  @SerialName("library_id") val libraryId: String? = null,
+  val name: String? = null,
+  @SerialName("discovery_key") val discoveryKey: String? = null,
+)

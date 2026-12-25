@@ -64,8 +64,8 @@ cannot kill your build).
 ## 5. Tests
 
 - **Pyramid** (architecture 21): pure logic in JVM modules; Android units and every screen state as Robolectric tests
-  in the owning module; core instrumented tests only in `:core:player`, `:core:requests` and `:core:sync`; end-to-end
-  tests in `:app`; the black-box `qa` smoke in `:qasmoke`.
+  in the owning module; core instrumented tests only in `:core:network`, `:core:player`, `:core:requests` and
+  `:core:sync`; end-to-end tests in `:app`; the black-box `qa` smoke in `:qasmoke`.
 - **End-to-end tests** use the one global set of test seams in `app/src/androidTest/.../e2e/di/` (integrator-owned):
   repositories stay real. Do not add a `@TestInstallIn` module; a test that truly needs a fake repository uses a
   per-class `@UninstallModules` plus `@BindValue` and says why. Seed through `e2e/support/TestSeeder`, move time with

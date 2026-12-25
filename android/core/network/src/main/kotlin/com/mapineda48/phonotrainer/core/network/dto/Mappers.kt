@@ -27,11 +27,16 @@ import com.mapineda48.phonotrainer.core.domain.model.remote.SeparationNote
 import com.mapineda48.phonotrainer.core.domain.model.remote.SourceKind
 import com.mapineda48.phonotrainer.core.domain.model.remote.Stage
 import com.mapineda48.phonotrainer.core.domain.model.remote.VideoFacts
+import com.mapineda48.phonotrainer.core.network.api.LinkGrant
+import com.mapineda48.phonotrainer.core.network.api.LinkHello
+import com.mapineda48.phonotrainer.core.network.api.PairingChallenge
+import com.mapineda48.phonotrainer.core.network.api.TransportKind
 import com.mapineda48.phonotrainer.core.network.api.UploadState
 import com.mapineda48.phonotrainer.core.network.http.MalformedAnswerException
 import java.time.DateTimeException
 import java.time.Instant
 import java.time.OffsetDateTime
+import java.util.Base64
 import java.util.Locale
 
 // Validation before mapping (architecture 5.4, security review M-3): a value the computer reports reaches the domain
@@ -141,21 +146,63 @@ internal fun HealthDto.toHealth(): ComputerHealth {
     analyzing = (queue.analyzing ?: malformed("health.queue.analyzing")).coerceAtLeast(0),
     inLine = (queue.inLine ?: malformed("health.queue.in_line")).coerceAtLeast(0),
     lowOnSpace = lowOnSpace ?: false,
-    capabilities = Capabilities(
-      linkDownloads = caps.linkDownloads ?: false,
-      downloaderVersion = caps.downloader?.version,
-      dialogueSeparation = caps.dialogueSeparation ?: false,
-      renditions = caps.renditions ?: false,
-      phoneVideo = caps.phoneVideo ?: false,
-      resumableUploads = caps.resumableUploads ?: false,
-      recordCompare = caps.recordCompare ?: false,
-      maxUploadBytes = nonNegative(caps.maxUploadBytes, "capabilities.max_upload_bytes"),
-      maxChunkBytes = nonNegative(caps.maxChunkBytes, "capabilities.max_chunk_bytes"),
-      maxLinkDurationS = nonNegative(caps.maxLinkDurationS, "capabilities.max_link_duration_s"),
-      freeBytes = nonNegative(caps.freeBytes, "capabilities.free_bytes"),
-    ),
+    capabilities = caps.toCapabilities(),
   )
 }
+
+private fun CapabilitiesDto.toCapabilities() = Capabilities(
+  linkDownloads = linkDownloads ?: false,
+  downloaderVersion = downloader?.version,
+  dialogueSeparation = dialogueSeparation ?: false,
+  renditions = renditions ?: false,
+  phoneVideo = phoneVideo ?: false,
+  resumableUploads = resumableUploads ?: false,
+  recordCompare = recordCompare ?: false,
+  maxUploadBytes = nonNegative(maxUploadBytes, "capabilities.max_upload_bytes"),
+  maxChunkBytes = nonNegative(maxChunkBytes, "capabilities.max_chunk_bytes"),
+  maxLinkDurationS = nonNegative(maxLinkDurationS, "capabilities.max_link_duration_s"),
+  freeBytes = nonNegative(freeBytes, "capabilities.free_bytes"),
+)
+
+// --- the link: hello and pairing (docs/phone-link.md 3.3, 4.2) ----------------------------------------------------
+
+internal fun LinkHelloDto.toHello() = LinkHello(
+  apiVersion = apiVersion ?: malformed("hello.api_version"),
+  computerId = serverIdOf(computerId ?: malformed("hello.computer_id")),
+  libraryId = libraryIdOf(libraryId ?: malformed("hello.library_id")),
+  deviceId = deviceIdOf(deviceId ?: malformed("hello.device_id")),
+  name = name ?: malformed("hello.name"),
+  transport = TransportKind.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == transport },
+  capabilities = (capabilities ?: malformed("hello.capabilities")).toCapabilities(),
+)
+
+internal fun PairChallengeDto.toChallenge() = PairingChallenge(
+  nonce = bytesOf(nonce, NONCE_BYTES, "pair.nonce"),
+  proof = bytesOf(proof, MAC_BYTES, "pair.proof"),
+)
+
+internal fun LinkGrantDto.toGrant() = LinkGrant(
+  deviceId = deviceIdOf(deviceId ?: malformed("pair.device_id")),
+  computerId = serverIdOf(computerId ?: malformed("pair.computer_id")),
+  libraryId = libraryIdOf(libraryId ?: malformed("pair.library_id")),
+  name = name ?: malformed("pair.name"),
+  discoveryKey = bytesOf(discoveryKey, MAC_BYTES, "pair.discovery_key"),
+)
+
+/** Bytes as the link writes them in JSON: base64url without padding. */
+internal fun textOf(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+
+private fun bytesOf(text: String?, size: Int, what: String): ByteArray {
+  val bytes = try {
+    Base64.getUrlDecoder().decode(text ?: malformed(what))
+  } catch (_: IllegalArgumentException) {
+    malformed(what)
+  }
+  return if (bytes.size == size) bytes else malformed(what)
+}
+
+private const val NONCE_BYTES = 16
+private const val MAC_BYTES = 32
 
 // --- listing and jobs -----------------------------------------------------------------------------------------------
 

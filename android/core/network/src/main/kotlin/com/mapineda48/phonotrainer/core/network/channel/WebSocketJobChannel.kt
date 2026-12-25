@@ -37,6 +37,17 @@ import okhttp3.WebSocketListener
  */
 internal class ChannelLostException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
+/** The event in one message of the channel, or null when this app has no use for it; [skipped] hears of a bad one. */
+internal fun channelEventOf(text: String, skipped: (String) -> Unit): ChannelEvent? = try {
+  ComputerJson.decodeFromString(ChannelFrameDto.serializer(), text).toEvent()
+} catch (e: IOException) {
+  skipped("it failed validation: ${e.message}")
+  null
+} catch (e: IllegalArgumentException) {
+  skipped("it is not JSON: ${e.javaClass.simpleName}")
+  null
+}
+
 /**
  * The job channel of architecture 5.5 and server-contract 7: `ws://<current address>/api/phone/events` with a signed
  * upgrade, on the channel profile (OkHttp pings every 7 s, so a missing pong fails it within 14 s). The flow emits
@@ -82,15 +93,7 @@ internal class WebSocketJobChannel @Inject constructor(
     }
     val listener = object : WebSocketListener() {
       override fun onMessage(webSocket: WebSocket, text: String) {
-        val event = try {
-          ComputerJson.decodeFromString(ChannelFrameDto.serializer(), text).toEvent()
-        } catch (e: IOException) {
-          log.d { "channel: skipped a frame that failed validation (${e.message})" }
-          null
-        } catch (e: IllegalArgumentException) {
-          log.d { "channel: skipped a frame that is not JSON (${e.javaClass.simpleName})" }
-          null
-        }
+        val event = channelEventOf(text) { why -> log.d { "channel: skipped a frame ($why)" } }
         if (event == null) return
         val chars = text.length.toLong()
         if (pending.addAndGet(chars) > MAX_PENDING_CHARS || trySend(Pending(event, chars)).isFailure) {

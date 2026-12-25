@@ -10,6 +10,7 @@ import com.mapineda48.phonotrainer.core.network.http.ComputerHttp
 import com.mapineda48.phonotrainer.core.network.http.Failures
 import com.mapineda48.phonotrainer.core.network.http.Profile
 import com.mapineda48.phonotrainer.core.network.http.Routes
+import com.mapineda48.phonotrainer.core.network.http.await
 import com.mapineda48.phonotrainer.core.network.peers.ComputerPeers
 import java.io.File
 import java.io.IOException
@@ -17,16 +18,11 @@ import java.io.RandomAccessFile
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import okhttp3.Call
-import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
@@ -187,21 +183,6 @@ internal class HttpArtifactTransfer @Inject constructor(
 
   private fun emptyPart(target: File) {
     if (target.exists()) RandomAccessFile(target, "rw").use { it.setLength(0) }
-  }
-
-  private suspend fun Call.await(): Response = suspendCancellableCoroutine { continuation ->
-    continuation.invokeOnCancellation { cancel() }
-    enqueue(
-      object : Callback {
-        override fun onResponse(call: Call, response: Response) {
-          continuation.resume(response) { _, value, _ -> value.close() }
-        }
-
-        override fun onFailure(call: Call, e: IOException) {
-          continuation.resumeWithException(e)
-        }
-      },
-    )
   }
 
   private companion object {
