@@ -1,13 +1,13 @@
 # The phone link
 
-How the Android client talks to the desktop application. This is a design and a work plan: none of
-it is built.
+How the Android client talks to the desktop application. This is a design and a work plan. Built so far:
+the computer's side but for its page in the window (D1 to D5, D7), and on the phone the session, the
+door and pairing with a typed code (A1, most of A2, A4 and A5).
 
 Every fact about a price, a limit or a version was read on 2026-12-24 and carries a number that
 points to [Sources](#14-sources). What could not be confirmed is in
-[section 13](#13-what-could-not-be-verified). No phone was connected while writing this, so nothing
-here claims that something works on a phone: [section 5.3](#53-the-first-experiment) lists what to
-try on the real one.
+[section 13](#13-what-could-not-be-verified). It was written without a phone: what a real one
+has shown since is in [section 5.3](#53-the-first-experiment), with what is left to try.
 
 ## 1. Recommendation
 
@@ -439,6 +439,18 @@ Rust program that dials it. Everything on Windows 11 with **USB debugging off**,
 | 9 | "Default USB configuration" = tethering | Whether One UI has it and respects it | Whether 5.2's shortcut exists |
 | 10 | A key from the Keystore in the TLS handshake | Whether rustls accepts the certificate that Android generates | A1: the pin and the certificate rules |
 | 11 | Accessory mode: only list what Windows shows for the device, with debugging off and on. **Install and replace nothing** | Which identities and drivers appear | Whether to reopen the accessory option |
+
+**Seen on 2026-12-25**, on a Samsung with Android 17 and Windows 11, **with debugging on**, so the rows are
+still to be done as written:
+
+- Row 2 passes with the application on screen: TCP and UDP. Row 10 passes, with the key in the phone's
+  trusted environment.
+- Row 6, with 100 MB: 41 MB/s from the phone, 35 MB/s to it.
+- Row 1: RNDIS, with Windows' own driver and no question. **The first activation ever failed**: the driver
+  was installed and the adapter disappeared a second later. Turning tethering off and on again fixed it.
+- Row 4: Windows sends its internet through the phone while tethering is on, with its Wi-Fi connected.
+- Not in the table: with a weak Wi-Fi, Android had made mobile data the default network, and the
+  answers to probes that came over Wi-Fi left by there. See 6.4.
 
 **Decision**: 2 and 10 must pass. If 2 fails, there is no USB transport this way, and the order
 becomes Wi-Fi first while the owner decides about the accessory driver. If 6 gives less than the

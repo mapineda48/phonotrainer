@@ -9,7 +9,6 @@ import com.mapineda48.phonotrainer.core.connectivity.platform.MobileData
 import com.mapineda48.phonotrainer.core.connectivity.platform.UsbTethering
 import com.mapineda48.phonotrainer.core.connectivity.platform.WifiBroadcastLocks
 import com.mapineda48.phonotrainer.core.domain.api.PhoneDoor
-import com.mapineda48.phonotrainer.core.network.api.IncomingCalls
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -17,13 +16,10 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineDispatcher
 
-/** The phone's door and what the platform puts behind it. */
+/** What the platform puts behind the phone's door, which `ConnectivitySeamsModule` binds: the end-to-end tests replace it. */
 @Module
 @InstallIn(SingletonComponent::class)
 internal interface DoorModule {
-  @Binds
-  fun incomingCalls(impl: PhoneDoorway): IncomingCalls
-
   @Binds
   fun phoneDoor(impl: PhoneDoorStatus): PhoneDoor
 

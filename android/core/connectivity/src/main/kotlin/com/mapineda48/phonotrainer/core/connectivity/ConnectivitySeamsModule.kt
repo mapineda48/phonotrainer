@@ -1,7 +1,7 @@
 package com.mapineda48.phonotrainer.core.connectivity
 
 import com.mapineda48.phonotrainer.core.connectivity.discovery.UdpDiscoveryTransport
-import com.mapineda48.phonotrainer.core.connectivity.pairing.ClosedDoor
+import com.mapineda48.phonotrainer.core.connectivity.door.PhoneDoorway
 import com.mapineda48.phonotrainer.core.connectivity.platform.AndroidNetworkMonitor
 import com.mapineda48.phonotrainer.core.domain.spi.DiscoveryTransport
 import com.mapineda48.phonotrainer.core.domain.spi.NetworkMonitor
@@ -27,5 +27,5 @@ interface ConnectivitySeamsModule {
   fun discoveryTransport(impl: UdpDiscoveryTransport): DiscoveryTransport
 
   @Binds
-  fun incomingCalls(impl: ClosedDoor): IncomingCalls
+  fun incomingCalls(impl: PhoneDoorway): IncomingCalls
 }

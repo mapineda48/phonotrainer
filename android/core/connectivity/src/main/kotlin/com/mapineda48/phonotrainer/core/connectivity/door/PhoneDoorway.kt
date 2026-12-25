@@ -57,9 +57,11 @@ import kotlinx.coroutines.withContext
  * On each network one socket hears the probes. No port waits for connections until a probe has been answered, and then
  * it does for as long as that answer lasts, for that key and that address. Two computers, or a pairing and a session of
  * the same computer, therefore never get mixed up, and whoever looks for open ports finds none.
+ *
+ * Public only for `ConnectivitySeamsModule`, which has to be: nobody else makes one.
  */
 @Singleton
-internal class PhoneDoorway(
+class PhoneDoorway internal constructor(
   private val monitor: NetworkMonitor,
   private val tethering: UsbTethering,
   private val sockets: DoorSockets,
@@ -71,7 +73,7 @@ internal class PhoneDoorway(
   private val log: PhonoLog,
 ) : IncomingCalls {
   @Inject
-  constructor(
+  internal constructor(
     monitor: NetworkMonitor,
     tethering: UsbTethering,
     sockets: DoorSockets,
@@ -93,7 +95,7 @@ internal class PhoneDoorway(
   private var doors: Job? = null
 
   /** The networks where the phone is listening now. */
-  val open: StateFlow<Set<DoorNetwork>> = openNetworks.asStateFlow()
+  internal val open: StateFlow<Set<DoorNetwork>> = openNetworks.asStateFlow()
 
   override fun listen(keys: List<ProbeKey>): Flow<IncomingCall> = flow {
     val guest = Guest(keys)
