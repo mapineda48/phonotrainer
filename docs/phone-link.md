@@ -404,6 +404,15 @@ USB network device is started and that it has no adapter, so after 10 s the wind
 do that. Only a device that declares one of the network protocols of USB itself (RNDIS, or CDC with
 Ethernet or NCM) counts. On Linux this is not looked for.
 
+**When Windows sees nothing.** Samsung blocks USB data, by default, when the cable goes in after a restart
+or after the phone has been locked for an hour, and says "unlock your phone and reconnect the USB
+device" [39]. For the computer that is the same as no phone. So what the window says while it sees none
+is: unlock the phone, take the cable out and put it in again. We never ask to turn that protection off.
+
+**The switch next to it is another one.** The same settings page has the Wi-Fi hotspot, which turns the
+phone's Wi-Fi off and spends mobile data. The texts name "USB tethering" and say that it is not the
+hotspot.
+
 Why the computer dials: a new adapter is an unknown network to Windows, whose firewall blocks what
 comes in and lets out what goes out [4]. Dialing needs no rule, no prompt and no administrator.
 
@@ -418,7 +427,7 @@ connection. We cannot change the computer's routes without being administrator. 
 - The phone shows a notice when a USB session is open and its own connection is mobile data: "This
   computer may be using your mobile data. Turn on Wi-Fi, or turn mobile data off."
 - The computer shows one when its default route goes through that adapter.
-- If the experiment shows that tethering works with mobile data off, the first-use screen says so.
+- Tethering works with mobile data off, and the first-use screen says so.
 
 ### 5.3 The first experiment
 
@@ -440,23 +449,26 @@ Rust program that dials it. Everything on Windows 11 with **USB debugging off**,
 | 10 | A key from the Keystore in the TLS handshake | Whether rustls accepts the certificate that Android generates | A1: the pin and the certificate rules |
 | 11 | Accessory mode: only list what Windows shows for the device, with debugging off and on. **Install and replace nothing** | Which identities and drivers appear | Whether to reopen the accessory option |
 
-**Seen on 2026-12-25**, on a Samsung with Android 17 and Windows 11, **with debugging on**, so the rows are
-still to be done as written:
+**Seen on 2026-12-27**, on a Samsung with Android 17 and Windows 11, with debugging off, and before that
+on 2026-12-25 with it on:
 
-- Row 2 passes with the application on screen: TCP and UDP. Row 10 passes, with the key in the phone's
-  trusted environment.
-- Row 6, with 100 MB: 41 MB/s from the phone, 35 MB/s to it.
-- Row 1: RNDIS, with Windows' own driver and no question. **The first activation ever failed**: the driver
-  was installed and the adapter disappeared a second later. Turning tethering off and on again fixed it.
-- Row 4: Windows sends its internet through the phone while tethering is on, with its Wi-Fi connected.
-- Not in the table: with a weak Wi-Fi, Android had made mobile data the default network, and the
-  answers to probes that came over Wi-Fi left by there. See 6.4.
+| # | Result |
+|---|---|
+| 1 | RNDIS, with Windows' own driver and no question; an address after 4 to 5 s. **The first activation of each USB identity fails**, and the phone has one with debugging and another without: the driver is installed and the adapter disappears a second later. Off and on again fixes it (5.2) |
+| 2 | **Passes**, TCP and UDP, on screen and behind with a foreground service. Behind without one, nothing: 0 of 29. During a scheduled task, nothing either: 0 of 19 (6.4) |
+| 3 | `usb0` and the same address in two connections. An application can tell it is USB |
+| 4 | With the computer on Wi-Fi it varies: its internet went through the phone one day and through the Wi-Fi the other, by the metric Windows gave the adapter. Without another network, through the phone. On cable: not tried |
+| 5 | Without mobile data or Wi-Fi on the phone it can be turned on, and the link works. Airplane mode and no SIM: not tried |
+| 6 | 500 MB each way: 42 MB/s from the phone, 35 MB/s to it, at USB 2 speed. The battery did not go down |
+| 7 | The computer notices in 7.5 to 10 s, and so does the phone. **Tethering is off after connecting again** |
+| 8 | Locking the phone with the link made changes nothing: 35 of 35, same speed. **Connecting it already locked, Windows sees no device at all** until it is unlocked (5.2). Tethering starts with Auto Blocker on; data with it on was not tried |
+| 9 | The option exists. Whether it is respected: not seen yet |
+| 10 | **Passes**, with the key in the phone's trusted environment |
+| 11 | Nothing of the accessory mode appears, with debugging off or on |
 
-**Decision**: 2 and 10 must pass. If 2 fails, there is no USB transport this way, and the order
-becomes Wi-Fi first while the owner decides about the accessory driver. If 6 gives less than the
-owner's Wi-Fi, USB remains as the way that works without a network. If 7 shows that tethering must be
-turned on each time (Android's source suggests so: the USB function ends when the cable
-does [19]), the screens say it plainly.
+**Decision**: 2 and 10 had to pass, and they do: USB is the main way, by tethering. Because of 7 the
+screens say plainly that tethering has to be turned on each time (the USB function ends when the
+cable does [19]). Because of 2, synchronizing over USB begins with the application on screen (6.4).
 
 ### 5.4 Confirming on the phone: once per computer
 
@@ -553,6 +565,12 @@ chose the same.
 
 - It listens only while it has a paired computer, that transport is on, and either the application is
   on screen or one of its synchronization tasks is running. A background task listens for 20 s.
+- **Over USB a scheduled task is not enough.** On the real phone nothing arrived while one was running,
+  and Android starts the ones that ask for a network without a data cap only on Wi-Fi: tethering gives
+  the phone no network. A foreground service does work, also with the phone locked. So a
+  synchronization over USB begins with the application on screen and goes on behind in the foreground
+  service it already has for that, with its notification. The task that was tried asked for no network;
+  whether one that does is heard over Wi-Fi is still to be tried.
 - It listens **on the addresses of Wi-Fi and of the USB network, never on mobile data**. On Wi-Fi one
   socket hears the probes on the broadcast address, and another, on the phone's address and the same
   port, answers: Android sends nothing from the first. Both are bound to that network, because mobile
@@ -866,12 +884,12 @@ It gives access from anywhere.
 
 ## 13. What could not be verified
 
-- **Everything about a real phone**: the rows of 5.3. In particular, whether this phone uses RNDIS or
-  NCM, the speed, and whether an application's listener can be reached over tethering.
+- **Any phone but one**: 5.3 was done with one Samsung on Android 17. Others may use NCM, or behave
+  otherwise when the cable goes in locked. What 5.3 still lacks is said in its table.
 - Whether Windows 10 has a driver for phones that use NCM. Microsoft's table lists it for Windows 11
   and Windows Server 2022 only [1].
-- What Samsung's Auto Blocker and Android 16's USB protection do to tethering. The pages speak of
-  "commands" [13] and of new connections while the phone is locked [14].
+- Whether data flows with Samsung's Auto Blocker on: tethering starts, and no more was seen. Its page
+  speaks of "commands" [13]. Android 16's own USB protection [14] was off on that phone.
 - Whether newer versions of Android give the accessory function the descriptor that Windows needs.
   The source read is that of Android 13's kernel 5.15.
 - What an EV certificate costs.
@@ -942,3 +960,5 @@ ngrok and iroh
 - [36] The rewrite: pull request 202 of that repository
 - [37] The silent connection: pull request 224
 - [38] iroh's relays: <https://docs.iroh.computer/concepts/relays>
+- [39] Samsung, "Block USB connections while locked" (read on 2026-12-27):
+  <https://www.samsung.com/us/support/troubleshoot/TSG10013048/>
